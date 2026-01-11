@@ -47,7 +47,7 @@ export default function LoginPage() {
                 return
             }
 
-            router.replace("/runs")
+            router.replace("/")
         } catch {
             setError("An error occurred during login. Please try again.")
         } finally {

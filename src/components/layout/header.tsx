@@ -1,5 +1,6 @@
 "use client"
 
+import { useCallback } from "react"
 import { useRouter } from "next/navigation"
 import { Button } from "@/components/ui/button"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -10,13 +11,11 @@ import { resetAllZustandStores } from "@/stores/reset-stores"
 
 interface HeaderProps {
     organizations: Organization[]
-    currentOrgId: string | null
-    onOrgChange: (orgId: string) => void
 }
 
-export function Header({ organizations, currentOrgId, onOrgChange }: HeaderProps) {
+export function Header({ organizations }: HeaderProps) {
     const router = useRouter()
-    const { setCurrentOrgId } = useOrgStore()
+    const { currentOrgId, setCurrentOrgId } = useOrgStore()
 
     const handleLogout = async () => {
         const supabase = createClient()
@@ -25,10 +24,9 @@ export function Header({ organizations, currentOrgId, onOrgChange }: HeaderProps
         router.replace('/login')
     }
 
-    const handleOrgChange = (orgId: string) => {
+    const handleOrgChange = useCallback((orgId: string) => {
         setCurrentOrgId(orgId)
-        onOrgChange(orgId)
-    }
+    }, [setCurrentOrgId])
 
     const currentOrg = organizations.find(org => org.id === currentOrgId)
 

@@ -37,7 +37,7 @@ export default function RunsPage() {
 
         const loadRuns = async () => {
             try {
-                const runsData: ListRunsResponse = await listRuns()
+                const runsData: ListRunsResponse = await listRuns(currentOrgId)
                 if (cancelled) return
                 setRuns(runsData.items)
             } catch (error) {
@@ -75,7 +75,7 @@ export default function RunsPage() {
                 token: 'USDC' // Default to USDC for now
             })
             // Reload runs list
-            const runsData: ListRunsResponse = await listRuns()
+            const runsData: ListRunsResponse = await listRuns(currentOrgId)
             setRuns(runsData.items)
         } catch (error) {
             console.error('Failed to create run:', error)

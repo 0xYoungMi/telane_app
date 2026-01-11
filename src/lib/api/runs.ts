@@ -32,8 +32,10 @@ export interface ListRunsResponse {
     cursorId?: string
 }
 
-export async function listRuns(): Promise<ListRunsResponse> {
-    return apiClient.get<ListRunsResponse>('/runs')
+export async function listRuns(orgId: string): Promise<ListRunsResponse> {
+    return apiClient.get<ListRunsResponse>('/runs', {
+        params: { orgId }
+    })
 }
 
 export async function createRun(payload: CreateRunPayload): Promise<{ id: string }> {

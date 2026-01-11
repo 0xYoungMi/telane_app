@@ -1,76 +1,67 @@
-import { useEffect, useState, useRef } from 'react'
+import { useSyncExternalStore, useEffect } from 'react'
 import { createUserOrgStore } from './org-store'
-import { createClient } from '@/lib/supabase/client'
 import { registerStoreForReset } from './reset-stores'
+import { useAuth } from '@/components/auth/auth-provider'
+
+// 模块级单例
+let globalOrgStore: ReturnType<typeof createUserOrgStore> | null = null
+let currentUserId: string | null = null
 
 export const useOrgStore = () => {
-    const [currentOrgId, setCurrentOrgIdState] = useState<string | undefined>(undefined)
-    const orgStoreRef = useRef<ReturnType<typeof createUserOrgStore> | null>(null)
-    const userIdRef = useRef<string | null>(null)
+    const { user, loading: authLoading } = useAuth()
 
+    // 确保 store 已初始化（基于 user.id）
     useEffect(() => {
-        const initializeStore = async () => {
-            const supabase = createClient()
-            const { data: { session } } = await supabase.auth.getSession()
-
-            if (!session?.user?.id) {
-                return
-            }
-
-            const userId = session.user.id
-
-            // If user changed, cleanup old store and create new one
-            if (userId !== userIdRef.current) {
-                // Cleanup old store
-                if (orgStoreRef.current) {
-                    // Zustand stores don't have explicit destroy method
-                    // Just clear the reference
-                    orgStoreRef.current = null
-                }
-
-                userIdRef.current = userId
-
-                // Create new user-specific store
-                const orgStore = createUserOrgStore(userId)
-                orgStoreRef.current = orgStore
-
-                // Register for global reset
-                registerStoreForReset(() => {
-                    orgStore?.getState().clearCurrentOrgId()
-                })
-
-                // Initialize state from store
-                setCurrentOrgIdState(orgStore.getState().currentOrgId)
-
-                // Subscribe to store changes
-                const unsubscribe = orgStore.subscribe((state) => {
-                    setCurrentOrgIdState(state.currentOrgId)
-                })
-
-                return unsubscribe
-            }
+        // Auth not ready or no user: cleanup
+        if (authLoading || !user) {
+            return
         }
 
-        const cleanup = initializeStore()
+        const userId = user.id
 
-        return () => {
-            cleanup.then(unsubscribe => {
-                if (unsubscribe) unsubscribe()
+        // 如果用户变化或首次初始化，创建新 store
+        if (userId !== currentUserId) {
+            // 清理旧 store
+            globalOrgStore = null
+
+            // 创建新的用户特定 store
+            const newStore = createUserOrgStore(userId)
+            globalOrgStore = newStore
+            currentUserId = userId
+
+            // 注册全局重置
+            registerStoreForReset(() => {
+                newStore?.getState().clearCurrentOrgId()
             })
         }
-    }, []) // Empty array is intentional - we handle session changes internally
+    }, [authLoading, user])
+
+    // 使用 useSyncExternalStore 订阅 currentOrgId
+    const currentOrgId = useSyncExternalStore(
+        (callback) => {
+            if (!globalOrgStore) return () => { }
+            return globalOrgStore.subscribe(callback)
+        },
+        () => globalOrgStore?.getState().currentOrgId,
+        () => undefined
+    )
+
+    // 暴露 setCurrentOrgId / clearCurrentOrgId
+    const setCurrentOrgId = (orgId: string) => {
+        if (globalOrgStore) {
+            globalOrgStore.getState().setCurrentOrgId(orgId)
+        }
+    }
+
+    const clearCurrentOrgId = () => {
+        if (globalOrgStore) {
+            globalOrgStore.getState().clearCurrentOrgId()
+        }
+    }
 
     return {
-        setCurrentOrgId: (orgId: string) => {
-            if (orgStoreRef.current) {
-                orgStoreRef.current.getState().setCurrentOrgId(orgId)
-            }
-        },
-        clearCurrentOrgId: () => {
-            if (orgStoreRef.current) {
-                orgStoreRef.current.getState().clearCurrentOrgId()
-            }
-        },
         currentOrgId,
+        setCurrentOrgId,
+        clearCurrentOrgId,
     }
 }

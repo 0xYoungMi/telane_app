@@ -7,23 +7,19 @@ import { Organization } from "@/lib/api/org"
 interface LayoutProps {
     children: React.ReactNode
     organizations?: Organization[]
-    currentOrgId?: string | null
-    onOrgChange?: (orgId: string) => void
 }
 
-export function Layout({ children, organizations = [], currentOrgId = null, onOrgChange = () => { } }: LayoutProps) {
+export function Layout({ children, organizations = [] }: LayoutProps) {
     return (
         <div className="min-h-screen bg-background">
             <div className="flex">
                 <Sidebar
                     organizations={organizations}
-                    currentOrgId={currentOrgId}
+                    currentOrgId={null}
                 />
                 <div className="flex-1 min-w-[1200px]">
                     <Header
                         organizations={organizations}
-                        currentOrgId={currentOrgId}
-                        onOrgChange={onOrgChange}
                     />
                     <main className="p-6">
                         <div className="max-w-7xl mx-auto">
