@@ -1,6 +1,7 @@
 import { useEffect, useState, useRef } from 'react'
-import { createUserOrgStore, registerStoreForReset } from './org-store'
+import { createUserOrgStore } from './org-store'
 import { createClient } from '@/lib/supabase/client'
+import { registerStoreForReset } from './reset-stores'
 
 export const useOrgStore = () => {
     const [currentOrgId, setCurrentOrgIdState] = useState<string | undefined>(undefined)
