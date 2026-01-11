@@ -5,13 +5,15 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { createOrganization, Organization } from "@/lib/api/org"
+import { Organization } from "@/lib/api/org"
+import { useOrgStore } from "@/stores/use-org-store"
 
 interface OnboardingModalProps {
     onOrganizationCreated: (org: Organization) => void
 }
 
 export function OnboardingModal({ onOrganizationCreated }: OnboardingModalProps) {
+    const { createAndSetOrganization } = useOrgStore()
     const [isCreating, setIsCreating] = useState(false)
     const [showCreateForm, setShowCreateForm] = useState(false)
     const [formData, setFormData] = useState({
@@ -32,14 +34,16 @@ export function OnboardingModal({ onOrganizationCreated }: OnboardingModalProps)
 
         setIsCreating(true)
         try {
-            const newOrg = await createOrganization({
+            // 使用统一的创建组织流程
+            const newOrg = await createAndSetOrganization({
                 name: formData.name.trim(),
                 slug: formData.slug.trim()
             })
 
             console.log('Successfully created organization:', newOrg)
+            // 调用回调通知创建成功
             onOrganizationCreated(newOrg)
-            console.log('Called onOrganizationCreated callback')
+            // 重置表单并关闭
             setShowCreateForm(false)
             setFormData({ name: '', slug: '' })
         } catch (error) {

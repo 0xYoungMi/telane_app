@@ -13,7 +13,10 @@ export default function RunsPage() {
     const router = useRouter()
     const { user } = useAuth()
     const userId = user?.id ?? null
-    const { currentOrgId } = useOrgStore()
+    const {
+        currentOrgId,
+        ensureOrganizationsLoaded
+    } = useOrgStore()
     const [runs, setRuns] = useState<Run[]>([])
     const [loading, setLoading] = useState(true)
     const [creating, setCreating] = useState(false)
@@ -23,7 +26,14 @@ export default function RunsPage() {
         if (!userId) {
             router.replace('/login')
         }
-    }, [userId])
+    }, [userId, router])
+
+    // Effect C: Ensure organizations are loaded
+    useEffect(() => {
+        if (userId) {
+            ensureOrganizationsLoaded()
+        }
+    }, [userId, ensureOrganizationsLoaded])
 
     // Effect B: Only handle data loading based on currentOrgId
     useEffect(() => {
@@ -34,6 +44,7 @@ export default function RunsPage() {
         }
 
         let cancelled = false
+        setLoading(true)
 
         const loadRuns = async () => {
             try {
@@ -53,7 +64,7 @@ export default function RunsPage() {
         return () => {
             cancelled = true
         }
-    }, [userId, currentOrgId])
+    }, [currentOrgId, userId])
 
     // Early return for unauthenticated users to prevent flash
     if (!user) {

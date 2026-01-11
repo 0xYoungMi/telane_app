@@ -7,18 +7,23 @@ import { OnboardingModal } from "@/components/onboarding/onboarding-modal"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import { fetchOrganizations, Organization } from "@/lib/api/org"
+import { Organization } from "@/lib/api/org"
 import { listRuns, Run } from "@/lib/api/runs"
 import { useOrgStore } from "@/stores/use-org-store"
 
 export default function HomePage() {
     const { user, loading: authLoading } = useAuth()
     const [userId, setUserId] = useState<string | null>(null)
-    const [organizations, setOrganizations] = useState<Organization[]>([])
     const [loading, setLoading] = useState(true)
-    const [orgsLoaded, setOrgsLoaded] = useState(false)
     const [recentRuns, setRecentRuns] = useState<Run[]>([])
-    const { currentOrgId, setCurrentOrgId } = useOrgStore()
+    const {
+        currentOrgId,
+        setCurrentOrgId,
+        organizations,
+        organizationsLoaded,
+        ensureOrganizationsLoaded,
+        refreshOrganizations
+    } = useOrgStore()
 
     useEffect(() => {
         if (!authLoading && user) {
@@ -26,33 +31,26 @@ export default function HomePage() {
         }
     }, [authLoading, user])
 
-    // Effect A: Only fetch organizations
+    // Effect A: Only ensure organizations are loaded
     useEffect(() => {
         if (!userId) {
-            setOrganizations([])
-            setOrgsLoaded(false)
             return
         }
 
-        const loadOrganizations = async () => {
+        const loadData = async () => {
             try {
-                const orgs = await fetchOrganizations()
-                setOrganizations(orgs)
-            } catch (error) {
-                console.error('Failed to load organizations:', error)
-                setOrganizations([])
+                await ensureOrganizationsLoaded()
             } finally {
-                setOrgsLoaded(true)
                 setLoading(false)
             }
         }
 
-        loadOrganizations()
-    }, [userId])
+        loadData()
+    }, [userId, ensureOrganizationsLoaded])
 
     // Effect B: Only initialize currentOrgId
     useEffect(() => {
-        if (organizations.length === 0) {
+        if (!organizations || organizations.length === 0) {
             return
         }
 
@@ -68,16 +66,14 @@ export default function HomePage() {
 
         // Re-fetch the organizations list to ensure we have the latest data
         try {
-            const orgs = await fetchOrganizations()
-            console.log('Re-fetched organizations:', orgs)
-            setOrganizations(orgs)
+            await refreshOrganizations()
+            console.log('Re-fetched organizations')
 
             // Set the newly created organization as current
             setCurrentOrgId(newOrg.id)
         } catch (error) {
             console.error('Failed to re-fetch organizations after creation:', error)
-            // Fallback: manually add the new organization to the list
-            setOrganizations(prev => [...prev, newOrg])
+            // Set the newly created organization as current anyway
             setCurrentOrgId(newOrg.id)
         }
     }
@@ -117,16 +113,14 @@ export default function HomePage() {
     }
 
 
-    const currentOrg = organizations.find(org => org.id === currentOrgId)
+    const currentOrg = organizations?.find(org => org.id === currentOrgId)
 
     return (
         authLoading
             ? <Layout>
                 <div className="p-8 text-sm text-muted-foreground">Loading...</div>
             </Layout>
-            : <Layout
-                organizations={organizations}
-            >
+            : <Layout>
                 {/* Dashboard Content */}
                 <div className="space-y-6">
                     <div className="flex justify-between items-center">
@@ -225,7 +219,7 @@ export default function HomePage() {
                 </div>
 
                 {/* Onboarding Modal - Show when user exists but no organizations */}
-                {user && !authLoading && orgsLoaded && organizations.length === 0 && (
+                {user && !authLoading && organizationsLoaded && organizations?.length === 0 && (
                     <OnboardingModal onOrganizationCreated={handleOrganizationCreated} />
                 )}
             </Layout>

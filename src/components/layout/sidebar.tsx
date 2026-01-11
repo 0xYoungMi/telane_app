@@ -13,7 +13,7 @@ const navigation = [
 
 interface SidebarProps {
     organizations?: Organization[]
-    currentOrgId?: string | null
+    currentOrgId?: string | null | undefined
 }
 
 export function Sidebar({ organizations = [], currentOrgId = null }: SidebarProps) {
