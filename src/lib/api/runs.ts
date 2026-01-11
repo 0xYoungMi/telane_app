@@ -1,5 +1,13 @@
 import { apiClient } from "./client"
 
+export interface CreateItemPayload {
+    payeeAddress: string
+    amount: string
+    purpose?: string
+    memo?: string
+    metadata?: Record<string, string | number | boolean | null>
+}
+
 export interface Run {
     id: string
     orgId: string
@@ -20,6 +28,7 @@ export interface Item {
     payeeLabel?: string
     payeeAddress: string
     amount: string
+    memo?: string
     status: string
     createdAt: string
     updatedAt: string
@@ -68,4 +77,25 @@ export async function getRun(runId: string): Promise<Run> {
 
 export async function listItems(runId: string): Promise<ListItemsResponse> {
     return apiClient.get<ListItemsResponse>(`/runs/${runId}/items`)
+}
+
+export async function createItems(runId: string, items: CreateItemPayload[]): Promise<{ created: number }> {
+    return apiClient.post<{ created: number }>(`/runs/${runId}/items`, { items })
+}
+
+export async function importItems(runId: string, file: File, orgId: string, mode: 'simple' | 'advanced'): Promise<{ created: number }> {
+    const formData = new FormData()
+    formData.append('file', file)
+    formData.append('orgId', orgId)
+    formData.append('mode', mode)
+
+    return apiClient.post<{ created: number }>(`/runs/${runId}/items/import`, formData, {
+        headers: {
+            'Content-Type': 'multipart/form-data'
+        }
+    })
+}
+
+export async function clearDraftItems(runId: string): Promise<{ deleted: number }> {
+    return apiClient.delete<{ deleted: number }>(`/runs/${runId}/items/draft`)
 }
