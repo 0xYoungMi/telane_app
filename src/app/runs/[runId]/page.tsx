@@ -1,111 +1,192 @@
 "use client"
 
+import { useEffect, useState } from "react"
+import { useParams } from "next/navigation"
 import { Layout } from "@/components/layout/layout"
 import { Button } from "@/components/ui/button"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import { Separator } from "@/components/ui/separator"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { getRun, listItems, Run, Item } from "@/lib/api/runs"
+import { useOrgStore } from "@/stores/use-org-store"
 
-export default function RunDetailPage({ params }: { params: { runId: string } }) {
+export default function RunDetailPage() {
+    const params = useParams()
+    const runId = params.runId as string
+    const { currentOrgId } = useOrgStore()
+
+    const [run, setRun] = useState<Run | null>(null)
+    const [items, setItems] = useState<Item[]>([])
+    const [loading, setLoading] = useState(true)
+
+    // 数据加载
+    useEffect(() => {
+        if (!runId || !currentOrgId) {
+            setLoading(false)
+            return
+        }
+
+        setLoading(true)
+
+        const loadData = async () => {
+            try {
+                const [runData, itemsData] = await Promise.all([
+                    getRun(runId),
+                    listItems(runId)
+                ])
+                setRun(runData)
+                setItems(itemsData.items)
+            } catch (error) {
+                console.error('Failed to load run detail:', error)
+            } finally {
+                setLoading(false)
+            }
+        }
+
+        loadData()
+    }, [runId, currentOrgId])
+
+    // 边界条件：未准备好
+    if (!runId || !currentOrgId) {
+        return (
+            <Layout>
+                <div className="p-8 text-sm text-muted-foreground">
+                    Loading...
+                </div>
+            </Layout>
+        )
+    }
+
+    if (loading) {
+        return (
+            <Layout>
+                <div className="p-8 text-sm text-muted-foreground">
+                    Loading...
+                </div>
+            </Layout>
+        )
+    }
+
+    if (!run) {
+        return (
+            <Layout>
+                <div className="p-8 text-sm text-muted-foreground">
+                    Run not found
+                </div>
+            </Layout>
+        )
+    }
+
     return (
         <Layout>
-            <div className="space-y-8">
-                <div className="flex justify-between items-start">
-                    <div>
-                        <h1 className="text-xl font-semibold text-foreground">Run – {params.runId}</h1>
-                        <div className="mt-2 flex items-center space-x-6">
-                            <div className="flex items-center space-x-2">
-                                <span className="text-sm font-medium text-muted-foreground">Status:</span>
-                                <span className="text-sm text-foreground">-</span>
-                            </div>
-                            <div className="flex items-center space-x-2">
-                                <span className="text-sm font-medium text-muted-foreground">Period:</span>
-                                <span className="text-sm text-foreground">-</span>
-                            </div>
+            <div className="space-y-6">
+                {/* 操作按钮 */}
+                <div className="flex justify-end space-x-2">
+                    <Button variant="outline" disabled>
+                        Execute Run
+                    </Button>
+                    <Button variant="outline" disabled>
+                        Export
+                    </Button>
+                    <Button variant="outline" disabled>
+                        Cancel
+                    </Button>
+                </div>
+
+                {/* Run 基本信息 */}
+                <div className="space-y-4">
+                    <h1 className="text-2xl font-semibold">Run Detail</h1>
+
+                    <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                        <div>
+                            <div className="text-sm font-medium text-muted-foreground">Run ID</div>
+                            <div className="text-sm font-mono">{run.id}</div>
+                        </div>
+                        <div>
+                            <div className="text-sm font-medium text-muted-foreground">Period</div>
+                            <div className="text-sm">{run.period}</div>
+                        </div>
+                        <div>
+                            <div className="text-sm font-medium text-muted-foreground">Status</div>
+                            <div className="text-sm font-medium">{run.status}</div>
+                        </div>
+                        <div>
+                            <div className="text-sm font-medium text-muted-foreground">Updated At</div>
+                            <div className="text-sm">{new Date(run.updatedAt).toLocaleString()}</div>
                         </div>
                     </div>
-                    <div className="flex space-x-3">
-                        <Button disabled>Execute</Button>
-                        <Button disabled variant="outline">Cancel</Button>
-                        <Button disabled variant="outline">Export</Button>
+
+                    {run.purpose && (
+                        <div>
+                            <div className="text-sm font-medium text-muted-foreground">Purpose</div>
+                            <div className="text-sm">{run.purpose}</div>
+                        </div>
+                    )}
+
+                    {run.memo && (
+                        <div>
+                            <div className="text-sm font-medium text-muted-foreground">Memo</div>
+                            <div className="text-sm">{run.memo}</div>
+                        </div>
+                    )}
+
+                    <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
+                        <div>
+                            <div className="text-sm font-medium text-muted-foreground">Token</div>
+                            <div className="text-sm">{run.token}</div>
+                        </div>
+                        <div>
+                            <div className="text-sm font-medium text-muted-foreground">Token Address</div>
+                            <div className="text-sm font-mono">{run.tokenAddress}</div>
+                        </div>
+                        <div>
+                            <div className="text-sm font-medium text-muted-foreground">Organization ID</div>
+                            <div className="text-sm font-mono">{run.orgId}</div>
+                        </div>
                     </div>
                 </div>
 
-                <div className="grid grid-cols-4 gap-4">
-                    <Card>
-                        <CardHeader className="pb-2">
-                            <CardTitle className="text-sm font-medium text-muted-foreground">Status</CardTitle>
-                        </CardHeader>
-                        <CardContent>
-                            <div className="text-2xl font-semibold">-</div>
-                        </CardContent>
-                    </Card>
-                    <Card>
-                        <CardHeader className="pb-2">
-                            <CardTitle className="text-sm font-medium text-muted-foreground">Items Count</CardTitle>
-                        </CardHeader>
-                        <CardContent>
-                            <div className="text-2xl font-semibold">-</div>
-                        </CardContent>
-                    </Card>
-                    <Card>
-                        <CardHeader className="pb-2">
-                            <CardTitle className="text-sm font-medium text-muted-foreground">Total Amount</CardTitle>
-                        </CardHeader>
-                        <CardContent>
-                            <div className="text-2xl font-semibold">-</div>
-                        </CardContent>
-                    </Card>
-                    <Card>
-                        <CardHeader className="pb-2">
-                            <CardTitle className="text-sm font-medium text-muted-foreground">Last Updated</CardTitle>
-                        </CardHeader>
-                        <CardContent>
-                            <div className="text-lg font-semibold">-</div>
-                        </CardContent>
-                    </Card>
-                </div>
-
-                <Separator />
-
+                {/* Items 列表 */}
                 <div>
-                    <h2 className="text-lg font-medium text-foreground mb-4">Items</h2>
-                    <div className="border border-border rounded-md min-w-[1200px]">
+                    <h2 className="text-lg font-semibold mb-4">Items</h2>
+
+                    {items.length === 0 ? (
+                        <div className="text-center py-8 text-muted-foreground">
+                            No items found
+                        </div>
+                    ) : (
                         <Table>
                             <TableHeader>
                                 <TableRow>
-                                    <TableHead className="w-[200px]">Payee</TableHead>
-                                    <TableHead className="w-[300px]">Address</TableHead>
-                                    <TableHead className="w-[140px]">Amount</TableHead>
-                                    <TableHead className="w-[100px]">Status</TableHead>
-                                    <TableHead className="w-[120px] text-right">Actions</TableHead>
+                                    <TableHead>Payee</TableHead>
+                                    <TableHead>Amount</TableHead>
+                                    <TableHead>Status</TableHead>
                                 </TableRow>
                             </TableHeader>
                             <TableBody>
-                                <TableRow>
-                                    <TableCell colSpan={5} className="text-center text-muted-foreground py-12">
-                                        <div className="space-y-4">
-                                            <p>No items found</p>
-                                            <Button disabled variant="outline">Add items to this run</Button>
-                                        </div>
-                                    </TableCell>
-                                </TableRow>
+                                {items.map((item) => (
+                                    <TableRow key={item.id}>
+                                        <TableCell>
+                                            <div>
+                                                {item.payeeLabel && (
+                                                    <div className="font-medium">{item.payeeLabel}</div>
+                                                )}
+                                                <div className="text-sm text-muted-foreground font-mono">
+                                                    {item.payeeAddress}
+                                                </div>
+                                            </div>
+                                        </TableCell>
+                                        <TableCell className="font-mono">
+                                            {item.amount}
+                                        </TableCell>
+                                        <TableCell>
+                                            <span className="inline-flex items-center px-2 py-1 rounded-full text-xs font-medium bg-secondary text-secondary-foreground">
+                                                {item.status}
+                                            </span>
+                                        </TableCell>
+                                    </TableRow>
+                                ))}
                             </TableBody>
                         </Table>
-                    </div>
-                </div>
-
-                <Separator />
-
-                <div>
-                    <h2 className="text-lg font-medium text-foreground mb-4">Timeline / Audit</h2>
-                    <Card>
-                        <CardContent className="pt-6">
-                            <div className="text-center text-muted-foreground py-8">
-                                No timeline events
-                            </div>
-                        </CardContent>
-                    </Card>
+                    )}
                 </div>
             </div>
         </Layout>

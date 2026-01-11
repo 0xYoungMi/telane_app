@@ -14,6 +14,26 @@ export interface Run {
     updatedAt: string
 }
 
+export interface Item {
+    id: string
+    runId: string
+    payeeLabel?: string
+    payeeAddress: string
+    amount: string
+    status: string
+    createdAt: string
+    updatedAt: string
+}
+
+export interface ListItemsResponse {
+    items: Item[]
+    limit: number
+    offset?: number
+    hasMore: boolean
+    cursorCreatedAt?: string
+    cursorId?: string
+}
+
 export interface CreateRunPayload {
     orgId: string
     period: string
@@ -40,4 +60,12 @@ export async function listRuns(orgId: string): Promise<ListRunsResponse> {
 
 export async function createRun(payload: CreateRunPayload): Promise<{ id: string }> {
     return apiClient.post<{ id: string }>('/runs', payload)
+}
+
+export async function getRun(runId: string): Promise<Run> {
+    return apiClient.get<Run>(`/runs/${runId}`)
+}
+
+export async function listItems(runId: string): Promise<ListItemsResponse> {
+    return apiClient.get<ListItemsResponse>(`/runs/${runId}/items`)
 }

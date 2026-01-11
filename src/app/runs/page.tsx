@@ -154,7 +154,11 @@ export default function RunsPage() {
                                         <TableCell>-</TableCell>
                                         <TableCell>{new Date(run.updatedAt).toLocaleDateString()}</TableCell>
                                         <TableCell className="text-right">
-                                            <Button variant="outline" size="sm">
+                                            <Button
+                                                variant="outline"
+                                                size="sm"
+                                                onClick={() => router.push(`/runs/${run.id}`)}
+                                            >
                                                 View
                                             </Button>
                                         </TableCell>
