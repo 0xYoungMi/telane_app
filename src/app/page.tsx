@@ -16,6 +16,7 @@ export default function HomePage() {
     const [userId, setUserId] = useState<string | null>(null)
     const [organizations, setOrganizations] = useState<Organization[]>([])
     const [loading, setLoading] = useState(true)
+    const [orgsLoaded, setOrgsLoaded] = useState(false)
     const [recentRuns, setRecentRuns] = useState<Run[]>([])
     const { currentOrgId, setCurrentOrgId } = useOrgStore()
 
@@ -28,7 +29,8 @@ export default function HomePage() {
     // Effect A: Only fetch organizations
     useEffect(() => {
         if (!userId) {
-            setLoading(false)
+            setOrganizations([])
+            setOrgsLoaded(false)
             return
         }
 
@@ -38,7 +40,9 @@ export default function HomePage() {
                 setOrganizations(orgs)
             } catch (error) {
                 console.error('Failed to load organizations:', error)
+                setOrganizations([])
             } finally {
+                setOrgsLoaded(true)
                 setLoading(false)
             }
         }
@@ -48,7 +52,9 @@ export default function HomePage() {
 
     // Effect B: Only initialize currentOrgId
     useEffect(() => {
-        if (organizations.length === 0) return
+        if (organizations.length === 0) {
+            return
+        }
 
         if (!currentOrgId) {
             // If zustand has no currentOrgId, select first org
@@ -110,7 +116,7 @@ export default function HomePage() {
         )
     }
 
-    const hasOrganizations = organizations.length > 0
+
     const currentOrg = organizations.find(org => org.id === currentOrgId)
 
     return (
@@ -219,7 +225,7 @@ export default function HomePage() {
                 </div>
 
                 {/* Onboarding Modal - Show when user exists but no organizations */}
-                {user && !hasOrganizations && (
+                {user && !authLoading && orgsLoaded && organizations.length === 0 && (
                     <OnboardingModal onOrganizationCreated={handleOrganizationCreated} />
                 )}
             </Layout>
