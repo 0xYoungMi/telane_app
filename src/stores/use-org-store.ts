@@ -1,11 +1,11 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useRef } from 'react'
 import { createUserOrgStore, registerStoreForReset } from './org-store'
 import { createClient } from '@/lib/supabase/client'
 
-let orgStore: ReturnType<typeof createUserOrgStore> | null = null
-
 export const useOrgStore = () => {
     const [currentOrgId, setCurrentOrgIdState] = useState<string | undefined>(undefined)
+    const orgStoreRef = useRef<ReturnType<typeof createUserOrgStore> | null>(null)
+    const userIdRef = useRef<string | null>(null)
 
     useEffect(() => {
         const initializeStore = async () => {
@@ -18,23 +18,36 @@ export const useOrgStore = () => {
 
             const userId = session.user.id
 
-            // Create user-specific store
-            orgStore = createUserOrgStore(userId)
+            // If user changed, cleanup old store and create new one
+            if (userId !== userIdRef.current) {
+                // Cleanup old store
+                if (orgStoreRef.current) {
+                    // Zustand stores don't have explicit destroy method
+                    // Just clear the reference
+                    orgStoreRef.current = null
+                }
 
-            // Register for global reset
-            registerStoreForReset(() => {
-                orgStore?.getState().clearCurrentOrgId()
-            })
+                userIdRef.current = userId
 
-            // Initialize state from store
-            setCurrentOrgIdState(orgStore.getState().currentOrgId)
+                // Create new user-specific store
+                const orgStore = createUserOrgStore(userId)
+                orgStoreRef.current = orgStore
 
-            // Subscribe to store changes
-            const unsubscribe = orgStore.subscribe((state) => {
-                setCurrentOrgIdState(state.currentOrgId)
-            })
+                // Register for global reset
+                registerStoreForReset(() => {
+                    orgStore?.getState().clearCurrentOrgId()
+                })
 
-            return unsubscribe
+                // Initialize state from store
+                setCurrentOrgIdState(orgStore.getState().currentOrgId)
+
+                // Subscribe to store changes
+                const unsubscribe = orgStore.subscribe((state) => {
+                    setCurrentOrgIdState(state.currentOrgId)
+                })
+
+                return unsubscribe
+            }
         }
 
         const cleanup = initializeStore()
@@ -44,17 +57,17 @@ export const useOrgStore = () => {
                 if (unsubscribe) unsubscribe()
             })
         }
-    }, [])
+    }, []) // Empty array is intentional - we handle session changes internally
 
     return {
         setCurrentOrgId: (orgId: string) => {
-            if (orgStore) {
-                orgStore.getState().setCurrentOrgId(orgId)
+            if (orgStoreRef.current) {
+                orgStoreRef.current.getState().setCurrentOrgId(orgId)
             }
         },
         clearCurrentOrgId: () => {
-            if (orgStore) {
-                orgStore.getState().clearCurrentOrgId()
+            if (orgStoreRef.current) {
+                orgStoreRef.current.getState().clearCurrentOrgId()
             }
         },
         currentOrgId,

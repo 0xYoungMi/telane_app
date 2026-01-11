@@ -33,5 +33,5 @@ export const registerStoreForReset = (resetFn: () => void) => {
 
 export const resetAllStores = () => {
     storeRegistry.forEach(resetFn => resetFn())
-    storeRegistry.clear()
+    // Don't clear registry - allow future stores to be registered and reset
 }

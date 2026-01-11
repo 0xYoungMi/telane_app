@@ -7,7 +7,6 @@ import { OnboardingModal } from "@/components/onboarding/onboarding-modal"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { fetchOrganizations, Organization } from "@/lib/api/org"
-import { getInitialCurrentOrg } from "@/lib/current-org"
 import { useOrgStore } from "@/stores/use-org-store"
 
 export default function HomePage() {
@@ -43,10 +42,9 @@ export default function HomePage() {
         if (organizations.length === 0) return
 
         if (!currentOrgId) {
-            const initialOrgId = getInitialCurrentOrg(organizations)
-            if (initialOrgId) {
-                setCurrentOrgId(initialOrgId)
-            }
+            // If zustand has no currentOrgId, select first org
+            const firstOrg = organizations[0]
+            setCurrentOrgId(firstOrg.id)
         }
     }, [organizations, currentOrgId])
 
