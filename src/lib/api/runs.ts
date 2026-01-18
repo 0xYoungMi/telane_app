@@ -4,8 +4,6 @@ export interface CreateItemPayload {
     payeeAddress: string
     amount: string
     purpose?: string
-    memo?: string
-    metadata?: Record<string, string | number | boolean | null>
 }
 
 export interface Run {
@@ -13,7 +11,6 @@ export interface Run {
     orgId: string
     period: string
     purpose?: string
-    memo?: string
     metadata: Record<string, unknown>
     token: 'USDC' | 'USDT' | 'OTHER'
     tokenAddress: string
@@ -47,7 +44,6 @@ export interface CreateRunPayload {
     orgId: string
     period: string
     purpose?: string
-    memo?: string
     token: 'USDC' | 'USDT' | 'OTHER'
     tokenAddress?: string
 }

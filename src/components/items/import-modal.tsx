@@ -68,7 +68,7 @@ export function ImportModal({ runId, orgId, isOpen, onClose, onSuccess }: Import
                 <DialogHeader>
                     <DialogTitle>Import Items from CSV</DialogTitle>
                     <DialogDescription>
-                        Upload a CSV file to import payroll items. The file should contain columns for payeeAddress, amount, and optional memo and purpose.
+                        Upload a CSV file to import payroll items. The file should contain columns for payeeAddress, amount, and optional purpose.
                     </DialogDescription>
                 </DialogHeader>
                 <div className="space-y-4 py-4">

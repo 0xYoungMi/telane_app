@@ -86,7 +86,6 @@ export default function RunDetailPage() {
         setStagingItems(prev => [...prev, {
             payeeAddress: "",
             amount: "",
-            memo: ""
         }])
     }
 
@@ -240,13 +239,6 @@ export default function RunDetailPage() {
                         </div>
                     )}
 
-                    {run.memo && (
-                        <div>
-                            <div className="text-sm font-medium text-muted-foreground">Memo</div>
-                            <div className="text-sm">{run.memo}</div>
-                        </div>
-                    )}
-
                     <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
                         <div>
                             <div className="text-sm font-medium text-muted-foreground">Token</div>
@@ -379,12 +371,7 @@ export default function RunDetailPage() {
                                             </div>
                                         </TableCell>
                                         <TableCell className="flex-1 min-w-[200px]">
-                                            <Input
-                                                value={item.memo || ""}
-                                                onChange={(e) => handleStagingItemChange(index, "memo", e.target.value)}
-                                                placeholder="Memo (optional)"
-                                                className="w-full min-w-0"
-                                            />
+                                            <div className="text-sm text-muted-foreground">—</div>
                                         </TableCell>
                                         <TableCell className="w-[120px]">
                                             <div className="flex items-center justify-between">
