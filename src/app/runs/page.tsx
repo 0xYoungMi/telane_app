@@ -8,6 +8,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { listRuns, createRun, Run, ListRunsResponse } from "@/lib/api/runs"
 import { useAuth } from "@/components/auth/auth-provider"
 import { useOrgStore } from "@/stores/use-org-store"
+import dayjs from "dayjs"
 
 export default function RunsPage() {
     const router = useRouter()
@@ -78,12 +79,12 @@ export default function RunsPage() {
         try {
             // Generate period based on current date (YYYY-MM format)
             const now = new Date()
-            const period = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
-
+            // const period = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
+            const period = dayjs(now).unix().toString()
             await createRun({
                 orgId: currentOrgId,
                 period,
-                token: 'USDC' // Default to USDC for now
+                token: 'USDC'
             })
             // Reload runs list
             const runsData: ListRunsResponse = await listRuns(currentOrgId)

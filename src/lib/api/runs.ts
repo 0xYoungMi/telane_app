@@ -81,6 +81,14 @@ export async function createRun(payload: CreateRunPayload): Promise<{ id: string
     return apiClient.post<{ id: string }>('/runs', payload)
 }
 
+export async function executeRun(runId: string): Promise<Run> {
+    return apiClient.post<Run>(`/runs/${runId}/execute`)
+}
+
+export async function submitTx(runId: string, txHash: string): Promise<Run> {
+    return apiClient.post<Run>(`/runs/${runId}/submit-tx`, { txHash })
+}
+
 export async function getRun(runId: string): Promise<Run> {
     return apiClient.get<Run>(`/runs/${runId}`)
 }

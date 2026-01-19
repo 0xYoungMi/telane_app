@@ -6,7 +6,7 @@ import { Layout } from "@/components/layout/layout"
 import { Button } from "@/components/ui/button"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Input } from "@/components/ui/input"
-import { getRun, listItems, createItems, Run, Item, CreateItemPayload, ItemPurpose } from "@/lib/api/runs"
+import { getRun, listItems, createItems, executeRun, submitTx, Run, Item, CreateItemPayload, ItemPurpose } from "@/lib/api/runs"
 import { useOrgStore } from "@/stores/use-org-store"
 import { ImportModal } from "@/components/items/import-modal"
 
@@ -23,6 +23,7 @@ export default function RunDetailPage() {
     const [run, setRun] = useState<Run | null>(null)
     const [items, setItems] = useState<Item[]>([])
     const [loading, setLoading] = useState(true)
+    const [isExecuting, setIsExecuting] = useState(false)
 
     // Import modal state
     const [isImportModalOpen, setIsImportModalOpen] = useState(false)
@@ -86,6 +87,31 @@ export default function RunDetailPage() {
         setStagingItems([])
         setValidationErrors({})
         setIsEditMode(false) // Exit edit mode if active
+    }
+
+    const handleExecuteRun = async () => {
+        if (!runId) return
+
+        setIsExecuting(true)
+        try {
+            await executeRun(runId)
+            const txHash =
+                '0x' +
+                Array.from(crypto.getRandomValues(new Uint8Array(32)))
+                    .map(b => b.toString(16).padStart(2, '0'))
+                    .join('')
+            await submitTx(runId, txHash)
+            const [runData, itemsData] = await Promise.all([
+                getRun(runId),
+                listItems(runId)
+            ])
+            setRun(runData)
+            setItems(itemsData.items)
+        } catch (error) {
+            console.error('Failed to execute run:', error)
+        } finally {
+            setIsExecuting(false)
+        }
     }
 
     // Handle adding a new staging item
@@ -212,8 +238,12 @@ export default function RunDetailPage() {
             <div className="space-y-6">
                 {/* 操作按钮 */}
                 <div className="flex justify-end space-x-2">
-                    <Button variant="outline" disabled>
-                        Execute Run
+                    <Button
+                        variant="outline"
+                        onClick={handleExecuteRun}
+                        disabled={isExecuting || run.status !== 'draft' || isEditMode || stagingItems.length > 0}
+                    >
+                        {isExecuting ? "Executing..." : "Execute Run"}
                     </Button>
                     <Button variant="outline" disabled>
                         Export
