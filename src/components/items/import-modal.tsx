@@ -14,13 +14,12 @@ import { importItems } from "@/lib/api/runs"
 
 interface ImportModalProps {
     runId: string
-    orgId: string
     isOpen: boolean
     onClose: () => void
     onSuccess: () => void
 }
 
-export function ImportModal({ runId, orgId, isOpen, onClose, onSuccess }: ImportModalProps) {
+export function ImportModal({ runId, isOpen, onClose, onSuccess }: ImportModalProps) {
     const [file, setFile] = useState<File | null>(null)
     const [isImporting, setIsImporting] = useState(false)
     const fileInputRef = useRef<HTMLInputElement>(null)
@@ -36,8 +35,8 @@ export function ImportModal({ runId, orgId, isOpen, onClose, onSuccess }: Import
 
         setIsImporting(true)
         try {
-            await importItems(runId, file, orgId, 'advanced')
-            onSuccess()
+            await importItems(runId, file, 'advanced')
+            await onSuccess()
             onClose()
         } catch (error) {
             console.error('Failed to import items:', error)
@@ -68,7 +67,7 @@ export function ImportModal({ runId, orgId, isOpen, onClose, onSuccess }: Import
                 <DialogHeader>
                     <DialogTitle>Import Items from CSV</DialogTitle>
                     <DialogDescription>
-                        Upload a CSV file to import payroll items. The file should contain columns for payeeAddress, amount, and optional purpose.
+                        Advanced Import: CSV must include columns payeeAddress, amount, purpose (required enum), and optional note. purpose must be a valid enum value. memo and metadata columns are not supported.
                     </DialogDescription>
                 </DialogHeader>
                 <div className="space-y-4 py-4">

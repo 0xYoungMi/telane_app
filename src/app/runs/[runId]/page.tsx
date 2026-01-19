@@ -6,7 +6,7 @@ import { Layout } from "@/components/layout/layout"
 import { Button } from "@/components/ui/button"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Input } from "@/components/ui/input"
-import { getRun, listItems, createItems, Run, Item, CreateItemPayload } from "@/lib/api/runs"
+import { getRun, listItems, createItems, Run, Item, CreateItemPayload, ItemPurpose } from "@/lib/api/runs"
 import { useOrgStore } from "@/stores/use-org-store"
 import { ImportModal } from "@/components/items/import-modal"
 
@@ -14,6 +14,11 @@ export default function RunDetailPage() {
     const params = useParams()
     const runId = params.runId as string
     const { currentOrgId } = useOrgStore()
+
+    const formatMemo = (memo?: string | null) => {
+        if (!memo) return null
+        return `${memo.slice(0, 8)}…`
+    }
 
     const [run, setRun] = useState<Run | null>(null)
     const [items, setItems] = useState<Item[]>([])
@@ -78,6 +83,8 @@ export default function RunDetailPage() {
     // Handle import success
     const handleImportSuccess = async () => {
         await refreshItems()
+        setStagingItems([])
+        setValidationErrors({})
         setIsEditMode(false) // Exit edit mode if active
     }
 
@@ -86,6 +93,8 @@ export default function RunDetailPage() {
         setStagingItems(prev => [...prev, {
             payeeAddress: "",
             amount: "",
+            purpose: ItemPurpose.SALARY,
+            note: "",
         }])
     }
 
@@ -113,6 +122,7 @@ export default function RunDetailPage() {
     // Validate staging items
     const validateStagingItems = (): boolean => {
         const errors: Record<string, string> = {}
+        const validPurposes = Object.values(ItemPurpose)
 
         stagingItems.forEach((item, index) => {
             if (!item.payeeAddress) {
@@ -123,6 +133,10 @@ export default function RunDetailPage() {
 
             if (!item.amount) {
                 errors[`staging_${index}_amount`] = "Amount is required"
+            }
+
+            if (!item.purpose || !validPurposes.includes(item.purpose)) {
+                errors[`staging_${index}_purpose`] = "Purpose is required"
             }
         })
 
@@ -297,7 +311,7 @@ export default function RunDetailPage() {
                         </div>
                     </div>
 
-                    {items.length === 0 && stagingItems.length === 0 ? (
+                    {!isEditMode && items.length === 0 && stagingItems.length === 0 ? (
                         <div className="text-center py-8 text-muted-foreground">
                             No items found
                         </div>
@@ -305,32 +319,54 @@ export default function RunDetailPage() {
                         <Table>
                             <TableHeader>
                                 <TableRow>
-                                    <TableHead className="flex-1 min-w-[260px]">Payee</TableHead>
+                                    <TableHead className="w-[60px]">#</TableHead>
+                                    <TableHead className="flex-1 min-w-[260px]">Payee Address</TableHead>
+                                    <TableHead className="w-[160px]">Purpose</TableHead>
                                     <TableHead className="w-[140px]">Amount</TableHead>
-                                    <TableHead className="flex-1 min-w-[200px]">Memo</TableHead>
-                                    <TableHead className="w-[120px]">Status</TableHead>
+                                    <TableHead className="flex-1 min-w-[200px]">Note</TableHead>
+                                    <TableHead className="flex-1 min-w-[180px]">Memo</TableHead>
+                                    <TableHead className="w-[140px]">Status</TableHead>
                                 </TableRow>
                             </TableHeader>
                             <TableBody>
                                 {/* Existing items */}
                                 {items.map((item) => (
                                     <TableRow key={item.id}>
+                                        <TableCell className="w-[60px] font-mono">
+                                            {item.itemIndex}
+                                        </TableCell>
                                         <TableCell className="flex-1 min-w-[260px]">
-                                            <div>
-                                                {item.payeeLabel && (
-                                                    <div className="font-medium">{item.payeeLabel}</div>
-                                                )}
-                                                <div className="text-sm text-muted-foreground font-mono">
-                                                    {item.payeeAddress}
-                                                </div>
+                                            <div className="text-sm text-muted-foreground font-mono">
+                                                {item.payeeAddress}
                                             </div>
+                                        </TableCell>
+                                        <TableCell className="w-[160px]">
+                                            <div className="text-sm">{item.purpose || "—"}</div>
                                         </TableCell>
                                         <TableCell className="font-mono w-[140px]">
                                             {item.amount}
                                         </TableCell>
                                         <TableCell className="flex-1 min-w-[200px]">
-                                            <div className="text-sm">
-                                                {item.memo || "—"}
+                                            <div className="text-sm">{item.note || "—"}</div>
+                                        </TableCell>
+                                        <TableCell className="flex-1 min-w-[200px]">
+                                            <div className="flex items-center gap-2">
+                                                <div className="text-sm font-mono">
+                                                    {item.memo ? formatMemo(item.memo) : "—"}
+                                                </div>
+                                                {item.memo ? (() => {
+                                                    const memo = item.memo
+                                                    return (
+                                                        <Button
+                                                            variant="ghost"
+                                                            size="sm"
+                                                            onClick={() => navigator.clipboard.writeText(memo)}
+                                                            className="h-6 px-2"
+                                                        >
+                                                            Copy
+                                                        </Button>
+                                                    )
+                                                })() : null}
                                             </div>
                                         </TableCell>
                                         <TableCell className="w-[120px]">
@@ -344,6 +380,9 @@ export default function RunDetailPage() {
                                 {/* Staging items */}
                                 {stagingItems.map((item, index) => (
                                     <TableRow key={`staging-${index}`} className="bg-muted/30">
+                                        <TableCell className="w-[60px] font-mono">
+                                            —
+                                        </TableCell>
                                         <TableCell className="flex-1 min-w-[260px]">
                                             <div className="space-y-2">
                                                 <Input
@@ -354,6 +393,24 @@ export default function RunDetailPage() {
                                                 />
                                                 {validationErrors[`staging_${index}_payeeAddress`] && (
                                                     <p className="text-xs text-destructive">{validationErrors[`staging_${index}_payeeAddress`]}</p>
+                                                )}
+                                            </div>
+                                        </TableCell>
+                                        <TableCell className="w-[160px]">
+                                            <div className="space-y-2">
+                                                <select
+                                                    value={item.purpose}
+                                                    onChange={(e) => handleStagingItemChange(index, "purpose", e.target.value as ItemPurpose)}
+                                                    className={`flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 ${validationErrors[`staging_${index}_purpose`] ? "border-destructive" : ""}`}
+                                                >
+                                                    {Object.values(ItemPurpose).map((purpose) => (
+                                                        <option key={purpose} value={purpose}>
+                                                            {purpose}
+                                                        </option>
+                                                    ))}
+                                                </select>
+                                                {validationErrors[`staging_${index}_purpose`] && (
+                                                    <p className="text-xs text-destructive">{validationErrors[`staging_${index}_purpose`]}</p>
                                                 )}
                                             </div>
                                         </TableCell>
@@ -369,6 +426,14 @@ export default function RunDetailPage() {
                                                     <p className="text-xs text-destructive">{validationErrors[`staging_${index}_amount`]}</p>
                                                 )}
                                             </div>
+                                        </TableCell>
+                                        <TableCell className="flex-1 min-w-[200px]">
+                                            <Input
+                                                value={item.note || ""}
+                                                onChange={(e) => handleStagingItemChange(index, "note", e.target.value)}
+                                                placeholder="Note (optional)"
+                                                className="w-full min-w-0"
+                                            />
                                         </TableCell>
                                         <TableCell className="flex-1 min-w-[200px]">
                                             <div className="text-sm text-muted-foreground">—</div>
@@ -392,7 +457,7 @@ export default function RunDetailPage() {
                                 ))}
                                 {isEditMode && (
                                     <TableRow className="bg-muted/50">
-                                        <TableCell colSpan={4}>
+                                        <TableCell colSpan={7}>
                                             <Button
                                                 onClick={handleAddStagingItem}
                                                 variant="outline"
@@ -412,7 +477,6 @@ export default function RunDetailPage() {
             {/* Import Modal */}
             <ImportModal
                 runId={runId}
-                orgId={currentOrgId || ''}
                 isOpen={isImportModalOpen}
                 onClose={() => setIsImportModalOpen(false)}
                 onSuccess={handleImportSuccess}

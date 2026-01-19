@@ -3,8 +3,19 @@ import { apiClient } from "./client"
 export interface CreateItemPayload {
     payeeAddress: string
     amount: string
-    purpose?: string
+    purpose: ItemPurpose
+    note?: string
 }
+
+export enum ItemPurpose {
+    SALARY = 'salary',
+    BONUS = 'bonus',
+    REIMBURSEMENT = 'reimbursement',
+    CONTRACTOR = 'contractor',
+    VENDOR_PAYMENT = 'vendor_payment',
+    OTHER = 'other'
+}
+
 
 export interface Run {
     id: string
@@ -22,10 +33,13 @@ export interface Run {
 export interface Item {
     id: string
     runId: string
+    itemIndex: number
     payeeLabel?: string
     payeeAddress: string
     amount: string
+    purpose: ItemPurpose
     memo?: string
+    note?: string
     status: string
     createdAt: string
     updatedAt: string
@@ -79,17 +93,18 @@ export async function createItems(runId: string, items: CreateItemPayload[]): Pr
     return apiClient.post<{ created: number }>(`/runs/${runId}/items`, { items })
 }
 
-export async function importItems(runId: string, file: File, orgId: string, mode: 'simple' | 'advanced'): Promise<{ created: number }> {
+export async function importItems(runId: string, file: File, mode: 'simple' | 'advanced'): Promise<{ created: number }> {
     const formData = new FormData()
     formData.append('file', file)
-    formData.append('orgId', orgId)
     formData.append('mode', mode)
 
-    return apiClient.post<{ created: number }>(`/runs/${runId}/items/import`, formData, {
+    return apiClient.post<{ created: number }>(`/runs/${runId}/items/import`,
+        formData, {
         headers: {
             'Content-Type': 'multipart/form-data'
         }
-    })
+    }
+    )
 }
 
 export async function clearDraftItems(runId: string): Promise<{ deleted: number }> {
