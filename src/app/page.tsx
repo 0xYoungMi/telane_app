@@ -92,7 +92,7 @@ export default function HomePage() {
             try {
                 const runsData = await listRuns(currentOrgId)
                 console.log('Runs loaded:', runsData)
-                setRecentRuns(runsData.items)
+                setRecentRuns(runsData.runs)
             } catch (error) {
                 console.error('Failed to load runs:', error)
                 setRecentRuns([])

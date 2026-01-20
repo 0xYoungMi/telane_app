@@ -21,13 +21,28 @@ export interface Run {
     id: string
     orgId: string
     period: string
-    purpose?: string
+    purpose: PayrollRunPurpose
     metadata: Record<string, unknown>
-    token: 'USDC' | 'USDT' | 'OTHER'
+
+    chainId: number
+    tokenSymbol: string
     tokenAddress: string
-    status: string
+    tokenDecimals: number
+
+    status: PayrollRunStatus
+    itemCount?: number
+    totalAmount?: string
+
     createdAt: string
     updatedAt: string
+}
+
+export interface SupportedToken {
+    id: string
+    chainId: number
+    symbol: string
+    address: string
+    decimals: number
 }
 
 export interface Item {
@@ -57,18 +72,53 @@ export interface ListItemsResponse {
 export interface CreateRunPayload {
     orgId: string
     period: string
-    purpose?: string
-    token: 'USDC' | 'USDT' | 'OTHER'
-    tokenAddress?: string
+    purpose: PayrollRunPurpose
+    chainId: number
+    tokenAddress: string
 }
 
 export interface ListRunsResponse {
-    items: Run[]
+    runs: Run[]
     limit: number
     offset?: number
     hasMore: boolean
     cursorCreatedAt?: string
     cursorId?: string
+}
+
+export interface RunTimelineLog {
+    at: string
+    type: string
+    fromStatus?: PayrollRunStatus
+    toStatus?: PayrollRunStatus
+    actorType: 'system' | 'user'
+    actorId?: string
+    metadata?: Record<string, unknown>
+}
+
+export interface TimelinePaginatedResponse {
+    logs: RunTimelineLog[]
+    limit: number
+    hasMore: boolean
+    nextCursorCreatedAt?: string
+    nextCursorId?: string
+}
+
+export enum PayrollRunPurpose {
+    SALARY = 'salary',
+    BONUS = 'bonus',
+    REIMBURSEMENT = 'reimbursement',
+    CONTRACTOR = 'contractor',
+    VENDOR_PAYMENT = 'vendor_payment',
+    OTHER = 'other'
+}
+
+export enum PayrollRunStatus {
+    DRAFT = 'draft',
+    EXECUTING = 'executing',
+    SUBMITTED = 'submitted',
+    SETTLED = 'settled',
+    FAILED = 'failed'
 }
 
 export async function listRuns(orgId: string): Promise<ListRunsResponse> {
@@ -91,6 +141,10 @@ export async function submitTx(runId: string, txHash: string): Promise<Run> {
 
 export async function getRun(runId: string): Promise<Run> {
     return apiClient.get<Run>(`/runs/${runId}`)
+}
+
+export async function getRunTimeline(runId: string): Promise<TimelinePaginatedResponse> {
+    return apiClient.get<TimelinePaginatedResponse>(`/runs/${runId}/timeline`)
 }
 
 export async function listItems(runId: string): Promise<ListItemsResponse> {
@@ -117,4 +171,8 @@ export async function importItems(runId: string, file: File, mode: 'simple' | 'a
 
 export async function clearDraftItems(runId: string): Promise<{ deleted: number }> {
     return apiClient.delete<{ deleted: number }>(`/runs/${runId}/items/draft`)
+}
+
+export async function listSupportedTokens(): Promise<SupportedToken[]> {
+    return apiClient.get<SupportedToken[]>('/runs/supported-tokens')
 }

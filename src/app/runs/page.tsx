@@ -4,11 +4,19 @@ import { useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
 import { Layout } from "@/components/layout/layout"
 import { Button } from "@/components/ui/button"
+import {
+    Dialog,
+    DialogContent,
+    DialogFooter,
+    DialogHeader,
+    DialogTitle,
+} from "@/components/ui/dialog"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import { listRuns, createRun, Run, ListRunsResponse } from "@/lib/api/runs"
+import { listRuns, createRun, listSupportedTokens, Run, ListRunsResponse, SupportedToken, PayrollRunPurpose } from "@/lib/api/runs"
 import { useAuth } from "@/components/auth/auth-provider"
 import { useOrgStore } from "@/stores/use-org-store"
 import dayjs from "dayjs"
+import { formatUnits } from "viem"
 
 export default function RunsPage() {
     const router = useRouter()
@@ -21,6 +29,11 @@ export default function RunsPage() {
     const [runs, setRuns] = useState<Run[]>([])
     const [loading, setLoading] = useState(true)
     const [creating, setCreating] = useState(false)
+    const [supportedTokens, setSupportedTokens] = useState<SupportedToken[]>([])
+    const [selectedTokenKey, setSelectedTokenKey] = useState('')
+    const [isCreateDialogOpen, setIsCreateDialogOpen] = useState(false)
+    const [selectedPurpose, setSelectedPurpose] = useState<PayrollRunPurpose>(PayrollRunPurpose.SALARY)
+    const [periodInput, setPeriodInput] = useState('')
 
     // Effect A: Only handle login redirect
     useEffect(() => {
@@ -35,6 +48,27 @@ export default function RunsPage() {
             ensureOrganizationsLoaded()
         }
     }, [userId, ensureOrganizationsLoaded])
+
+    // Effect D: Load supported tokens
+    useEffect(() => {
+        let cancelled = false
+
+        const loadSupportedTokens = async () => {
+            try {
+                const tokens = await listSupportedTokens()
+                if (cancelled) return
+                setSupportedTokens(tokens)
+            } catch (error) {
+                console.error('Failed to load supported tokens:', error)
+            }
+        }
+
+        loadSupportedTokens()
+
+        return () => {
+            cancelled = true
+        }
+    }, [])
 
     // Effect B: Only handle data loading based on currentOrgId
     useEffect(() => {
@@ -51,7 +85,7 @@ export default function RunsPage() {
             try {
                 const runsData: ListRunsResponse = await listRuns(currentOrgId)
                 if (cancelled) return
-                setRuns(runsData.items)
+                setRuns(runsData.runs)
             } catch (error) {
                 console.error('Failed to load runs:', error)
             } finally {
@@ -75,20 +109,26 @@ export default function RunsPage() {
     const handleCreateRun = async () => {
         if (!currentOrgId) return
 
+        const selectedToken = supportedTokens.find(
+            (token) => `${token.chainId}:${token.address}` === selectedTokenKey
+        )
+
+        if (!selectedToken) return
+
         setCreating(true)
         try {
-            // Generate period based on current date (YYYY-MM format)
-            const now = new Date()
-            // const period = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
-            const period = dayjs(now).unix().toString()
             await createRun({
                 orgId: currentOrgId,
-                period,
-                token: 'USDC'
+                period: periodInput,
+                purpose: selectedPurpose,
+                // TODO: replace with wallet chainId
+                chainId: 1,
+                tokenAddress: selectedToken.address
             })
             // Reload runs list
             const runsData: ListRunsResponse = await listRuns(currentOrgId)
-            setRuns(runsData.items)
+            setRuns(runsData.runs)
+            setIsCreateDialogOpen(false)
         } catch (error) {
             console.error('Failed to create run:', error)
         } finally {
@@ -106,11 +146,15 @@ export default function RunsPage() {
         )
     }
 
+    const chainLabelById: Record<number, string> = {
+        1: 'Ethereum'
+    }
+
     return (
         <Layout>
-            <div className="flex justify-between items-center mb-6">
+            <div className="flex flex-col gap-4 mb-6 sm:flex-row sm:items-center sm:justify-between">
                 <h1 className="text-xl font-semibold text-foreground">Runs</h1>
-                <Button onClick={handleCreateRun} disabled={creating || !currentOrgId}>
+                <Button onClick={() => setIsCreateDialogOpen(true)} disabled={creating || !currentOrgId}>
                     {creating ? 'Creating...' : 'Create Run'}
                 </Button>
             </div>
@@ -122,25 +166,37 @@ export default function RunsPage() {
             )}
 
             {currentOrgId && (
-                <div className="border border-border rounded-md min-w-[1200px]">
+                <div className="border border-border rounded-md">
                     <Table>
                         <TableHeader>
                             <TableRow>
-                                <TableHead className="w-[140px]">Period</TableHead>
-                                <TableHead className="w-[100px]">Status</TableHead>
+                                <TableHead
+                                    className="w-[140px]"
+                                    title="Payroll period identifier, must be unique per org + token + purpose"
+                                >
+                                    Period
+                                </TableHead>
+                                <TableHead className="w-[120px]">Purpose</TableHead>
+                                <TableHead
+                                    className="w-[120px]"
+                                    title="Lifecycle: draft → executing → submitted → settled/failed"
+                                >
+                                    Status
+                                </TableHead>
+                                <TableHead className="w-[120px]">Chain</TableHead>
+                                <TableHead className="w-[100px]">Token</TableHead>
                                 <TableHead className="w-[120px]">Total Items</TableHead>
                                 <TableHead className="w-[140px]">Total Amount</TableHead>
                                 <TableHead className="w-[160px]">Last Updated</TableHead>
-                                <TableHead className="w-[120px] text-right">Actions</TableHead>
                             </TableRow>
                         </TableHeader>
                         <TableBody>
                             {runs.length === 0 ? (
                                 <TableRow>
-                                    <TableCell colSpan={6} className="text-center text-muted-foreground py-12">
+                                    <TableCell colSpan={8} className="text-center text-muted-foreground py-12">
                                         <div className="space-y-4">
                                             <p>No runs found</p>
-                                            <Button variant="outline" onClick={handleCreateRun} disabled={creating}>
+                                            <Button variant="outline" onClick={() => setIsCreateDialogOpen(true)} disabled={creating}>
                                                 Create your first run
                                             </Button>
                                         </div>
@@ -148,28 +204,111 @@ export default function RunsPage() {
                                 </TableRow>
                             ) : (
                                 runs.map((run) => (
-                                    <TableRow key={run.id}>
-                                        <TableCell>{run.period}</TableCell>
-                                        <TableCell>{run.status}</TableCell>
-                                        <TableCell>-</TableCell>
-                                        <TableCell>-</TableCell>
-                                        <TableCell>{new Date(run.updatedAt).toLocaleDateString()}</TableCell>
-                                        <TableCell className="text-right">
-                                            <Button
-                                                variant="outline"
-                                                size="sm"
+                                    (() => {
+                                        const statusClassName = (() => {
+                                            switch (run.status) {
+                                                case 'executing':
+                                                    return 'bg-blue-100 text-blue-700'
+                                                case 'submitted':
+                                                    return 'border border-border text-foreground'
+                                                case 'settled':
+                                                    return 'bg-green-100 text-green-700'
+                                                case 'failed':
+                                                    return 'bg-red-100 text-red-700'
+                                                case 'draft':
+                                                default:
+                                                    return 'bg-muted text-muted-foreground'
+                                            }
+                                        })()
+
+                                        return (
+                                            <TableRow
+                                                key={run.id}
+                                                className="cursor-pointer hover:bg-muted/50"
                                                 onClick={() => router.push(`/runs/${run.id}`)}
                                             >
-                                                View
-                                            </Button>
-                                        </TableCell>
-                                    </TableRow>
+                                                <TableCell className="text-muted-foreground">{run.period}</TableCell>
+                                                <TableCell>{run.purpose}</TableCell>
+                                                <TableCell>
+                                                    <span className={`inline-flex items-center px-2 py-1 rounded-full text-xs font-medium ${statusClassName}`}>
+                                                        {run.status}
+                                                    </span>
+                                                </TableCell>
+                                                <TableCell>{chainLabelById[run.chainId] ?? `Chain ${run.chainId}`}</TableCell>
+                                                <TableCell>{run.tokenSymbol}</TableCell>
+                                                <TableCell>{run.itemCount ?? 0}</TableCell>
+                                                <TableCell>
+                                                    {`${formatUnits(BigInt(run.totalAmount ?? 0), run.tokenDecimals)} ${run.tokenSymbol}`}
+                                                </TableCell>
+                                                <TableCell>{dayjs(run.updatedAt).format('YYYY/MM/DD HH:mm')}</TableCell>
+                                            </TableRow>
+                                        )
+                                    })()
                                 ))
                             )}
                         </TableBody>
                     </Table>
                 </div>
             )}
+
+            <Dialog open={isCreateDialogOpen} onOpenChange={setIsCreateDialogOpen}>
+                <DialogContent className="sm:max-w-md">
+                    <DialogHeader>
+                        <DialogTitle>Create Run</DialogTitle>
+                    </DialogHeader>
+                    <div className="space-y-4">
+                        <div className="space-y-2">
+                            <label className="text-sm font-medium text-foreground">Period</label>
+                            <input
+                                className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground shadow-sm"
+                                value={periodInput}
+                                onChange={(event) => setPeriodInput(event.target.value)}
+                                placeholder="e.g. 2026-01 (Payroll period)"
+                            />
+                        </div>
+                        <div className="space-y-2">
+                            <label className="text-sm font-medium text-foreground">Purpose</label>
+                            <select
+                                className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground shadow-sm"
+                                value={selectedPurpose}
+                                onChange={(event) => setSelectedPurpose(event.target.value as PayrollRunPurpose)}
+                            >
+                                {Object.values(PayrollRunPurpose).map((purpose) => (
+                                    <option key={purpose} value={purpose}>
+                                        {purpose}
+                                    </option>
+                                ))}
+                            </select>
+                        </div>
+                        <div className="space-y-2">
+                            <label className="text-sm font-medium text-foreground">Token</label>
+                            <select
+                                className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground shadow-sm"
+                                value={selectedTokenKey}
+                                onChange={(event) => setSelectedTokenKey(event.target.value)}
+                            >
+                                <option value="">Select token</option>
+                                {supportedTokens
+                                    .filter((token) => token.chainId === 1)
+                                    .map((token) => (
+                                        <option key={`${token.chainId}:${token.address}`} value={`${token.chainId}:${token.address}`}>
+                                            {token.symbol}
+                                        </option>
+                                    ))}
+                            </select>
+                            {/* TODO: replace with wallet chainId */}
+                        </div>
+                    </div>
+                    <DialogFooter>
+                        <Button variant="outline" onClick={() => setIsCreateDialogOpen(false)} disabled={creating}>
+                            Cancel
+                        </Button>
+                        <Button onClick={handleCreateRun} disabled={creating || !currentOrgId || !selectedTokenKey || !periodInput.trim()}>
+                            {creating ? 'Creating...' : 'Create Run'}
+                        </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
         </Layout>
     )
 }

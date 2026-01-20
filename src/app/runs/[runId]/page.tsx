@@ -4,16 +4,27 @@ import { useEffect, useState } from "react"
 import { useParams } from "next/navigation"
 import { Layout } from "@/components/layout/layout"
 import { Button } from "@/components/ui/button"
+import {
+    Dialog,
+    DialogContent,
+    DialogDescription,
+    DialogFooter,
+    DialogHeader,
+    DialogTitle
+} from "@/components/ui/dialog"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Input } from "@/components/ui/input"
-import { getRun, listItems, createItems, executeRun, submitTx, Run, Item, CreateItemPayload, ItemPurpose } from "@/lib/api/runs"
+import { getRun, getRunTimeline, listItems, createItems, executeRun, submitTx, clearDraftItems, Run, Item, CreateItemPayload, ItemPurpose, RunTimelineLog, PayrollRunStatus } from "@/lib/api/runs"
+import { useAuth } from "@/components/auth/auth-provider"
 import { useOrgStore } from "@/stores/use-org-store"
 import { ImportModal } from "@/components/items/import-modal"
+import { formatUnits } from "viem"
 
 export default function RunDetailPage() {
     const params = useParams()
     const runId = params.runId as string
     const { currentOrgId } = useOrgStore()
+    const { user } = useAuth()
 
     const formatMemo = (memo?: string | null) => {
         if (!memo) return null
@@ -22,12 +33,14 @@ export default function RunDetailPage() {
 
     const [run, setRun] = useState<Run | null>(null)
     const [items, setItems] = useState<Item[]>([])
+    const [timelineLogs, setTimelineLogs] = useState<RunTimelineLog[]>([])
     const [loading, setLoading] = useState(true)
     const [isExecuting, setIsExecuting] = useState(false)
 
     // Import modal state
     const [isImportModalOpen, setIsImportModalOpen] = useState(false)
-
+    const [isClearItemsDialogOpen, setIsClearItemsDialogOpen] = useState(false)
+    const [isClearingItems, setIsClearingItems] = useState(false)
     // Edit mode state
     const [isEditMode, setIsEditMode] = useState(false)
     const [stagingItems, setStagingItems] = useState<CreateItemPayload[]>([])
@@ -53,14 +66,17 @@ export default function RunDetailPage() {
 
         const loadData = async () => {
             try {
-                const [runData, itemsData] = await Promise.all([
+                const [runData, itemsData, timelineData] = await Promise.all([
                     getRun(runId),
-                    listItems(runId)
+                    listItems(runId),
+                    getRunTimeline(runId)
                 ])
                 setRun(runData)
                 setItems(itemsData.items)
+                setTimelineLogs(timelineData.logs)
             } catch (error) {
                 console.error('Failed to load run detail:', error)
+                setTimelineLogs([])
             } finally {
                 setLoading(false)
             }
@@ -87,6 +103,19 @@ export default function RunDetailPage() {
         setStagingItems([])
         setValidationErrors({})
         setIsEditMode(false) // Exit edit mode if active
+    }
+
+    const handleClearItems = async () => {
+        setIsClearingItems(true)
+        try {
+            await clearDraftItems(runId)
+            await refreshItems()
+            setIsClearItemsDialogOpen(false)
+        } catch (error) {
+            console.error("Failed to clear items:", error)
+        } finally {
+            setIsClearingItems(false)
+        }
     }
 
     const handleExecuteRun = async () => {
@@ -241,7 +270,7 @@ export default function RunDetailPage() {
                     <Button
                         variant="outline"
                         onClick={handleExecuteRun}
-                        disabled={isExecuting || run.status !== 'draft' || isEditMode || stagingItems.length > 0}
+                        disabled={isExecuting || run.status !== 'draft' || items.length === 0 || isEditMode || stagingItems.length > 0}
                     >
                         {isExecuting ? "Executing..." : "Execute Run"}
                     </Button>
@@ -257,46 +286,184 @@ export default function RunDetailPage() {
                 <div className="space-y-4">
                     <h1 className="text-2xl font-semibold">Run Detail</h1>
 
-                    <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                        <div>
-                            <div className="text-sm font-medium text-muted-foreground">Run ID</div>
-                            <div className="text-sm font-mono">{run.id}</div>
-                        </div>
-                        <div>
-                            <div className="text-sm font-medium text-muted-foreground">Period</div>
-                            <div className="text-sm">{run.period}</div>
-                        </div>
-                        <div>
-                            <div className="text-sm font-medium text-muted-foreground">Status</div>
-                            <div className="text-sm font-medium">{run.status}</div>
-                        </div>
-                        <div>
-                            <div className="text-sm font-medium text-muted-foreground">Updated At</div>
-                            <div className="text-sm">{new Date(run.updatedAt).toLocaleString()}</div>
+                    <div className="space-y-2">
+                        <div className="text-sm font-semibold text-foreground">Run Identity</div>
+                        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                            <div>
+                                <div className="text-sm font-medium text-muted-foreground">Run ID</div>
+                                <div className="text-sm font-mono">{run.id}</div>
+                            </div>
+                            <div>
+                                <div className="text-sm font-medium text-muted-foreground">Period</div>
+                                <div className="text-sm">{run.period}</div>
+                            </div>
+                            <div>
+                                <div className="text-sm font-medium text-muted-foreground">Purpose</div>
+                                <div className="text-sm">{run.purpose}</div>
+                            </div>
+                            <div>
+                                <div className="text-sm font-medium text-muted-foreground">Organization ID</div>
+                                <div className="text-sm font-mono">{run.orgId}</div>
+                            </div>
+                            <div>
+                                <div className="text-sm font-medium text-muted-foreground">Created By</div>
+                                <div className="text-sm">
+                                    {((): string => {
+                                        const metadata = run.metadata as Record<string, unknown> | undefined
+                                        const createdBy = metadata?.createdBy ?? metadata?.created_by
+                                        if (typeof createdBy === 'string' && createdBy.length > 0) {
+                                            return createdBy === user?.id ? 'You' : `${createdBy.slice(0, 8)}…`
+                                        }
+                                        return '—'
+                                    })()}
+                                </div>
+                            </div>
                         </div>
                     </div>
 
-                    {run.purpose && (
-                        <div>
-                            <div className="text-sm font-medium text-muted-foreground">Purpose</div>
-                            <div className="text-sm">{run.purpose}</div>
-                        </div>
-                    )}
-
-                    <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
-                        <div>
-                            <div className="text-sm font-medium text-muted-foreground">Token</div>
-                            <div className="text-sm">{run.token}</div>
-                        </div>
-                        <div>
-                            <div className="text-sm font-medium text-muted-foreground">Token Address</div>
-                            <div className="text-sm font-mono">{run.tokenAddress}</div>
-                        </div>
-                        <div>
-                            <div className="text-sm font-medium text-muted-foreground">Organization ID</div>
-                            <div className="text-sm font-mono">{run.orgId}</div>
+                    <div className="space-y-2">
+                        <div className="text-sm font-semibold text-foreground">Asset / Chain</div>
+                        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                            <div>
+                                <div className="text-sm font-medium text-muted-foreground">Chain</div>
+                                <div className="text-sm">
+                                    {((): string => {
+                                        const chainLabelById: Record<number, string> = {
+                                            1: 'Ethereum',
+                                            8453: 'Base',
+                                            43114: 'Avalanche'
+                                        }
+                                        return chainLabelById[run.chainId] ?? `Chain ${run.chainId}`
+                                    })()}
+                                </div>
+                            </div>
+                            <div>
+                                <div className="text-sm font-medium text-muted-foreground">Token</div>
+                                <div className="text-sm">{run.tokenSymbol}</div>
+                            </div>
+                            <div>
+                                <div className="text-sm font-medium text-muted-foreground">Token Address</div>
+                                <div className="text-sm font-mono">{run.tokenAddress}</div>
+                            </div>
                         </div>
                     </div>
+
+                    <div className="space-y-2">
+                        <div className="text-sm font-semibold text-foreground">Lifecycle</div>
+                        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                            <div>
+                                <div className="text-sm font-medium text-muted-foreground">Status</div>
+                                <div className="text-sm font-medium">{run.status}</div>
+                            </div>
+                            <div>
+                                <div className="text-sm font-medium text-muted-foreground">Updated At</div>
+                                <div className="text-sm">{new Date(run.updatedAt).toLocaleString()}</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                {/* Timeline */}
+                <div>
+                    <h2 className="text-lg font-semibold mb-6">Timeline</h2>
+
+                    {(() => {
+                        const steps = [
+                            PayrollRunStatus.DRAFT,
+                            PayrollRunStatus.EXECUTING,
+                            PayrollRunStatus.SUBMITTED,
+                            PayrollRunStatus.SETTLED
+                        ]
+                        const labels: Partial<Record<PayrollRunStatus, string>> = {
+                            [PayrollRunStatus.DRAFT]: 'Draft',
+                            [PayrollRunStatus.EXECUTING]: 'Executing',
+                            [PayrollRunStatus.SUBMITTED]: 'Submitted',
+                            [PayrollRunStatus.SETTLED]: 'Settled',
+                        }
+
+                        const getTime = (status: PayrollRunStatus) => {
+                            if (status === PayrollRunStatus.DRAFT) {
+                                return timelineLogs.find(l => l.type === 'run_created')?.at
+                            }
+                            return timelineLogs.find(l => l.toStatus === status)?.at
+                        }
+
+                        const failedLog = timelineLogs.find(l => l.toStatus === PayrollRunStatus.FAILED)
+                        const failedFromStatus = failedLog?.fromStatus
+                        const failedFromIndex = failedFromStatus ? steps.indexOf(failedFromStatus) : -1
+
+                        const currentIndex = steps.indexOf(run.status)
+
+                        const progressIndex = run.status === PayrollRunStatus.FAILED
+                            ? (failedFromIndex !== -1 ? failedFromIndex : 0)
+                            : currentIndex
+
+                        // Calculate progress percentage for the line width
+                        const totalSegments = steps.length - 1
+                        const progressPercent = Math.max(0, Math.min((progressIndex / totalSegments) * 100, 100))
+
+                        return (
+                            <div className="relative mx-4 mb-12 mt-4">
+                                {/* Lines */}
+                                <div className="absolute top-[5px] left-[60px] right-[60px] h-0.5 z-0" aria-hidden="true">
+                                    <div className="absolute top-0 bottom-0 bg-muted w-full" />
+                                    <div
+                                        className="absolute top-0 bottom-0 bg-primary transition-all duration-500"
+                                        style={{
+                                            width: `${progressPercent}%`
+                                        }}
+                                    />
+                                </div>
+
+                                {/* Steps */}
+                                <div className="relative z-10 flex justify-between">
+                                    {steps.map((step, index) => {
+                                        const isReached = index <= progressIndex
+                                        const isCurrent = run.status !== PayrollRunStatus.FAILED && index === progressIndex
+                                        const isFailedBranch = run.status === PayrollRunStatus.FAILED && index === failedFromIndex
+                                        const time = getTime(step)
+
+                                        return (
+                                            <div key={step} className="flex flex-col items-center w-[120px] relative group">
+                                                {/* Node */}
+                                                <div
+                                                    className={`w-3 h-3 rounded-full border-2 z-20 transition-colors duration-300
+                                                        ${isReached
+                                                            ? 'border-primary bg-primary'
+                                                            : 'border-muted-foreground/30 bg-background'
+                                                        }
+                                                        ${isCurrent ? 'ring-4 ring-primary/20' : ''}
+                                                    `}
+                                                />
+
+                                                {/* Label */}
+                                                <div className={`mt-3 text-sm font-medium transition-colors duration-300 ${isReached ? 'text-foreground' : 'text-muted-foreground'}`}>
+                                                    {labels[step]}
+                                                </div>
+
+                                                {/* Time */}
+                                                <div className="text-xs text-muted-foreground mt-1 h-4">
+                                                    {time ? new Date(time).toLocaleString() : '—'}
+                                                </div>
+
+                                                {/* Failed Branch */}
+                                                {isFailedBranch && (
+                                                    <div className="absolute top-3 left-1/2 -translate-x-1/2 flex flex-col items-center animate-in fade-in slide-in-from-top-2 duration-500">
+                                                        <div className="h-8 w-0.5 bg-destructive/50" />
+                                                        <div className="w-3 h-3 rounded-full bg-destructive ring-4 ring-destructive/20 mb-2" />
+                                                        <div className="text-sm font-medium text-destructive">Failed</div>
+                                                        <div className="text-xs text-muted-foreground whitespace-nowrap">
+                                                            {failedLog?.at ? new Date(failedLog.at).toLocaleString() : '—'}
+                                                        </div>
+                                                    </div>
+                                                )}
+                                            </div>
+                                        )
+                                    })}
+                                </div>
+                            </div>
+                        )
+                    })()}
                 </div>
 
                 {/* Items 列表 */}
@@ -304,6 +471,40 @@ export default function RunDetailPage() {
                     <div className="flex justify-between items-center mb-4">
                         <h2 className="text-lg font-semibold">Items</h2>
                         <div className="flex space-x-2">
+                            {!isEditMode && run?.status === 'draft' && items.length > 0 && (
+                                <Dialog
+                                    open={isClearItemsDialogOpen}
+                                    onOpenChange={setIsClearItemsDialogOpen}
+                                >
+                                    <Button
+                                        onClick={() => setIsClearItemsDialogOpen(true)}
+                                        variant="outline"
+                                        disabled={isClearingItems}
+                                    >
+                                        Clear all items
+                                    </Button>
+                                    <DialogContent>
+                                        <DialogHeader>
+                                            <DialogTitle>Clear all items</DialogTitle>
+                                            <DialogDescription>
+                                                This will permanently remove all draft items in this run. Executed items will not be affected.
+                                            </DialogDescription>
+                                        </DialogHeader>
+                                        <DialogFooter>
+                                            <Button
+                                                variant="outline"
+                                                onClick={() => setIsClearItemsDialogOpen(false)}
+                                                disabled={isClearingItems}
+                                            >
+                                                Cancel
+                                            </Button>
+                                            <Button onClick={handleClearItems} disabled={isClearingItems}>
+                                                {isClearingItems ? "Clearing..." : "Clear"}
+                                            </Button>
+                                        </DialogFooter>
+                                    </DialogContent>
+                                </Dialog>
+                            )}
                             {!isEditMode && run?.status === 'draft' && (
                                 <Button
                                     onClick={() => setIsImportModalOpen(true)}
@@ -374,7 +575,7 @@ export default function RunDetailPage() {
                                             <div className="text-sm">{item.purpose || "—"}</div>
                                         </TableCell>
                                         <TableCell className="font-mono w-[140px]">
-                                            {item.amount}
+                                            {`${formatUnits(BigInt(item.amount ?? 0), run.tokenDecimals)} ${run.tokenSymbol}`}
                                         </TableCell>
                                         <TableCell className="flex-1 min-w-[200px]">
                                             <div className="text-sm">{item.note || "—"}</div>
