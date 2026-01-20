@@ -135,6 +135,10 @@ export async function executeRun(runId: string): Promise<Run> {
     return apiClient.post<Run>(`/runs/${runId}/execute`)
 }
 
+export async function cancelExecute(runId: string): Promise<Run> {
+    return apiClient.post<Run>(`/runs/${runId}/execute/cancel`)
+}
+
 export async function submitTx(runId: string, txHash: string): Promise<Run> {
     return apiClient.post<Run>(`/runs/${runId}/submit-tx`, { txHash })
 }

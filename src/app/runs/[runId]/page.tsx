@@ -1,9 +1,10 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { useParams } from "next/navigation"
 import { Layout } from "@/components/layout/layout"
 import { Button } from "@/components/ui/button"
+import { Card, CardContent } from "@/components/ui/card"
 import {
     Dialog,
     DialogContent,
@@ -12,13 +13,25 @@ import {
     DialogHeader,
     DialogTitle
 } from "@/components/ui/dialog"
+import { Separator } from "@/components/ui/separator"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Input } from "@/components/ui/input"
-import { getRun, getRunTimeline, listItems, createItems, executeRun, submitTx, clearDraftItems, Run, Item, CreateItemPayload, ItemPurpose, RunTimelineLog, PayrollRunStatus } from "@/lib/api/runs"
+import { getRun, getRunTimeline, listItems, createItems, executeRun, cancelExecute, submitTx, clearDraftItems, Run, Item, CreateItemPayload, ItemPurpose, RunTimelineLog, PayrollRunStatus } from "@/lib/api/runs"
 import { useAuth } from "@/components/auth/auth-provider"
 import { useOrgStore } from "@/stores/use-org-store"
 import { ImportModal } from "@/components/items/import-modal"
+import { CheckIcon, XIcon, Loader2 } from "lucide-react"
 import { formatUnits } from "viem"
+
+type ExecutionStep =
+    | 'executing'
+    | 'awaiting_signature'
+    | 'waiting_confirmation'
+    | 'submitting_tx'
+    | 'success'
+    | 'failed'
+
+type ExecutionBaseStep = Exclude<ExecutionStep, 'success' | 'failed'>
 
 export default function RunDetailPage() {
     const params = useParams()
@@ -41,11 +54,28 @@ export default function RunDetailPage() {
     const [isImportModalOpen, setIsImportModalOpen] = useState(false)
     const [isClearItemsDialogOpen, setIsClearItemsDialogOpen] = useState(false)
     const [isClearingItems, setIsClearingItems] = useState(false)
+    const [isExecutionModalOpen, setIsExecutionModalOpen] = useState(false)
+    const [executionStep, setExecutionStep] = useState<ExecutionStep>('executing')
+    const [executionActionPending, setExecutionActionPending] = useState(false)
+    const [successCountdown, setSuccessCountdown] = useState(3)
+    const [executionStartMode, setExecutionStartMode] = useState<'fresh' | 'resume'>('fresh')
+    const [hasInitializedExecutionMode, setHasInitializedExecutionMode] = useState(false)
+    const [isCancelingExecution, setIsCancelingExecution] = useState(false)
+    const [failedStep, setFailedStep] = useState<ExecutionBaseStep | null>(null)
+    const [pendingTxHash, setPendingTxHash] = useState<string | null>(null)
+    const [refreshCountdown, setRefreshCountdown] = useState(30)
+    const [isRefreshing, setIsRefreshing] = useState(false)
+    const executionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+    const successIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null)
+    const refreshCooldownRef = useRef<ReturnType<typeof setTimeout> | null>(null)
     // Edit mode state
     const [isEditMode, setIsEditMode] = useState(false)
     const [stagingItems, setStagingItems] = useState<CreateItemPayload[]>([])
     const [isSaving, setIsSaving] = useState(false)
     const [validationErrors, setValidationErrors] = useState<Record<string, string>>({})
+
+    const isPageLocked = isExecuting || isCancelingExecution || executionActionPending
+    const shouldShowRefresh = run?.status === PayrollRunStatus.SUBMITTED
 
     // 数据加载
     // Reset edit mode when runId or orgId changes
@@ -85,6 +115,15 @@ export default function RunDetailPage() {
         loadData()
     }, [runId, currentOrgId])
 
+    useEffect(() => {
+        if (!hasInitializedExecutionMode && run?.status) {
+            if (run.status === PayrollRunStatus.EXECUTING) {
+                setExecutionStartMode('resume')
+            }
+            setHasInitializedExecutionMode(true)
+        }
+    }, [run?.status, hasInitializedExecutionMode])
+
     // Function to refresh items
     const refreshItems = async () => {
         if (!runId) return
@@ -96,6 +135,63 @@ export default function RunDetailPage() {
             console.error('Failed to refresh items:', error)
         }
     }
+
+    const refreshRunData = useCallback(async () => {
+        if (!runId) return
+
+        try {
+            const [runData, itemsData, timelineData] = await Promise.all([
+                getRun(runId),
+                listItems(runId),
+                getRunTimeline(runId)
+            ])
+            setRun(runData)
+            setItems(itemsData.items)
+            setTimelineLogs(timelineData.logs)
+        } catch (error) {
+            console.error('Failed to refresh run data:', error)
+        }
+    }, [runId])
+
+    const handleRefresh = useCallback(async () => {
+        if (isRefreshing) return
+
+        setIsRefreshing(true)
+        try {
+            await refreshRunData()
+        } finally {
+            setRefreshCountdown(30)
+            if (refreshCooldownRef.current) {
+                clearTimeout(refreshCooldownRef.current)
+            }
+            refreshCooldownRef.current = setTimeout(() => {
+                setIsRefreshing(false)
+            }, 1200)
+        }
+    }, [isRefreshing, refreshRunData])
+
+    useEffect(() => {
+        if (!shouldShowRefresh) {
+            setRefreshCountdown(30)
+            return
+        }
+
+        const interval = setInterval(() => {
+            setRefreshCountdown((prev) => (prev <= 1 ? 0 : prev - 1))
+        }, 1000)
+
+        return () => {
+            clearInterval(interval)
+        }
+    }, [shouldShowRefresh, handleRefresh, isRefreshing])
+
+    useEffect(() => {
+        if (!shouldShowRefresh) return
+        if (refreshCountdown !== 0) return
+        if (isRefreshing) return
+
+        handleRefresh()
+    }, [refreshCountdown, shouldShowRefresh, isRefreshing, handleRefresh])
 
     // Handle import success
     const handleImportSuccess = async () => {
@@ -118,29 +214,249 @@ export default function RunDetailPage() {
         }
     }
 
+    const clearExecutionTimers = useCallback(() => {
+        if (executionTimerRef.current) {
+            clearTimeout(executionTimerRef.current)
+            executionTimerRef.current = null
+        }
+        if (successIntervalRef.current) {
+            clearInterval(successIntervalRef.current)
+            successIntervalRef.current = null
+        }
+    }, [])
+
+    const closeExecutionModal = useCallback(() => {
+        clearExecutionTimers()
+        setIsExecutionModalOpen(false)
+        setExecutionActionPending(false)
+        setSuccessCountdown(3)
+        if (run?.status === PayrollRunStatus.EXECUTING) {
+            setExecutionStartMode('resume')
+        }
+    }, [clearExecutionTimers, run?.status])
+
+    const openExecutionModal = () => {
+        clearExecutionTimers()
+        setExecutionActionPending(false)
+        setSuccessCountdown(3)
+        setFailedStep(null)
+        setPendingTxHash(null)
+        setExecutionStep(executionStartMode === 'resume' ? 'awaiting_signature' : 'executing')
+        setIsExecutionModalOpen(true)
+    }
+
+    const handleSignInWallet = () => {
+        if (executionActionPending || executionStep !== 'awaiting_signature') return
+
+        setExecutionActionPending(true)
+        setExecutionStep('waiting_confirmation')
+        setExecutionActionPending(false)
+    }
+
+    const handleRetryExecution = () => {
+        setExecutionActionPending(false)
+        setFailedStep(null)
+        setExecutionStep('awaiting_signature')
+    }
+
     const handleExecuteRun = async () => {
         if (!runId) return
 
         setIsExecuting(true)
+        setExecutionStartMode('fresh')
+        setFailedStep(null)
+        setPendingTxHash(null)
+        setExecutionStep('executing')
+        setIsExecutionModalOpen(true)
         try {
             await executeRun(runId)
-            const txHash =
-                '0x' +
-                Array.from(crypto.getRandomValues(new Uint8Array(32)))
-                    .map(b => b.toString(16).padStart(2, '0'))
-                    .join('')
-            await submitTx(runId, txHash)
-            const [runData, itemsData] = await Promise.all([
-                getRun(runId),
-                listItems(runId)
-            ])
-            setRun(runData)
-            setItems(itemsData.items)
+            setExecutionStep('awaiting_signature')
+            await refreshRunData()
         } catch (error) {
             console.error('Failed to execute run:', error)
+            setFailedStep('executing')
+            setExecutionStep('failed')
         } finally {
             setIsExecuting(false)
         }
+    }
+
+    const handleCancelExecution = async () => {
+        if (!runId) return
+
+        setIsCancelingExecution(true)
+        try {
+            const updatedRun = await cancelExecute(runId)
+            setRun(updatedRun)
+            setExecutionStartMode('fresh')
+            await refreshRunData()
+            closeExecutionModal()
+        } catch (error) {
+            console.error('Failed to cancel execution:', error)
+        } finally {
+            setIsCancelingExecution(false)
+        }
+    }
+
+    useEffect(() => {
+        if (!isExecutionModalOpen) {
+            clearExecutionTimers()
+            return
+        }
+
+        if (executionStep !== 'waiting_confirmation') {
+            return
+        }
+
+        if (executionTimerRef.current) {
+            clearTimeout(executionTimerRef.current)
+        }
+
+        executionTimerRef.current = setTimeout(() => {
+            const txHash = '0x' + Array.from(crypto.getRandomValues(new Uint8Array(32)))
+                .map(b => b.toString(16).padStart(2, '0'))
+                .join('')
+            setPendingTxHash(txHash)
+            setExecutionStep('submitting_tx')
+        }, 5000)
+
+        return () => {
+            if (executionTimerRef.current) {
+                clearTimeout(executionTimerRef.current)
+                executionTimerRef.current = null
+            }
+        }
+    }, [executionStep, isExecutionModalOpen, clearExecutionTimers])
+
+    useEffect(() => {
+        if (executionStep !== 'submitting_tx' || !pendingTxHash) return
+
+        let isMounted = true
+        const performSubmit = async () => {
+            setExecutionActionPending(true)
+            try {
+                await submitTx(runId, pendingTxHash)
+                await refreshRunData()
+
+                if (isMounted) {
+                    setExecutionStep('success')
+                }
+            } catch (error) {
+                console.error('Failed to submit tx:', error)
+                if (isMounted) {
+                    setFailedStep('submitting_tx')
+                    setExecutionStep('failed')
+                }
+            } finally {
+                if (isMounted) {
+                    setExecutionActionPending(false)
+                }
+            }
+        }
+
+        performSubmit()
+
+        return () => {
+            isMounted = false
+        }
+    }, [executionStep, pendingTxHash, runId, refreshRunData])
+
+    useEffect(() => {
+        if (!isExecutionModalOpen || executionStep !== 'success') {
+            return
+        }
+
+        if (successIntervalRef.current) {
+            clearInterval(successIntervalRef.current)
+        }
+
+        setSuccessCountdown(3)
+        successIntervalRef.current = setInterval(() => {
+            setSuccessCountdown((prev) => {
+                if (prev <= 1) {
+                    if (successIntervalRef.current) {
+                        clearInterval(successIntervalRef.current)
+                        successIntervalRef.current = null
+                    }
+                    closeExecutionModal()
+                    return 0
+                }
+                return prev - 1
+            })
+        }, 1000)
+
+        return () => {
+            if (successIntervalRef.current) {
+                clearInterval(successIntervalRef.current)
+                successIntervalRef.current = null
+            }
+        }
+    }, [executionStep, isExecutionModalOpen, closeExecutionModal])
+
+    const executionSteps: Array<{
+        key: ExecutionBaseStep
+        title: string
+        description: string
+    }> = [
+            {
+                key: 'executing',
+                title: 'Execute Run',
+                description: 'Lock the run and start execution.'
+            },
+            {
+                key: 'awaiting_signature',
+                title: 'Wallet Signature',
+                description: 'Sign the transaction in your wallet.'
+            },
+            {
+                key: 'waiting_confirmation',
+                title: 'On-chain Confirmation',
+                description: 'Wait for the network to confirm the transaction.'
+            },
+            {
+                key: 'submitting_tx',
+                title: 'Submit Transaction',
+                description: 'Submit the signed transaction to the server.'
+            }
+        ]
+
+    const getStepStatus = (stepKey: ExecutionBaseStep) => {
+        if (executionStep === 'success') {
+            return 'completed'
+        }
+
+        if (executionStep === 'failed') {
+            const failedKey = failedStep ?? 'awaiting_signature'
+            const failedIndex = executionSteps.findIndex((step) => step.key === failedKey)
+            const currentIndex = executionSteps.findIndex((step) => step.key === stepKey)
+
+            if (stepKey === failedKey) {
+                return 'failed'
+            }
+            return currentIndex < failedIndex ? 'completed' : 'pending'
+        }
+
+        const activeIndex = executionSteps.findIndex((step) => step.key === executionStep)
+        const stepIndex = executionSteps.findIndex((step) => step.key === stepKey)
+
+        if (stepIndex < activeIndex) {
+            return 'completed'
+        }
+        if (stepIndex === activeIndex) {
+            return 'active'
+        }
+        return 'pending'
+    }
+
+    const getActiveStepMessage = (stepKey: ExecutionBaseStep) => {
+        const messages: Record<ExecutionBaseStep, string> = {
+            executing: 'Preparing execution',
+            awaiting_signature: 'Waiting for wallet signature',
+            waiting_confirmation: 'Waiting for network confirmation',
+            submitting_tx: 'Submitting transaction'
+        }
+
+        return messages[stepKey]
     }
 
     // Handle adding a new staging item
@@ -267,13 +583,29 @@ export default function RunDetailPage() {
             <div className="space-y-6">
                 {/* 操作按钮 */}
                 <div className="flex justify-end space-x-2">
-                    <Button
-                        variant="outline"
-                        onClick={handleExecuteRun}
-                        disabled={isExecuting || run.status !== 'draft' || items.length === 0 || isEditMode || stagingItems.length > 0}
-                    >
-                        {isExecuting ? "Executing..." : "Execute Run"}
-                    </Button>
+                    {run.status === PayrollRunStatus.DRAFT && (
+                        <Button
+                            variant="outline"
+                            onClick={handleExecuteRun}
+                            disabled={isPageLocked || items.length === 0 || isEditMode || stagingItems.length > 0}
+                        >
+                            {isExecuting ? "Executing..." : "Execute Run"}
+                        </Button>
+                    )}
+                    {run.status === PayrollRunStatus.EXECUTING && (
+                        <>
+                            <Button variant="outline" onClick={openExecutionModal} disabled={isPageLocked}>
+                                Continue Execution
+                            </Button>
+                            <Button
+                                variant="outline"
+                                onClick={handleCancelExecution}
+                                disabled={isPageLocked}
+                            >
+                                {isCancelingExecution ? "Canceling..." : "Cancel Execution"}
+                            </Button>
+                        </>
+                    )}
                     <Button variant="outline" disabled>
                         Export
                     </Button>
@@ -360,6 +692,28 @@ export default function RunDetailPage() {
                                 <div className="text-sm">{new Date(run.updatedAt).toLocaleString()}</div>
                             </div>
                         </div>
+                        {shouldShowRefresh && (
+                            <div className="flex flex-wrap items-center gap-3">
+                                <Button
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={handleRefresh}
+                                    disabled={isRefreshing}
+                                >
+                                    {isRefreshing && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                                    Refresh
+                                </Button>
+                                <span className="text-xs text-muted-foreground">
+                                    Auto refresh in {refreshCountdown}s
+                                </span>
+                            </div>
+                        )}
+                        {run.status === PayrollRunStatus.SUBMITTED && (
+                            <p className="text-sm text-muted-foreground">
+                                Submitted means the transaction has been sent on-chain.
+                                Settlement will complete after the network finalizes the block, which may take a few minutes.
+                            </p>
+                        )}
                     </div>
                 </div>
 
@@ -381,21 +735,67 @@ export default function RunDetailPage() {
                             [PayrollRunStatus.SETTLED]: 'Settled',
                         }
 
-                        const getTime = (status: PayrollRunStatus) => {
-                            if (status === PayrollRunStatus.DRAFT) {
-                                return timelineLogs.find(l => l.type === 'run_created')?.at
-                            }
-                            return timelineLogs.find(l => l.toStatus === status)?.at
-                        }
+                        const orderedLogs = [...timelineLogs]
+                            .filter((log) => Boolean(log.at))
+                            .sort((a, b) => new Date(a.at).getTime() - new Date(b.at).getTime())
 
-                        const failedLog = timelineLogs.find(l => l.toStatus === PayrollRunStatus.FAILED)
+                        const statusSet = new Set(steps)
+                        const statusEvents: Array<{ status: PayrollRunStatus; at: string }> = []
+
+                        orderedLogs.forEach((log) => {
+                            if (log.type === 'run_created') {
+                                statusEvents.push({ status: PayrollRunStatus.DRAFT, at: log.at })
+                            }
+                            if (log.toStatus && statusSet.has(log.toStatus)) {
+                                statusEvents.push({ status: log.toStatus, at: log.at })
+                            }
+                        })
+
+                        const failedLog = [...orderedLogs]
+                            .reverse()
+                            .find((log) => log.toStatus === PayrollRunStatus.FAILED)
                         const failedFromStatus = failedLog?.fromStatus
                         const failedFromIndex = failedFromStatus ? steps.indexOf(failedFromStatus) : -1
+
+                        const targetStatus = run.status === PayrollRunStatus.FAILED
+                            ? (failedFromStatus ?? PayrollRunStatus.EXECUTING)
+                            : run.status
+
+                        const targetEventIndex = (() => {
+                            for (let i = statusEvents.length - 1; i >= 0; i -= 1) {
+                                if (statusEvents[i]?.status === targetStatus) {
+                                    return i
+                                }
+                            }
+                            return -1
+                        })()
+
+                        const relevantEvents = targetEventIndex === -1
+                            ? statusEvents
+                            : statusEvents.slice(0, targetEventIndex + 1)
+
+                        const stepTimes: Partial<Record<PayrollRunStatus, string>> = {}
+                        let lastPickedIndex = -1
+                        steps.forEach((step) => {
+                            let foundIndex = -1
+                            for (let i = relevantEvents.length - 1; i > lastPickedIndex; i -= 1) {
+                                if (relevantEvents[i]?.status === step) {
+                                    foundIndex = i
+                                    break
+                                }
+                            }
+                            if (foundIndex !== -1) {
+                                stepTimes[step] = relevantEvents[foundIndex]?.at
+                                lastPickedIndex = foundIndex
+                            }
+                        })
+
+                        const getTime = (status: PayrollRunStatus) => stepTimes[status]
 
                         const currentIndex = steps.indexOf(run.status)
 
                         const progressIndex = run.status === PayrollRunStatus.FAILED
-                            ? (failedFromIndex !== -1 ? failedFromIndex : 0)
+                            ? (failedFromIndex !== -1 ? failedFromIndex : steps.indexOf(PayrollRunStatus.EXECUTING))
                             : currentIndex
 
                         // Calculate progress percentage for the line width
@@ -419,8 +819,10 @@ export default function RunDetailPage() {
                                 <div className="relative z-10 flex justify-between">
                                     {steps.map((step, index) => {
                                         const isReached = index <= progressIndex
-                                        const isCurrent = run.status !== PayrollRunStatus.FAILED && index === progressIndex
-                                        const isFailedBranch = run.status === PayrollRunStatus.FAILED && index === failedFromIndex
+                                        const isCurrent = index === progressIndex
+                                        const isFailedExecution = run.status === PayrollRunStatus.FAILED
+                                            && failedFromStatus === PayrollRunStatus.EXECUTING
+                                            && step === PayrollRunStatus.EXECUTING
                                         const time = getTime(step)
 
                                         return (
@@ -439,22 +841,16 @@ export default function RunDetailPage() {
                                                 {/* Label */}
                                                 <div className={`mt-3 text-sm font-medium transition-colors duration-300 ${isReached ? 'text-foreground' : 'text-muted-foreground'}`}>
                                                     {labels[step]}
+                                                    {isFailedExecution && <span className="text-destructive ml-1">(Failed)</span>}
                                                 </div>
 
                                                 {/* Time */}
                                                 <div className="text-xs text-muted-foreground mt-1 h-4">
                                                     {time ? new Date(time).toLocaleString() : '—'}
                                                 </div>
-
-                                                {/* Failed Branch */}
-                                                {isFailedBranch && (
-                                                    <div className="absolute top-3 left-1/2 -translate-x-1/2 flex flex-col items-center animate-in fade-in slide-in-from-top-2 duration-500">
-                                                        <div className="h-8 w-0.5 bg-destructive/50" />
-                                                        <div className="w-3 h-3 rounded-full bg-destructive ring-4 ring-destructive/20 mb-2" />
-                                                        <div className="text-sm font-medium text-destructive">Failed</div>
-                                                        <div className="text-xs text-muted-foreground whitespace-nowrap">
-                                                            {failedLog?.at ? new Date(failedLog.at).toLocaleString() : '—'}
-                                                        </div>
+                                                {isFailedExecution && (
+                                                    <div className="text-xs text-destructive mt-1">
+                                                        Failed
                                                     </div>
                                                 )}
                                             </div>
@@ -479,7 +875,7 @@ export default function RunDetailPage() {
                                     <Button
                                         onClick={() => setIsClearItemsDialogOpen(true)}
                                         variant="outline"
-                                        disabled={isClearingItems}
+                                        disabled={isClearingItems || isPageLocked}
                                     >
                                         Clear all items
                                     </Button>
@@ -494,11 +890,11 @@ export default function RunDetailPage() {
                                             <Button
                                                 variant="outline"
                                                 onClick={() => setIsClearItemsDialogOpen(false)}
-                                                disabled={isClearingItems}
+                                                disabled={isClearingItems || isPageLocked}
                                             >
                                                 Cancel
                                             </Button>
-                                            <Button onClick={handleClearItems} disabled={isClearingItems}>
+                                            <Button onClick={handleClearItems} disabled={isClearingItems || isPageLocked}>
                                                 {isClearingItems ? "Clearing..." : "Clear"}
                                             </Button>
                                         </DialogFooter>
@@ -508,7 +904,7 @@ export default function RunDetailPage() {
                             {!isEditMode && run?.status === 'draft' && (
                                 <Button
                                     onClick={() => setIsImportModalOpen(true)}
-                                    disabled={isEditMode}
+                                    disabled={isEditMode || isPageLocked}
                                     variant="outline"
                                 >
                                     Import from file
@@ -526,14 +922,14 @@ export default function RunDetailPage() {
                                 <div>
                                     <Button
                                         onClick={handleSaveItems}
-                                        disabled={stagingItems.length === 0 || isSaving}
+                                        disabled={isSaving || isPageLocked}
                                     >
                                         {isSaving ? "Saving..." : "Save"}
                                     </Button>
                                     <Button
                                         onClick={handleCancelEdit}
                                         variant="outline"
-                                        disabled={isSaving}
+                                        disabled={isSaving || isPageLocked}
                                     >
                                         Cancel
                                     </Button>
@@ -712,6 +1108,126 @@ export default function RunDetailPage() {
                 onClose={() => setIsImportModalOpen(false)}
                 onSuccess={handleImportSuccess}
             />
+
+            <Dialog
+                open={isExecutionModalOpen}
+                onOpenChange={(open) => {
+                    if (!open) {
+                        closeExecutionModal()
+                    } else {
+                        setIsExecutionModalOpen(true)
+                    }
+                }}
+            >
+                <DialogContent>
+                    <DialogHeader>
+                        <DialogTitle>Execution progress</DialogTitle>
+                        <DialogDescription>
+                            Follow the steps below to complete this execution.
+                        </DialogDescription>
+                    </DialogHeader>
+                    <Card className="border-muted shadow-none">
+                        <CardContent className="py-4">
+                            <div className="space-y-4">
+                                {executionSteps.map((step, index) => {
+                                    const status = getStepStatus(step.key)
+                                    const isActive = status === 'active'
+                                    const isCompleted = status === 'completed'
+                                    const isFailed = status === 'failed'
+                                    const textTone = isFailed
+                                        ? "text-destructive"
+                                        : isActive
+                                            ? "text-primary"
+                                            : isCompleted
+                                                ? "text-foreground"
+                                                : "text-muted-foreground"
+
+                                    return (
+                                        <div key={step.key} className="flex gap-4">
+                                            <div className="flex flex-col items-center">
+                                                <div
+                                                    className={`flex h-8 w-8 items-center justify-center rounded-full border ${isFailed
+                                                        ? "border-destructive text-destructive"
+                                                        : isActive
+                                                            ? "border-primary text-primary"
+                                                            : isCompleted
+                                                                ? "border-primary text-primary"
+                                                                : "border-muted text-muted-foreground"
+                                                        }`}
+                                                >
+                                                    {isActive && <Loader2 className="h-4 w-4 animate-spin" />}
+                                                    {isCompleted && <CheckIcon className="h-4 w-4" />}
+                                                    {isFailed && <XIcon className="h-4 w-4" />}
+                                                    {!isActive && !isCompleted && !isFailed && (
+                                                        <span className="text-sm font-semibold">{index + 1}</span>
+                                                    )}
+                                                </div>
+                                                {index < executionSteps.length - 1 && (
+                                                    <div className="mt-2 h-10 w-px bg-border" />
+                                                )}
+                                            </div>
+                                            <div className="flex-1 space-y-1">
+                                                <div className="flex items-center gap-2">
+                                                    <div className={`text-sm font-semibold ${textTone}`}>
+                                                        {step.title}
+                                                    </div>
+                                                    {isActive && (
+                                                        <span className="text-xs text-primary animate-pulse">
+                                                            {getActiveStepMessage(step.key)}
+                                                        </span>
+                                                    )}
+                                                </div>
+                                                <div className={`text-sm ${textTone}`}>
+                                                    {step.description}
+                                                </div>
+                                                {step.key === 'awaiting_signature' && executionStep === 'awaiting_signature' && (
+                                                    <div className="pt-2">
+                                                        <Button
+                                                            onClick={handleSignInWallet}
+                                                            disabled={executionActionPending || isPageLocked}
+                                                        >
+                                                            {executionActionPending ? 'Signing...' : 'Confirm in Wallet'}
+                                                        </Button>
+                                                    </div>
+                                                )}
+                                            </div>
+                                        </div>
+                                    )
+                                })}
+                            </div>
+                        </CardContent>
+                    </Card>
+                    {executionStep === 'success' && (
+                        <div className="flex flex-col items-center justify-center py-4 space-y-2 bg-green-50/50 dark:bg-green-900/10 rounded-lg border border-green-100 dark:border-green-900/20">
+                            <div className="h-10 w-10 rounded-full bg-green-100 dark:bg-green-900/30 flex items-center justify-center">
+                                <CheckIcon className="h-5 w-5 text-green-600 dark:text-green-400" />
+                            </div>
+                            <div className="text-sm font-medium text-green-700 dark:text-green-300">
+                                Execution completed successfully
+                            </div>
+                            <div className="text-xs text-green-600/80 dark:text-green-400/80">
+                                Closing in {successCountdown}s
+                            </div>
+                        </div>
+                    )}
+                    {executionStep === 'failed' && (
+                        <div className="text-sm text-destructive">
+                            Execution failed. You can retry the signing step.
+                        </div>
+                    )}
+                    <Separator className="my-2" />
+                    {executionStep === 'failed' && (
+                        <DialogFooter>
+                            <Button variant="outline" onClick={closeExecutionModal}>
+                                Close
+                            </Button>
+                            <Button onClick={handleRetryExecution}>
+                                Retry
+                            </Button>
+                        </DialogFooter>
+                    )}
+                </DialogContent>
+            </Dialog>
         </Layout>
     )
 }
