@@ -20,3 +20,43 @@ export async function fetchOrganizations(): Promise<Organization[]> {
 export async function createOrganization(payload: CreateOrganizationPayload): Promise<Organization> {
     return apiClient.post<Organization>('/organizations', payload)
 }
+
+export async function generateWalletSiweChallenge(
+    orgId: string,
+    address: string,
+    chainId: number
+): Promise<{ domain: string; uri: string; statement: string; nonce: string }> {
+    return apiClient.post(`/organizations/${orgId}/wallets/siwe/challenge`, {
+        address,
+        chain_id: chainId,
+    })
+}
+
+export async function verifyWalletSiweAndBind(
+    orgId: string,
+    message: string,
+    signature: string
+): Promise<void> {
+    await apiClient.post(`/organizations/${orgId}/wallets/siwe/verify`, {
+        message,
+        signature,
+    })
+}
+
+export async function hasBoundWallet(
+    orgId: string,
+    chainId: number,
+    address: string
+): Promise<boolean> {
+    const response = await apiClient.get<{ verified: boolean }>(
+        `/organizations/${orgId}/wallets/verify-status`,
+        {
+            params: {
+                chainId,
+                address,
+            },
+        }
+    )
+
+    return response.verified
+}

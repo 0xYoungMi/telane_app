@@ -6,6 +6,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Organization } from "@/lib/api/org"
+import { useWalletBindStore } from "@/stores/use-wallet-bind-store"
 import { useOrgStore } from "@/stores/use-org-store"
 
 interface OnboardingModalProps {
@@ -14,6 +15,7 @@ interface OnboardingModalProps {
 
 export function OnboardingModal({ onOrganizationCreated }: OnboardingModalProps) {
     const { createAndSetOrganization } = useOrgStore()
+    const { openBindModal } = useWalletBindStore()
     const [isCreating, setIsCreating] = useState(false)
     const [showCreateForm, setShowCreateForm] = useState(false)
     const [formData, setFormData] = useState({
@@ -43,6 +45,7 @@ export function OnboardingModal({ onOrganizationCreated }: OnboardingModalProps)
             console.log('Successfully created organization:', newOrg)
             // 调用回调通知创建成功
             onOrganizationCreated(newOrg)
+            openBindModal(newOrg.id)
             // 重置表单并关闭
             setShowCreateForm(false)
             setFormData({ name: '', slug: '' })

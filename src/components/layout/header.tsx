@@ -6,11 +6,13 @@ import { Button } from "@/components/ui/button"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { createClient } from "@/lib/supabase/client"
 import { Organization } from "@/lib/api/org"
+import { useWalletBindStore } from "@/stores/use-wallet-bind-store"
 import { useOrgStore } from "@/stores/use-org-store"
 import { resetAllZustandStores } from "@/stores/reset-stores"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
+import { ConnectButton } from "@rainbow-me/rainbowkit"
 
 interface HeaderProps {
     organizations?: Organization[]
@@ -19,6 +21,7 @@ interface HeaderProps {
 export function Header({ organizations = [] }: HeaderProps) {
     const router = useRouter()
     const { currentOrgId, setCurrentOrgId, createAndSetOrganization } = useOrgStore()
+    const { openBindModal } = useWalletBindStore()
 
     // 创建组织相关状态
     const [showCreateForm, setShowCreateForm] = useState(false)
@@ -57,10 +60,12 @@ export function Header({ organizations = [] }: HeaderProps) {
 
         setIsCreating(true)
         try {
-            await createAndSetOrganization({
+            const newOrg = await createAndSetOrganization({
                 name: formData.name.trim(),
                 slug: formData.slug.trim()
             })
+
+            openBindModal(newOrg.id)
 
             // 重置表单并关闭
             setShowCreateForm(false)
@@ -126,6 +131,7 @@ export function Header({ organizations = [] }: HeaderProps) {
                     </div>
                 </div>
                 <div className="flex items-center space-x-4">
+                    <ConnectButton accountStatus="avatar" chainStatus="icon" showBalance={false} />
                     <Button variant="outline" size="sm" onClick={handleLogout}>
                         Logout
                     </Button>

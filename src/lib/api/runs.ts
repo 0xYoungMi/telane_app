@@ -143,6 +143,10 @@ export async function submitTx(runId: string, txHash: string): Promise<Run> {
     return apiClient.post<Run>(`/runs/${runId}/submit-tx`, { txHash })
 }
 
+export async function submitReinspect(runId: string, reason?: string): Promise<{ id: string }> {
+    return apiClient.post<{ id: string }>(`/runs/${runId}/reinspect`, reason ? { reason } : {})
+}
+
 export async function getRun(runId: string): Promise<Run> {
     return apiClient.get<Run>(`/runs/${runId}`)
 }

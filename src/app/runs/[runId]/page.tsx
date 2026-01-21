@@ -16,9 +16,10 @@ import {
 import { Separator } from "@/components/ui/separator"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Input } from "@/components/ui/input"
-import { getRun, getRunTimeline, listItems, createItems, executeRun, cancelExecute, submitTx, clearDraftItems, Run, Item, CreateItemPayload, ItemPurpose, RunTimelineLog, PayrollRunStatus } from "@/lib/api/runs"
+import { getRun, getRunTimeline, listItems, createItems, executeRun, cancelExecute, submitTx, submitReinspect, clearDraftItems, Run, Item, CreateItemPayload, ItemPurpose, RunTimelineLog, PayrollRunStatus } from "@/lib/api/runs"
 import { useAuth } from "@/components/auth/auth-provider"
 import { useOrgStore } from "@/stores/use-org-store"
+import { useWalletBindStore } from "@/stores/use-wallet-bind-store"
 import { ImportModal } from "@/components/items/import-modal"
 import { CheckIcon, XIcon, Loader2 } from "lucide-react"
 import { formatUnits } from "viem"
@@ -38,6 +39,7 @@ export default function RunDetailPage() {
     const runId = params.runId as string
     const { currentOrgId } = useOrgStore()
     const { user } = useAuth()
+    const { openBindModal, isOrgBound } = useWalletBindStore()
 
     const formatMemo = (memo?: string | null) => {
         if (!memo) return null
@@ -65,6 +67,8 @@ export default function RunDetailPage() {
     const [pendingTxHash, setPendingTxHash] = useState<string | null>(null)
     const [refreshCountdown, setRefreshCountdown] = useState(30)
     const [isRefreshing, setIsRefreshing] = useState(false)
+    const [isReexecuting, setIsReexecuting] = useState(false)
+    const [isReinspecting, setIsReinspecting] = useState(false)
     const executionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
     const successIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null)
     const refreshCooldownRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -76,6 +80,10 @@ export default function RunDetailPage() {
 
     const isPageLocked = isExecuting || isCancelingExecution || executionActionPending
     const shouldShowRefresh = run?.status === PayrollRunStatus.SUBMITTED
+    const hasEverSubmitted = timelineLogs.some((log) => log.toStatus === PayrollRunStatus.SUBMITTED)
+    const shouldShowReexecute = run?.status === PayrollRunStatus.FAILED && !hasEverSubmitted
+    const shouldShowReinspect = run?.status === PayrollRunStatus.FAILED && hasEverSubmitted
+    const shouldShowBindWallet = Boolean(currentOrgId && !isOrgBound(currentOrgId))
 
     // 数据加载
     // Reset edit mode when runId or orgId changes
@@ -133,6 +141,34 @@ export default function RunDetailPage() {
             setItems(itemsData.items)
         } catch (error) {
             console.error('Failed to refresh items:', error)
+        }
+    }
+
+    const handleReexecuteRun = async () => {
+        if (!runId || isReexecuting) return
+
+        setIsReexecuting(true)
+        try {
+            await executeRun(runId)
+            await refreshRunData()
+        } catch (error) {
+            console.error('Failed to re-execute run:', error)
+        } finally {
+            setIsReexecuting(false)
+        }
+    }
+
+    const handleReinspectRun = async () => {
+        if (!runId || isReinspecting) return
+
+        setIsReinspecting(true)
+        try {
+            await submitReinspect(runId)
+            await refreshRunData()
+        } catch (error) {
+            console.error('Failed to reinspect run:', error)
+        } finally {
+            setIsReinspecting(false)
         }
     }
 
@@ -261,6 +297,11 @@ export default function RunDetailPage() {
 
     const handleExecuteRun = async () => {
         if (!runId) return
+
+        if (currentOrgId && !isOrgBound(currentOrgId)) {
+            openBindModal(currentOrgId)
+            return
+        }
 
         setIsExecuting(true)
         setExecutionStartMode('fresh')
@@ -583,6 +624,29 @@ export default function RunDetailPage() {
             <div className="space-y-6">
                 {/* 操作按钮 */}
                 <div className="flex justify-end space-x-2">
+                    {shouldShowBindWallet && currentOrgId && (
+                        <Button variant="outline" onClick={() => openBindModal(currentOrgId)}>
+                            Bind Wallet
+                        </Button>
+                    )}
+                    {shouldShowReexecute && (
+                        <Button
+                            variant="outline"
+                            onClick={handleReexecuteRun}
+                            disabled={isPageLocked || isReexecuting}
+                        >
+                            {isReexecuting ? "Re-executing..." : "Re-execute"}
+                        </Button>
+                    )}
+                    {shouldShowReinspect && (
+                        <Button
+                            variant="outline"
+                            onClick={handleReinspectRun}
+                            disabled={isPageLocked || isReinspecting}
+                        >
+                            {isReinspecting ? "Reinspecting..." : "Reinspect"}
+                        </Button>
+                    )}
                     {run.status === PayrollRunStatus.DRAFT && (
                         <Button
                             variant="outline"
@@ -712,6 +776,16 @@ export default function RunDetailPage() {
                             <p className="text-sm text-muted-foreground">
                                 Submitted means the transaction has been sent on-chain.
                                 Settlement will complete after the network finalizes the block, which may take a few minutes.
+                            </p>
+                        )}
+                        {shouldShowReexecute && (
+                            <p className="text-sm text-muted-foreground">
+                                Execution was not completed. You can retry execution.
+                            </p>
+                        )}
+                        {shouldShowReinspect && (
+                            <p className="text-sm text-muted-foreground">
+                                Transaction was submitted but settlement failed. You can reinspect the final status.
                             </p>
                         )}
                     </div>

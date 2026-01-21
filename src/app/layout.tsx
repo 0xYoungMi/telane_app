@@ -4,6 +4,8 @@ import "./globals.css"
 
 import { AuthProvider } from "@/components/auth/auth-provider"
 import { AppGuard } from "@/components/auth/app-guard"
+import { WalletProvider } from "@/components/wallet/wallet-provider"
+import { BindWalletModal } from "@/components/wallet/bind-wallet-modal"
 
 const inter = Inter({
   subsets: ["latin"],
@@ -24,9 +26,12 @@ export default function RootLayout({
     <html lang="en">
       <body className={`${inter.variable} font-sans antialiased`}>
         <AuthProvider>
-          <AppGuard>
-            {children}
-          </AppGuard>
+          <WalletProvider>
+            <AppGuard>
+              {children}
+              <BindWalletModal />
+            </AppGuard>
+          </WalletProvider>
         </AuthProvider>
       </body>
     </html>

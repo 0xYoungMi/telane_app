@@ -1,21 +1,26 @@
 "use client"
 
 import { useEffect, useState } from "react"
+import { useChainId, useConnection } from "wagmi"
 import { useAuth } from "@/components/auth/auth-provider"
 import { Layout } from "@/components/layout/layout"
 import { OnboardingModal } from "@/components/onboarding/onboarding-modal"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import { Organization } from "@/lib/api/org"
+import { hasBoundWallet, Organization } from "@/lib/api/org"
 import { listRuns, Run } from "@/lib/api/runs"
 import { useOrgStore } from "@/stores/use-org-store"
+import { useWalletBindStore } from "@/stores/use-wallet-bind-store"
 
 export default function HomePage() {
     const { user, loading: authLoading } = useAuth()
+    const { address } = useConnection()
+    const chainId = useChainId()
     const [userId, setUserId] = useState<string | null>(null)
     const [loading, setLoading] = useState(true)
     const [recentRuns, setRecentRuns] = useState<Run[]>([])
+    const [walletVerified, setWalletVerified] = useState<boolean | null>(null)
     const {
         currentOrgId,
         setCurrentOrgId,
@@ -24,6 +29,7 @@ export default function HomePage() {
         ensureOrganizationsLoaded,
         refreshOrganizations
     } = useOrgStore()
+    const { openBindModal } = useWalletBindStore()
 
     useEffect(() => {
         if (!authLoading && user) {
@@ -102,6 +108,53 @@ export default function HomePage() {
         loadRuns()
     }, [currentOrgId])
 
+    useEffect(() => {
+        if (!currentOrgId || !address || !chainId) {
+            setWalletVerified(null)
+            return
+        }
+
+        let isActive = true
+
+        const loadWalletStatus = async () => {
+            try {
+                const verified = await hasBoundWallet(currentOrgId, chainId, address)
+                if (isActive) {
+                    setWalletVerified(verified)
+                }
+            } catch (error) {
+                console.error('Failed to load wallet status:', error)
+                if (isActive) {
+                    setWalletVerified(null)
+                }
+            }
+        }
+
+        loadWalletStatus()
+
+        return () => {
+            isActive = false
+        }
+    }, [currentOrgId, address, chainId])
+
+    useEffect(() => {
+        if (typeof window === "undefined") return
+
+        const handleWalletBound = (event: Event) => {
+            const customEvent = event as CustomEvent<{ orgId?: string }>
+            if (customEvent.detail?.orgId && customEvent.detail.orgId !== currentOrgId) {
+                return
+            }
+
+            setWalletVerified(true)
+        }
+
+        window.addEventListener("walletBound", handleWalletBound)
+        return () => {
+            window.removeEventListener("walletBound", handleWalletBound)
+        }
+    }, [currentOrgId])
+
     if (loading) {
         return (
             <Layout>
@@ -114,6 +167,12 @@ export default function HomePage() {
 
 
     const currentOrg = organizations?.find(org => org.id === currentOrgId)
+    const shouldShowBindPrompt = Boolean(
+        currentOrgId &&
+        address &&
+        chainId &&
+        walletVerified === false
+    )
 
     return (
         authLoading
@@ -123,6 +182,21 @@ export default function HomePage() {
             : <Layout>
                 {/* Dashboard Content */}
                 <div className="space-y-6">
+                    {shouldShowBindPrompt && currentOrgId && (
+                        <Card className="border-dashed">
+                            <CardHeader className="pb-2">
+                                <CardTitle className="text-sm font-medium">Bind Wallet</CardTitle>
+                            </CardHeader>
+                            <CardContent className="flex flex-col gap-3">
+                                <p className="text-sm text-muted-foreground">
+                                    This wallet will be used to sign payroll executions.
+                                </p>
+                                <div>
+                                    <Button onClick={() => openBindModal(currentOrgId)}>Bind Wallet</Button>
+                                </div>
+                            </CardContent>
+                        </Card>
+                    )}
                     <div className="flex justify-between items-center">
                         <div>
                             <h1 className="text-xl font-semibold text-foreground">
