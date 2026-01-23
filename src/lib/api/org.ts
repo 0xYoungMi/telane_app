@@ -10,11 +10,14 @@ export interface Organization {
 
 export interface CreateOrganizationPayload {
     name: string
-    slug: string
 }
 
 export async function fetchOrganizations(): Promise<Organization[]> {
     return apiClient.get<Organization[]>('/organizations')
+}
+
+export async function ensureOrganizations(): Promise<Organization[]> {
+    return apiClient.post<Organization[]>('/organizations/ensure')
 }
 
 export async function createOrganization(payload: CreateOrganizationPayload): Promise<Organization> {

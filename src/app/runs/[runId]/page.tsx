@@ -17,12 +17,15 @@ import { Separator } from "@/components/ui/separator"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Input } from "@/components/ui/input"
 import { getRun, getRunTimeline, listItems, createItems, executeRun, cancelExecute, submitTx, submitReinspect, clearDraftItems, Run, Item, CreateItemPayload, ItemPurpose, RunTimelineLog, PayrollRunStatus } from "@/lib/api/runs"
+import { hasBoundWallet } from "@/lib/api/org"
 import { useAuth } from "@/components/auth/auth-provider"
 import { useOrgStore } from "@/stores/use-org-store"
 import { useWalletBindStore } from "@/stores/use-wallet-bind-store"
 import { ImportModal } from "@/components/items/import-modal"
 import { CheckIcon, XIcon, Loader2 } from "lucide-react"
-import { formatUnits } from "viem"
+import { Address, Hex, formatUnits } from "viem"
+import { useConnection } from "wagmi"
+import { submitTempoBatchTransfers } from "@/lib/chain/tempo-batch"
 
 type ExecutionStep =
     | 'executing'
@@ -39,7 +42,8 @@ export default function RunDetailPage() {
     const runId = params.runId as string
     const { currentOrgId } = useOrgStore()
     const { user } = useAuth()
-    const { openBindModal, isOrgBound } = useWalletBindStore()
+    const { openBindModal } = useWalletBindStore()
+    const { address, chainId } = useConnection()
 
     const formatMemo = (memo?: string | null) => {
         if (!memo) return null
@@ -51,6 +55,7 @@ export default function RunDetailPage() {
     const [timelineLogs, setTimelineLogs] = useState<RunTimelineLog[]>([])
     const [loading, setLoading] = useState(true)
     const [isExecuting, setIsExecuting] = useState(false)
+    const [walletVerified, setWalletVerified] = useState<boolean | null>(null)
 
     // Import modal state
     const [isImportModalOpen, setIsImportModalOpen] = useState(false)
@@ -64,7 +69,7 @@ export default function RunDetailPage() {
     const [hasInitializedExecutionMode, setHasInitializedExecutionMode] = useState(false)
     const [isCancelingExecution, setIsCancelingExecution] = useState(false)
     const [failedStep, setFailedStep] = useState<ExecutionBaseStep | null>(null)
-    const [pendingTxHash, setPendingTxHash] = useState<string | null>(null)
+    // const [pendingTxHash, setPendingTxHash] = useState<string | null>(null)
     const [refreshCountdown, setRefreshCountdown] = useState(30)
     const [isRefreshing, setIsRefreshing] = useState(false)
     const [isReexecuting, setIsReexecuting] = useState(false)
@@ -83,7 +88,12 @@ export default function RunDetailPage() {
     const hasEverSubmitted = timelineLogs.some((log) => log.toStatus === PayrollRunStatus.SUBMITTED)
     const shouldShowReexecute = run?.status === PayrollRunStatus.FAILED && !hasEverSubmitted
     const shouldShowReinspect = run?.status === PayrollRunStatus.FAILED && hasEverSubmitted
-    const shouldShowBindWallet = Boolean(currentOrgId && !isOrgBound(currentOrgId))
+    const shouldShowBindWallet = Boolean(
+        currentOrgId &&
+        address &&
+        chainId &&
+        walletVerified === false
+    )
 
     // 数据加载
     // Reset edit mode when runId or orgId changes
@@ -122,6 +132,53 @@ export default function RunDetailPage() {
 
         loadData()
     }, [runId, currentOrgId])
+
+    useEffect(() => {
+        if (!currentOrgId || !address || !chainId) {
+            setWalletVerified(null)
+            return
+        }
+
+        let isActive = true
+
+        const loadWalletStatus = async () => {
+            try {
+                const verified = await hasBoundWallet(currentOrgId, chainId, address)
+                if (isActive) {
+                    setWalletVerified(verified)
+                }
+            } catch (error) {
+                console.error('Failed to load wallet status:', error)
+                if (isActive) {
+                    setWalletVerified(null)
+                }
+            }
+        }
+
+        loadWalletStatus()
+
+        return () => {
+            isActive = false
+        }
+    }, [currentOrgId, address, chainId])
+
+    useEffect(() => {
+        if (typeof window === "undefined") return
+
+        const handleWalletBound = (event: Event) => {
+            const customEvent = event as CustomEvent<{ orgId?: string }>
+            if (customEvent.detail?.orgId && customEvent.detail.orgId !== currentOrgId) {
+                return
+            }
+
+            setWalletVerified(true)
+        }
+
+        window.addEventListener("walletBound", handleWalletBound)
+        return () => {
+            window.removeEventListener("walletBound", handleWalletBound)
+        }
+    }, [currentOrgId])
 
     useEffect(() => {
         if (!hasInitializedExecutionMode && run?.status) {
@@ -276,17 +333,39 @@ export default function RunDetailPage() {
         setExecutionActionPending(false)
         setSuccessCountdown(3)
         setFailedStep(null)
-        setPendingTxHash(null)
+        // setPendingTxHash(null)
         setExecutionStep(executionStartMode === 'resume' ? 'awaiting_signature' : 'executing')
         setIsExecutionModalOpen(true)
     }
 
-    const handleSignInWallet = () => {
+    const handleSignInWallet = async () => {
         if (executionActionPending || executionStep !== 'awaiting_signature') return
 
         setExecutionActionPending(true)
         setExecutionStep('waiting_confirmation')
-        setExecutionActionPending(false)
+
+        try {
+            const receipt = await submitTempoBatchTransfers({
+                to: run?.tokenAddress as Address,
+                calls: items.map((item) => ({
+                    tokenAddress: run!.tokenAddress as Address,
+                    to: item.payeeAddress as Address,
+                    amount: item.amount!,
+                    memo: item.memo! as Hex,
+                }))
+            })
+
+            await submitTx(runId, receipt.transactionHash)
+            await refreshRunData()
+
+            setExecutionStep('success')
+        } catch (error) {
+            console.error('Failed to submit transaction:', error)
+            setFailedStep('awaiting_signature')
+            setExecutionStep('failed')
+        } finally {
+            setExecutionActionPending(false)
+        }
     }
 
     const handleRetryExecution = () => {
@@ -298,7 +377,7 @@ export default function RunDetailPage() {
     const handleExecuteRun = async () => {
         if (!runId) return
 
-        if (currentOrgId && !isOrgBound(currentOrgId)) {
+        if (currentOrgId && address && chainId && walletVerified === false) {
             openBindModal(currentOrgId)
             return
         }
@@ -306,7 +385,7 @@ export default function RunDetailPage() {
         setIsExecuting(true)
         setExecutionStartMode('fresh')
         setFailedStep(null)
-        setPendingTxHash(null)
+        // setPendingTxHash(null)
         setExecutionStep('executing')
         setIsExecutionModalOpen(true)
         try {
@@ -339,68 +418,9 @@ export default function RunDetailPage() {
         }
     }
 
-    useEffect(() => {
-        if (!isExecutionModalOpen) {
-            clearExecutionTimers()
-            return
-        }
+    // (removed: mock tx hash effect)
 
-        if (executionStep !== 'waiting_confirmation') {
-            return
-        }
-
-        if (executionTimerRef.current) {
-            clearTimeout(executionTimerRef.current)
-        }
-
-        executionTimerRef.current = setTimeout(() => {
-            const txHash = '0x' + Array.from(crypto.getRandomValues(new Uint8Array(32)))
-                .map(b => b.toString(16).padStart(2, '0'))
-                .join('')
-            setPendingTxHash(txHash)
-            setExecutionStep('submitting_tx')
-        }, 5000)
-
-        return () => {
-            if (executionTimerRef.current) {
-                clearTimeout(executionTimerRef.current)
-                executionTimerRef.current = null
-            }
-        }
-    }, [executionStep, isExecutionModalOpen, clearExecutionTimers])
-
-    useEffect(() => {
-        if (executionStep !== 'submitting_tx' || !pendingTxHash) return
-
-        let isMounted = true
-        const performSubmit = async () => {
-            setExecutionActionPending(true)
-            try {
-                await submitTx(runId, pendingTxHash)
-                await refreshRunData()
-
-                if (isMounted) {
-                    setExecutionStep('success')
-                }
-            } catch (error) {
-                console.error('Failed to submit tx:', error)
-                if (isMounted) {
-                    setFailedStep('submitting_tx')
-                    setExecutionStep('failed')
-                }
-            } finally {
-                if (isMounted) {
-                    setExecutionActionPending(false)
-                }
-            }
-        }
-
-        performSubmit()
-
-        return () => {
-            isMounted = false
-        }
-    }, [executionStep, pendingTxHash, runId, refreshRunData])
+    // (removed: useEffect for submitting_tx and pendingTxHash)
 
     useEffect(() => {
         if (!isExecutionModalOpen || executionStep !== 'success') {
@@ -452,7 +472,7 @@ export default function RunDetailPage() {
             {
                 key: 'waiting_confirmation',
                 title: 'On-chain Confirmation',
-                description: 'Wait for the network to confirm the transaction.'
+                description: 'Waiting for wallet to submit transaction on-chain.'
             },
             {
                 key: 'submitting_tx',

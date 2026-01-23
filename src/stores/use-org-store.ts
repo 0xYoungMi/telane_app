@@ -2,7 +2,7 @@ import { useSyncExternalStore, useEffect, useCallback } from 'react'
 import { createUserOrgStore } from './org-store'
 import { registerStoreForReset } from './reset-stores'
 import { useAuth } from '@/components/auth/auth-provider'
-import { fetchOrganizations, Organization, createOrganization, CreateOrganizationPayload } from '@/lib/api/org'
+import { fetchOrganizations, ensureOrganizations, Organization } from '@/lib/api/org'
 
 // 模块级单例
 let globalOrgStore: ReturnType<typeof createUserOrgStore> | null = null
@@ -99,12 +99,12 @@ export const useOrgStore = () => {
         }
 
         try {
-            const orgs = await fetchOrganizations()
+            const orgs = await ensureOrganizations()
             setOrganizations(orgs)
             setOrganizationsLoaded(true)
         } catch (error) {
-            console.error('Failed to load organizations:', error)
-            setOrganizations([])
+            console.error('Failed to ensure organizations:', error)
+            throw error
         }
     }, [organizationsLoaded])
 
@@ -123,25 +123,6 @@ export const useOrgStore = () => {
         }
     }, [])
 
-    // 统一的创建组织流程
-    const createAndSetOrganization = useCallback(async (payload: CreateOrganizationPayload): Promise<Organization> => {
-        try {
-            // 1. 调用 API 创建组织
-            const newOrg = await createOrganization(payload)
-
-            // 2. 刷新组织列表
-            await refreshOrganizations()
-
-            // 3. 设置当前组织 ID
-            setCurrentOrgId(newOrg.id)
-
-            return newOrg
-        } catch (error) {
-            console.error('Failed to create organization:', error)
-            throw error
-        }
-    }, [refreshOrganizations, setCurrentOrgId])
-
     return {
         currentOrgId,
         organizations,
@@ -149,7 +130,6 @@ export const useOrgStore = () => {
         setCurrentOrgId,
         clearCurrentOrgId,
         ensureOrganizationsLoaded,
-        refreshOrganizations,
-        createAndSetOrganization
+        refreshOrganizations
     }
 }

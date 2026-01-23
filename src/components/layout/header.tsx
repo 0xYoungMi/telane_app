@@ -6,7 +6,6 @@ import { Button } from "@/components/ui/button"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { createClient } from "@/lib/supabase/client"
 import { Organization } from "@/lib/api/org"
-import { useWalletBindStore } from "@/stores/use-wallet-bind-store"
 import { useOrgStore } from "@/stores/use-org-store"
 import { resetAllZustandStores } from "@/stores/reset-stores"
 import { Input } from "@/components/ui/input"
@@ -20,8 +19,7 @@ interface HeaderProps {
 
 export function Header({ organizations = [] }: HeaderProps) {
     const router = useRouter()
-    const { currentOrgId, setCurrentOrgId, createAndSetOrganization } = useOrgStore()
-    const { openBindModal } = useWalletBindStore()
+    const { currentOrgId, setCurrentOrgId } = useOrgStore()
 
     // 创建组织相关状态
     const [showCreateForm, setShowCreateForm] = useState(false)
@@ -60,12 +58,6 @@ export function Header({ organizations = [] }: HeaderProps) {
 
         setIsCreating(true)
         try {
-            const newOrg = await createAndSetOrganization({
-                name: formData.name.trim(),
-                slug: formData.slug.trim()
-            })
-
-            openBindModal(newOrg.id)
 
             // 重置表单并关闭
             setShowCreateForm(false)

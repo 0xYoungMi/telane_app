@@ -17,6 +17,9 @@ import { useAuth } from "@/components/auth/auth-provider"
 import { useOrgStore } from "@/stores/use-org-store"
 import dayjs from "dayjs"
 import { formatUnits } from "viem"
+import { Copy } from "lucide-react"
+import { useConnection } from "wagmi"
+import { chainLabelById } from "@/constants/chains"
 
 export default function RunsPage() {
     const router = useRouter()
@@ -26,6 +29,7 @@ export default function RunsPage() {
         currentOrgId,
         ensureOrganizationsLoaded
     } = useOrgStore()
+    const { address, chainId } = useConnection()
     const [runs, setRuns] = useState<Run[]>([])
     const [loading, setLoading] = useState(true)
     const [creating, setCreating] = useState(false)
@@ -107,7 +111,7 @@ export default function RunsPage() {
     }
 
     const handleCreateRun = async () => {
-        if (!currentOrgId) return
+        if (!currentOrgId || !address || !chainId) return
 
         const selectedToken = supportedTokens.find(
             (token) => `${token.chainId}:${token.address}` === selectedTokenKey
@@ -121,9 +125,9 @@ export default function RunsPage() {
                 orgId: currentOrgId,
                 period: periodInput,
                 purpose: selectedPurpose,
-                // TODO: replace with wallet chainId
-                chainId: 1,
-                tokenAddress: selectedToken.address
+                chainId: chainId,
+                tokenAddress: selectedToken.address,
+                walletAddress: address
             })
             // Reload runs list
             const runsData: ListRunsResponse = await listRuns(currentOrgId)
@@ -144,10 +148,6 @@ export default function RunsPage() {
                 </div>
             </Layout>
         )
-    }
-
-    const chainLabelById: Record<number, string> = {
-        1: 'Ethereum'
     }
 
     return (
@@ -183,6 +183,7 @@ export default function RunsPage() {
                                 >
                                     Status
                                 </TableHead>
+                                <TableHead className="w-[160px]">Paying Wallet</TableHead>
                                 <TableHead className="w-[120px]">Chain</TableHead>
                                 <TableHead className="w-[100px]">Token</TableHead>
                                 <TableHead className="w-[120px]">Total Items</TableHead>
@@ -193,7 +194,7 @@ export default function RunsPage() {
                         <TableBody>
                             {runs.length === 0 ? (
                                 <TableRow>
-                                    <TableCell colSpan={8} className="text-center text-muted-foreground py-12">
+                                    <TableCell colSpan={9} className="text-center text-muted-foreground py-12">
                                         <div className="space-y-4">
                                             <p>No runs found</p>
                                             <Button variant="outline" onClick={() => setIsCreateDialogOpen(true)} disabled={creating}>
@@ -233,6 +234,25 @@ export default function RunsPage() {
                                                     <span className={`inline-flex items-center px-2 py-1 rounded-full text-xs font-medium ${statusClassName}`}>
                                                         {run.status}
                                                     </span>
+                                                </TableCell>
+                                                <TableCell>
+                                                    {run.walletAddress ? (
+                                                        <div className="flex items-center gap-1">
+                                                            <span className="text-xs text-muted-foreground">
+                                                                {`${run.walletAddress.slice(0, 6)}…${run.walletAddress.slice(-4)}`}
+                                                            </span>
+                                                            <button
+                                                                className="inline-flex items-center justify-center w-3 h-3 text-muted-foreground hover:text-foreground"
+                                                                onClick={(e) => {
+                                                                    e.stopPropagation()
+                                                                    navigator.clipboard.writeText(run.walletAddress)
+                                                                }}
+                                                                title="Copy wallet address"
+                                                            >
+                                                                <Copy className="w-3 h-3" />
+                                                            </button>
+                                                        </div>
+                                                    ) : null}
                                                 </TableCell>
                                                 <TableCell>{chainLabelById[run.chainId] ?? `Chain ${run.chainId}`}</TableCell>
                                                 <TableCell>{run.tokenSymbol}</TableCell>
@@ -289,7 +309,7 @@ export default function RunsPage() {
                             >
                                 <option value="">Select token</option>
                                 {supportedTokens
-                                    .filter((token) => token.chainId === 1)
+                                    .filter((token) => token.chainId === chainId)
                                     .map((token) => (
                                         <option key={`${token.chainId}:${token.address}`} value={`${token.chainId}:${token.address}`}>
                                             {token.symbol}

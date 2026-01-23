@@ -7,14 +7,12 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Organization } from "@/lib/api/org"
 import { useWalletBindStore } from "@/stores/use-wallet-bind-store"
-import { useOrgStore } from "@/stores/use-org-store"
 
 interface OnboardingModalProps {
     onOrganizationCreated: (org: Organization) => void
 }
 
-export function OnboardingModal({ onOrganizationCreated }: OnboardingModalProps) {
-    const { createAndSetOrganization } = useOrgStore()
+function OnboardingModal({ onOrganizationCreated }: OnboardingModalProps) {
     const { openBindModal } = useWalletBindStore()
     const [isCreating, setIsCreating] = useState(false)
     const [showCreateForm, setShowCreateForm] = useState(false)
@@ -36,16 +34,9 @@ export function OnboardingModal({ onOrganizationCreated }: OnboardingModalProps)
 
         setIsCreating(true)
         try {
-            // 使用统一的创建组织流程
-            const newOrg = await createAndSetOrganization({
-                name: formData.name.trim(),
-                slug: formData.slug.trim()
-            })
-
-            console.log('Successfully created organization:', newOrg)
             // 调用回调通知创建成功
-            onOrganizationCreated(newOrg)
-            openBindModal(newOrg.id)
+            // onOrganizationCreated(newOrg)
+            // openBindModal(newOrg.id)
             // 重置表单并关闭
             setShowCreateForm(false)
             setFormData({ name: '', slug: '' })

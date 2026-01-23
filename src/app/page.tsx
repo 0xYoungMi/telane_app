@@ -4,7 +4,6 @@ import { useEffect, useState } from "react"
 import { useChainId, useConnection } from "wagmi"
 import { useAuth } from "@/components/auth/auth-provider"
 import { Layout } from "@/components/layout/layout"
-import { OnboardingModal } from "@/components/onboarding/onboarding-modal"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
@@ -291,11 +290,6 @@ export default function HomePage() {
                         </CardContent>
                     </Card>
                 </div>
-
-                {/* Onboarding Modal - Show when user exists but no organizations */}
-                {user && !authLoading && organizationsLoaded && organizations?.length === 0 && (
-                    <OnboardingModal onOrganizationCreated={handleOrganizationCreated} />
-                )}
             </Layout>
     )
 }

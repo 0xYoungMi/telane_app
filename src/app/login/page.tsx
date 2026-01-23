@@ -55,6 +55,35 @@ export default function LoginPage() {
         }
     }
 
+    async function handleOAuthLogin() {
+        setError(null)
+        try {
+            const { error } = await supabase.auth.signInWithOAuth({ provider: "google" })
+            if (error) {
+                console.error(error)
+                return
+            }
+            router.replace("/")
+        } catch (err) {
+            console.error(err)
+        }
+    }
+
+    async function handleWeb3Login() {
+        setError(null)
+        try {
+            const web3Options = {} as Parameters<typeof supabase.auth.signInWithWeb3>[0]
+            const { error } = await supabase.auth.signInWithWeb3(web3Options)
+            if (error) {
+                console.error(error)
+                return
+            }
+            router.replace("/")
+        } catch (err) {
+            console.error(err)
+        }
+    }
+
     return (
         <div className="flex min-h-screen items-center justify-center bg-background">
             <Card className="w-full max-w-md">
@@ -99,6 +128,14 @@ export default function LoginPage() {
                             </Button>
                         </form>
                     </Form>
+                    <div className="mt-6 space-y-3">
+                        <Button type="button" variant="outline" className="w-full" onClick={handleOAuthLogin}>
+                            Sign in with Google
+                        </Button>
+                        <Button type="button" variant="secondary" className="w-full" onClick={handleWeb3Login}>
+                            Sign in with Wallet
+                        </Button>
+                    </div>
                 </CardContent>
             </Card>
         </div>
