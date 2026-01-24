@@ -10,12 +10,17 @@ import {
 import { Button } from "@/components/ui/button"
 import { CheckIcon, Loader2 } from "lucide-react"
 import { useExecutionPreflight } from "@/hooks/preflight/use-execution-preflight"
-import { useConnection } from "wagmi"
-import { useSignMessage } from "wagmi"
+import { useConnection, useSignMessage } from "wagmi"
 import { generateWalletSiweChallenge, verifyWalletSiweAndBind } from "@/lib/api/org"
+import { getRegistrationOptions, registerPasskey } from "@/lib/api/passkey"
 import { SiweMessage } from "siwe"
 import { useState } from "react"
 import { useOrgStore } from "@/stores/use-org-store"
+import type {
+    AuthenticatorTransportFuture,
+    RegistrationResponseJSON,
+} from '@simplewebauthn/types'
+import { arrayBufferToBase64url, base64urlToArrayBuffer } from "@/lib/helpers"
 
 interface PreflightModalProps {
     open: boolean
@@ -29,6 +34,7 @@ export function PreflightModal({ open, onOpenChange, onContinue }: PreflightModa
     const { mutateAsync } = useSignMessage()
     const { currentOrgId } = useOrgStore()
     const [isBinding, setIsBinding] = useState(false)
+    const [isCreatingPasskey, setIsCreatingPasskey] = useState(false)
 
     // Calculate step statuses upfront
     const walletStatus = !checked || loading ? 'active' :
@@ -68,6 +74,57 @@ export function PreflightModal({ open, onOpenChange, onContinue }: PreflightModa
         }
     }
 
+    const handleCreatePasskey = async () => {
+        setIsCreatingPasskey(true)
+        try {
+            // Get registration options from server
+            const { options, regToken } = await getRegistrationOptions()
+
+            const publicKey = {
+                ...options,
+                challenge: base64urlToArrayBuffer(options.challenge),
+                user: {
+                    ...options.user,
+                    id: base64urlToArrayBuffer(options.user.id),
+                },
+            } as PublicKeyCredentialCreationOptions
+
+            // Create credential using WebAuthn
+            const credential = (await navigator.credentials.create({
+                publicKey,
+            })) as PublicKeyCredential
+
+            const attResp = credential.response as AuthenticatorAttestationResponse
+
+            // Prepare registration response
+            const transports = attResp.getTransports
+                ? attResp.getTransports().map((transport) => transport as AuthenticatorTransportFuture)
+                : undefined
+
+            const response: RegistrationResponseJSON = {
+                id: credential.id,
+                rawId: arrayBufferToBase64url(credential.rawId),
+                response: {
+                    clientDataJSON: arrayBufferToBase64url(attResp.clientDataJSON),
+                    attestationObject: arrayBufferToBase64url(attResp.attestationObject),
+                    transports,
+                },
+                type: 'public-key',
+                clientExtensionResults: credential.getClientExtensionResults() as RegistrationResponseJSON["clientExtensionResults"],
+            }
+
+            // Register passkey with server
+            await registerPasskey(regToken, response)
+
+            // Refresh preflight status
+            await refetch()
+        } catch (error) {
+            console.error("Failed to create passkey:", error)
+        } finally {
+            setIsCreatingPasskey(false)
+        }
+    }
+
     const preflightSteps = [
         {
             key: 'wallet' as const,
@@ -86,12 +143,16 @@ export function PreflightModal({ open, onOpenChange, onContinue }: PreflightModa
         ...(passkey.required ? [{
             key: 'passkey' as const,
             title: 'Passkey',
-            description: !checked || loading
-                ? 'Checking passkey'
-                : passkey.satisfied === true
-                    ? 'Passkey ready'
-                    : 'Passkey not configured',
-            status: passkeyStatus!
+            description:
+                isCreatingPasskey
+                    ? 'Creating passkey'
+                    : !checked || loading
+                        ? 'Checking passkey'
+                        : passkey.satisfied === true
+                            ? 'Passkey ready'
+                            : 'Passkey not configured',
+            status: passkeyStatus!,
+            showCreateButton: passkeyStatus === 'active' && walletStatus === 'completed' && checked && !loading
         }] : [])
     ]
 
@@ -159,6 +220,18 @@ export function PreflightModal({ open, onOpenChange, onContinue }: PreflightModa
                                                 disabled={isBinding}
                                             >
                                                 {isBinding ? 'Binding...' : 'Bind wallet'}
+                                            </Button>
+                                        </div>
+                                    )}
+                                    {step.key === 'passkey' && step.showCreateButton && (
+                                        <div className="pt-2">
+                                            <Button
+                                                variant="outline"
+                                                size="sm"
+                                                onClick={handleCreatePasskey}
+                                                disabled={isCreatingPasskey}
+                                            >
+                                                {isCreatingPasskey ? 'Creating...' : 'Create passkey'}
                                             </Button>
                                         </div>
                                     )}

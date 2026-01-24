@@ -4,6 +4,7 @@ import { useEffect, useState, useCallback } from "react"
 import { useConnection } from "wagmi"
 import { useOrgStore } from "@/stores/use-org-store"
 import { hasBoundWallet } from "@/lib/api/org"
+import { hasActivePasskey } from "@/lib/api/passkey"
 
 const PASSKEY_REQUIRED_CHAIN_IDS = new Set<number>(
     (process.env.NEXT_PUBLIC_TEMPO_CHAIN_IDS ?? "")
@@ -54,9 +55,13 @@ export function useExecutionPreflight(): ExecutionPreflightResult {
 
             // Check passkey (only for Tempo)
             if (passkeyRequired) {
-                // TODO: Replace with actual passkey check API
-                // For now, assume passkey is not satisfied until implemented
-                setPasskeySatisfied(false)
+                try {
+                    const passkeyActive = await hasActivePasskey()
+                    setPasskeySatisfied(passkeyActive)
+                } catch (error) {
+                    console.error("Error checking passkey status:", error)
+                    setPasskeySatisfied(null)
+                }
             } else {
                 setPasskeySatisfied(true)
             }
