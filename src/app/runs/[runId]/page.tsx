@@ -355,7 +355,7 @@ export default function RunDetailPage() {
                 }))
             })
 
-            await submitTx(runId, receipt.transactionHash)
+            // await submitTx(runId, receipt.transactionHash)
             await refreshRunData()
 
             setExecutionStep('success')
