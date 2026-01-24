@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
 import { createClient } from "@/lib/supabase/client"
 import { Button } from "@/components/ui/button"
@@ -10,7 +10,8 @@ import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "
 import { useForm } from "react-hook-form"
 import { z } from "zod"
 import { zodResolver } from "@hookform/resolvers/zod"
-
+import { useConnection } from 'wagmi'
+import { useConnectModal } from '@rainbow-me/rainbowkit'
 const loginSchema = z.object({
     email: z.string().email("Please enter a valid email address"),
     password: z.string().min(6, "Password must be at least 6 characters"),
@@ -23,6 +24,9 @@ export default function LoginPage() {
     const [loading, setLoading] = useState(false)
     const [error, setError] = useState<string | null>(null)
     const supabase = createClient()
+    const { address, isConnected } = useConnection()
+    const { openConnectModal } = useConnectModal()
+    const [web3LoginRequested, setWeb3LoginRequested] = useState(false)
 
     const form = useForm<LoginFormValues>({
         resolver: zodResolver(loginSchema),
@@ -69,16 +73,41 @@ export default function LoginPage() {
         }
     }
 
+    useEffect(() => {
+        if (!web3LoginRequested || !isConnected || !address) {
+            return
+        }
+
+        const runWeb3Login = async () => {
+            try {
+                const { error } = await supabase.auth.signInWithWeb3({
+                    chain: 'ethereum',
+                    statement: 'I accept the Terms of Service at https://payrun.com',
+                })
+                if (error) {
+                    console.error(error)
+                    return
+                }
+                router.replace("/")
+            } catch (err) {
+                console.error(err)
+            } finally {
+                setWeb3LoginRequested(false)
+            }
+        }
+
+        runWeb3Login()
+    }, [web3LoginRequested, isConnected, address, supabase, router])
+
     async function handleWeb3Login() {
         setError(null)
         try {
-            const web3Options = {} as Parameters<typeof supabase.auth.signInWithWeb3>[0]
-            const { error } = await supabase.auth.signInWithWeb3(web3Options)
-            if (error) {
-                console.error(error)
-                return
+            setWeb3LoginRequested(true)
+            // 1. 没连钱包 → 打开 RainbowKit
+            if (!isConnected || !address) {
+                openConnectModal?.()
             }
-            router.replace("/")
+            return
         } catch (err) {
             console.error(err)
         }
@@ -132,7 +161,7 @@ export default function LoginPage() {
                         <Button type="button" variant="outline" className="w-full" onClick={handleOAuthLogin}>
                             Sign in with Google
                         </Button>
-                        <Button type="button" variant="secondary" className="w-full" onClick={handleWeb3Login}>
+                        <Button type="button" variant="outline" className="w-full" onClick={handleWeb3Login}>
                             Sign in with Wallet
                         </Button>
                     </div>

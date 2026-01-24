@@ -1,8 +1,10 @@
 "use client"
 
 import { createClient } from "@/lib/supabase/client"
-import { User } from "@supabase/supabase-js"
-import { createContext, useContext, useEffect, useState } from "react"
+import { User, Session } from "@supabase/supabase-js"
+import { createContext, useContext, useEffect, useRef, useState, useCallback } from "react"
+import { useRouter } from "next/navigation"
+import { resetAllZustandStores } from "@/stores/reset-stores"
 
 type AuthContextType = {
     user: User | null
@@ -20,13 +22,31 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const [user, setUser] = useState<User | null>(null)
     const [loading, setLoading] = useState(true)
     const [supabase] = useState(() => createClient())
+    const router = useRouter()
+    const prevAuthedRef = useRef<boolean>(false)
+
+    const handleAuthStateChange = useCallback((_event: string, session: Session | null) => {
+        const hasUser = !!session?.user
+        const wasAuthed = prevAuthedRef.current
+        prevAuthedRef.current = hasUser
+
+        setUser(session?.user ?? null)
+        setLoading(false)
+
+        if (wasAuthed && !hasUser) {
+            resetAllZustandStores()
+            router.refresh()
+        }
+    }, [router])
 
     useEffect(() => {
         // Check for active session
         const checkSession = async () => {
             try {
                 const { data: { session } } = await supabase.auth.getSession()
-                setUser(session?.user || null)
+                const hasUser = !!session?.user
+                prevAuthedRef.current = hasUser
+                setUser(session?.user ?? null)
             } catch (error) {
                 console.error("Error checking auth session:", error)
                 setUser(null)
@@ -38,17 +58,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         checkSession()
 
         // Listen for auth changes
-        const { data: { subscription } } = supabase.auth.onAuthStateChange(
-            (_event, session) => {
-                setUser(session?.user || null)
-                setLoading(false)
-            }
-        )
+        const { data: { subscription } } = supabase.auth.onAuthStateChange(handleAuthStateChange)
 
         return () => {
             subscription.unsubscribe()
         }
-    }, [supabase])
+    }, [supabase, handleAuthStateChange])
 
     return (
         <AuthContext.Provider value={{ user, loading }}>

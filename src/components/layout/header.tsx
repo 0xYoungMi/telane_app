@@ -12,6 +12,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
 import { ConnectButton } from "@rainbow-me/rainbowkit"
+import { useDisconnect } from "wagmi"
 
 interface HeaderProps {
     organizations?: Organization[]
@@ -20,6 +21,7 @@ interface HeaderProps {
 export function Header({ organizations = [] }: HeaderProps) {
     const router = useRouter()
     const { currentOrgId, setCurrentOrgId } = useOrgStore()
+    const { mutate } = useDisconnect()
 
     // 创建组织相关状态
     const [showCreateForm, setShowCreateForm] = useState(false)
@@ -32,6 +34,7 @@ export function Header({ organizations = [] }: HeaderProps) {
     const handleLogout = async () => {
         const supabase = createClient()
         await supabase.auth.signOut()
+        mutate()
         resetAllZustandStores()
         router.replace('/login')
     }

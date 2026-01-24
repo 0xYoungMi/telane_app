@@ -1,13 +1,13 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { useChainId, useConnection } from "wagmi"
 import { useAuth } from "@/components/auth/auth-provider"
 import { Layout } from "@/components/layout/layout"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import { hasBoundWallet, Organization } from "@/lib/api/org"
+import { hasBoundWallet } from "@/lib/api/org"
 import { listRuns, Run } from "@/lib/api/runs"
 import { useOrgStore } from "@/stores/use-org-store"
 import { useWalletBindStore } from "@/stores/use-wallet-bind-store"
@@ -16,7 +16,6 @@ export default function HomePage() {
     const { user, loading: authLoading } = useAuth()
     const { address } = useConnection()
     const chainId = useChainId()
-    const [userId, setUserId] = useState<string | null>(null)
     const [loading, setLoading] = useState(true)
     const [recentRuns, setRecentRuns] = useState<Run[]>([])
     const [walletVerified, setWalletVerified] = useState<boolean | null>(null)
@@ -24,25 +23,21 @@ export default function HomePage() {
         currentOrgId,
         setCurrentOrgId,
         organizations,
-        organizationsLoaded,
-        ensureOrganizationsLoaded,
-        refreshOrganizations
+        ensureOrganizationsLoaded
     } = useOrgStore()
     const { openBindModal } = useWalletBindStore()
 
-    useEffect(() => {
-        if (!authLoading && user) {
-            setUserId(user.id)
-        }
-    }, [authLoading, user])
+    const bootstrapOnceRef = useRef(false)
 
-    // Effect A: Only ensure organizations are loaded
+    // Post-Login Bootstrap: ensure organizations are loaded
     useEffect(() => {
-        if (!userId) {
+        if (authLoading || !user || bootstrapOnceRef.current) {
             return
         }
 
-        const loadData = async () => {
+        bootstrapOnceRef.current = true
+
+        const bootstrapAfterLogin = async () => {
             try {
                 await ensureOrganizationsLoaded()
             } finally {
@@ -50,8 +45,10 @@ export default function HomePage() {
             }
         }
 
-        loadData()
-    }, [userId, ensureOrganizationsLoaded])
+        bootstrapAfterLogin().catch((error) => {
+            throw error
+        })
+    }, [authLoading, user, ensureOrganizationsLoaded])
 
     // Effect B: Only initialize currentOrgId
     useEffect(() => {
@@ -65,23 +62,6 @@ export default function HomePage() {
             setCurrentOrgId(firstOrg.id)
         }
     }, [organizations, currentOrgId, setCurrentOrgId])
-
-    const handleOrganizationCreated = async (newOrg: Organization) => {
-        console.log('Organization created:', newOrg)
-
-        // Re-fetch the organizations list to ensure we have the latest data
-        try {
-            await refreshOrganizations()
-            console.log('Re-fetched organizations')
-
-            // Set the newly created organization as current
-            setCurrentOrgId(newOrg.id)
-        } catch (error) {
-            console.error('Failed to re-fetch organizations after creation:', error)
-            // Set the newly created organization as current anyway
-            setCurrentOrgId(newOrg.id)
-        }
-    }
 
     // Effect C: Load recent runs based on currentOrgId
     useEffect(() => {
