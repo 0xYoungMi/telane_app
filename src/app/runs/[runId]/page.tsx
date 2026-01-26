@@ -22,11 +22,15 @@ import { useAuth } from "@/components/auth/auth-provider"
 import { useOrgStore } from "@/stores/use-org-store"
 import { useWalletBindStore } from "@/stores/use-wallet-bind-store"
 import { ImportModal } from "@/components/items/import-modal"
+import { ExecuteWizardModal } from "@/components/execute/execute-wizard-modal"
 import { CheckIcon, XIcon, Loader2 } from "lucide-react"
 import { Address, Hex, formatUnits } from "viem"
-import { useConnection } from "wagmi"
-import { submitTempoBatchTransfers } from "@/lib/chain/tempo-batch"
-
+import { useConnect, useConnection, useConnectors, useSendTransactionSync } from "wagmi"
+import { submitTempoBatchTransfers } from "@/lib/chain/tempo"
+import { KeyManager, webAuthn } from "wagmi/tempo"
+import { Account, WebAuthnP256 } from 'viem/tempo'
+import { createTempoClient, createTempoWalletClient } from "@/lib/chain/tempo-client"
+import { Hooks } from 'wagmi/tempo'
 type ExecutionStep =
     | 'executing'
     | 'awaiting_signature'
@@ -44,6 +48,9 @@ export default function RunDetailPage() {
     const { user } = useAuth()
     const { openBindModal } = useWalletBindStore()
     const { address, chainId } = useConnection()
+    const { mutateAsync } = useSendTransactionSync()
+    const connect = useConnect()
+    const connectors = useConnectors()
 
     const formatMemo = (memo?: string | null) => {
         if (!memo) return null
@@ -62,6 +69,7 @@ export default function RunDetailPage() {
     const [isClearItemsDialogOpen, setIsClearItemsDialogOpen] = useState(false)
     const [isClearingItems, setIsClearingItems] = useState(false)
     const [isExecutionModalOpen, setIsExecutionModalOpen] = useState(false)
+    const [isExecuteWizardOpen, setIsExecuteWizardOpen] = useState(false)
     const [executionStep, setExecutionStep] = useState<ExecutionStep>('executing')
     const [executionActionPending, setExecutionActionPending] = useState(false)
     const [successCountdown, setSuccessCountdown] = useState(3)
@@ -94,7 +102,7 @@ export default function RunDetailPage() {
         chainId &&
         walletVerified === false
     )
-
+ 
     // 数据加载
     // Reset edit mode when runId or orgId changes
     useEffect(() => {
@@ -206,7 +214,7 @@ export default function RunDetailPage() {
 
         setIsReexecuting(true)
         try {
-            await executeRun(runId)
+            await executeRun(runId, { walletAddress: address as string })
             await refreshRunData()
         } catch (error) {
             console.error('Failed to re-execute run:', error)
@@ -345,15 +353,27 @@ export default function RunDetailPage() {
         setExecutionStep('waiting_confirmation')
 
         try {
-            const receipt = await submitTempoBatchTransfers({
-                to: run?.tokenAddress as Address,
-                calls: items.map((item) => ({
-                    tokenAddress: run!.tokenAddress as Address,
-                    to: item.payeeAddress as Address,
-                    amount: item.amount!,
-                    memo: item.memo! as Hex,
-                }))
+
+            const client = createTempoClient()
+
+
+
+            const r = await client.sendTransactionSync({
+
+                data: '0xdeadbeef0000000000000000000000000000000001',
+                to: '0xcafebabecafebabecafebabecafebabecafebabe',
             })
+
+            console.log('receipt:', r)
+            // const receipt = await submitTempoBatchTransfers({
+            //     to: run?.tokenAddress as Address,
+            //     calls: items.map((item) => ({
+            //         tokenAddress: run!.tokenAddress as Address,
+            //         to: item.payeeAddress as Address,
+            //         amount: item.amount!,
+            //         memo: item.memo! as Hex,
+            //     }))
+            // })
 
             // await submitTx(runId, receipt.transactionHash)
             await refreshRunData()
@@ -389,7 +409,7 @@ export default function RunDetailPage() {
         setExecutionStep('executing')
         setIsExecutionModalOpen(true)
         try {
-            await executeRun(runId)
+            await executeRun(runId, { walletAddress: address as string })
             setExecutionStep('awaiting_signature')
             await refreshRunData()
         } catch (error) {
@@ -668,13 +688,22 @@ export default function RunDetailPage() {
                         </Button>
                     )}
                     {run.status === PayrollRunStatus.DRAFT && (
-                        <Button
-                            variant="outline"
-                            onClick={handleExecuteRun}
-                            disabled={isPageLocked || items.length === 0 || isEditMode || stagingItems.length > 0}
-                        >
-                            {isExecuting ? "Executing..." : "Execute Run"}
-                        </Button>
+                        <>
+                            <Button
+                                variant="outline"
+                                onClick={handleExecuteRun}
+                                disabled={isPageLocked || items.length === 0 || isEditMode || stagingItems.length > 0}
+                            >
+                                {isExecuting ? "Executing..." : "Execute Run"}
+                            </Button>
+                            <Button
+                                variant="outline"
+                                onClick={() => setIsExecuteWizardOpen(true)}
+                                disabled={isPageLocked || items.length === 0 || isEditMode || stagingItems.length > 0}
+                            >
+                                Execute (New Flow)
+                            </Button>
+                        </>
                     )}
                     {run.status === PayrollRunStatus.EXECUTING && (
                         <>
@@ -1201,6 +1230,12 @@ export default function RunDetailPage() {
                 isOpen={isImportModalOpen}
                 onClose={() => setIsImportModalOpen(false)}
                 onSuccess={handleImportSuccess}
+            />
+
+            <ExecuteWizardModal
+                open={isExecuteWizardOpen}
+                onOpenChange={setIsExecuteWizardOpen}
+                runId={runId}
             />
 
             <Dialog

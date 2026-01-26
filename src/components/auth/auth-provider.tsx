@@ -5,6 +5,7 @@ import { User, Session } from "@supabase/supabase-js"
 import { createContext, useContext, useEffect, useRef, useState, useCallback } from "react"
 import { useRouter } from "next/navigation"
 import { resetAllZustandStores } from "@/stores/reset-stores"
+import { setAuthSession } from "@/components/auth/auth-session"
 
 type AuthContextType = {
     user: User | null
@@ -31,6 +32,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         prevAuthedRef.current = hasUser
 
         setUser(session?.user ?? null)
+        setAuthSession(session)
         setLoading(false)
 
         if (wasAuthed && !hasUser) {
@@ -47,9 +49,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                 const hasUser = !!session?.user
                 prevAuthedRef.current = hasUser
                 setUser(session?.user ?? null)
+                setAuthSession(session)
             } catch (error) {
                 console.error("Error checking auth session:", error)
                 setUser(null)
+                setAuthSession(null)
             } finally {
                 setLoading(false)
             }

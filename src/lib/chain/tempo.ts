@@ -1,6 +1,7 @@
-import { encodeFunctionData, type Abi, Address, isHash } from 'viem'
+import { encodeFunctionData, type Abi, Address, isHash, Hex, createPublicClient } from 'viem'
 import type { TempoTransferWithMemoCallInput } from './types'
-import { createTempoClient } from './tempo-client'
+import { createTempoWalletClient } from './tempo-client'
+import { tempo } from 'wagmi/chains'
 
 // Minimal TIP-20 ABI fragment required for batch transfers with memos.
 // Source: Tempo docs (TIP-20 contracts expose transferWithMemo).
@@ -17,6 +18,26 @@ const TIP20_TRANSFER_WITH_MEMO_ABI = [
         outputs: [],
     },
 ] as const satisfies Abi
+
+export const ACCOUNT_KEYCHAIN_ABI = [
+    {
+        type: 'function',
+        name: 'getKeys',
+        stateMutability: 'view',
+        inputs: [],
+        outputs: [
+            {
+                name: 'keys',
+                type: 'tuple[]',
+                components: [
+                    { name: 'identifier', type: 'bytes32' },
+                    { name: 'permissions', type: 'uint256' },
+                    { name: 'revoked', type: 'bool' },
+                ],
+            },
+        ],
+    },
+] as const
 
 export function buildTransferWithMemoCall(to: Address, input: TempoTransferWithMemoCallInput) {
     if (!isHash(input.memo)) {
@@ -46,7 +67,7 @@ export async function submitTempoBatchTransfers(params: {
 }) {
     const { to, calls } = params
 
-    const client = createTempoClient()
+    const client = createTempoWalletClient()
 
     const builtCalls = calls.map(call => buildTransferWithMemoCall(to, call))
 
@@ -58,7 +79,7 @@ export async function submitTempoBatchTransfers(params: {
         calls: builtCalls
     })
 
-    const receipt = await client.sendTransaction({
+    const receipt = await client.sendTransactionSync({
         account: address,
         to,
         calls: builtCalls
@@ -66,4 +87,37 @@ export async function submitTempoBatchTransfers(params: {
     console.log('receipt:', receipt)
 
     return receipt
+}
+
+
+export async function checkTempoAccessKeyOnChain(params: {
+    walletAddress: Address
+    accessKeyIdentifier: Hex
+}) {
+    const { walletAddress, accessKeyIdentifier } = params
+
+    const client = createTempoWalletClient()
+
+    const keys = await client.readContract({
+        address: walletAddress,
+        abi: ACCOUNT_KEYCHAIN_ABI,
+        functionName: 'getKeys',
+    })
+
+    const key = keys.find(
+        (k) => k.identifier.toLowerCase() === accessKeyIdentifier.toLowerCase()
+    )
+
+    if (!key) {
+        return { valid: false, reason: 'NOT_FOUND' as const }
+    }
+
+    if (key.revoked) {
+        return { valid: false, reason: 'REVOKED' as const }
+    }
+
+    // 可选：权限位检查（如果你有 execute bit）
+    // if (!hasExecutePermission(key.permissions)) { ... }
+
+    return { valid: true as const }
 }

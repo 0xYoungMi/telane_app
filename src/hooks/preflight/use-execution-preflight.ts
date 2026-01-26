@@ -6,12 +6,27 @@ import { useOrgStore } from "@/stores/use-org-store"
 import { hasBoundWallet } from "@/lib/api/org"
 import { hasActivePasskey } from "@/lib/api/passkey"
 
-const PASSKEY_REQUIRED_CHAIN_IDS = new Set<number>(
-    (process.env.NEXT_PUBLIC_TEMPO_CHAIN_IDS ?? "")
-        .split(",")
-        .map((id) => Number(id.trim()))
-        .filter((id) => Number.isInteger(id)),
-)
+const raw = process.env.NEXT_PUBLIC_TEMPO_CHAIN_IDS
+if (!raw || raw.trim() === '') {
+    throw new Error('Environment variable NEXT_PUBLIC_TEMPO_CHAIN_IDS is required')
+}
+
+const ids = raw
+    .split(',')
+    .map((id) => {
+        const trimmed = id.trim()
+        const num = Number(trimmed)
+        if (!Number.isInteger(num) || num <= 0) {
+            throw new Error(`Invalid chain ID "${trimmed}" in NEXT_PUBLIC_TEMPO_CHAIN_IDS`)
+        }
+        return num
+    })
+
+if (ids.length === 0) {
+    throw new Error('NEXT_PUBLIC_TEMPO_CHAIN_IDS parsed to empty set')
+}
+
+export const PASSKEY_REQUIRED_CHAIN_IDS = new Set(ids)
 
 interface ExecutionPreflightResult {
     loading: boolean

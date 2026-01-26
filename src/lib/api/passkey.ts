@@ -1,5 +1,6 @@
 import { apiClient } from "./client"
 import type {
+    AuthenticationResponseJSON,
     PublicKeyCredentialCreationOptionsJSON,
     RegistrationResponseJSON,
 } from '@simplewebauthn/types'
@@ -17,6 +18,31 @@ export async function registerPasskey(regToken: string, attestationResponse: Reg
 }
 
 export async function hasActivePasskey(): Promise<boolean> {
-    // TODO: replace with backend implementation
-    return false
+    const response = await apiClient.get<{ hasPasskey: boolean }>('/passkeys/me/has-active')
+    return response.hasPasskey
+}
+
+export async function getAccessKeyAuthorization(params: {
+    orgId: string
+    chainId: number
+    walletAddress: string
+}): Promise<{ authorized: boolean; accessKeyIdentifier?: string; identifier?: string }> {
+    return apiClient.get('/passkeys/access-key', { params })
+}
+
+export async function createTempoIntent(orgId: string): Promise<{
+    intentToken: string
+    expiresAt: number
+    allowCredentials: Array<{ credentialId: string; transports?: string[] }>
+}> {
+    return apiClient.post('/passkeys/create-intent', { orgId })
+}
+
+export async function verifyTempoAssertion(payload: {
+    intentToken: string
+    runId: string
+    credentialId: string
+    assertionResponse: AuthenticationResponseJSON
+}): Promise<void> {
+    await apiClient.post('/passkeys/verify-assertion', payload)
 }

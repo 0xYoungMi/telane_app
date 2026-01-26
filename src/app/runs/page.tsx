@@ -126,8 +126,7 @@ export default function RunsPage() {
                 period: periodInput,
                 purpose: selectedPurpose,
                 chainId: chainId,
-                tokenAddress: selectedToken.address,
-                walletAddress: address
+                tokenAddress: selectedToken.address
             })
             // Reload runs list
             const runsData: ListRunsResponse = await listRuns(currentOrgId)

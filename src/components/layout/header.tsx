@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useState } from "react"
+import { useCallback, useEffect, useMemo, useState } from "react"
 import { useRouter } from "next/navigation"
 import { Button } from "@/components/ui/button"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -12,7 +12,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
 import { ConnectButton } from "@rainbow-me/rainbowkit"
-import { useDisconnect } from "wagmi"
+import { useConnection, useConnect, useDisconnect, useConnectors, useAccount } from "wagmi"
 
 interface HeaderProps {
     organizations?: Organization[]
@@ -21,7 +21,50 @@ interface HeaderProps {
 export function Header({ organizations = [] }: HeaderProps) {
     const router = useRouter()
     const { currentOrgId, setCurrentOrgId } = useOrgStore()
-    const { mutate } = useDisconnect()
+    const { address, isConnected } = useConnection()
+    const connect = useConnect()
+    const disconnect = useDisconnect()
+    const connectors = useConnectors()
+
+    const webAuthnConnector = useMemo(
+        () => connectors.find((connector) => connector.id === 'webAuthn'),
+        [connectors],
+    )
+    const handlePasskeySignIn = async () => {
+        if (!webAuthnConnector || connect.isPending) return
+        try {
+            await connect.mutateAsync({
+                connector: webAuthnConnector,
+                capabilities: { type: 'sign-in' },
+            })
+        } catch (error) {
+            console.error(error)
+        }
+    }
+
+    const handlePasskeySignUp = async () => {
+        if (!webAuthnConnector || connect.isPending) return
+        try {
+            await connect.mutateAsync({
+                connector: webAuthnConnector,
+                capabilities: { type: 'sign-up' },
+            })
+        } catch (error) {
+            console.error(error)
+        }
+    }
+
+
+    const handlePasskeySignOut = () => {
+        disconnect.mutate({
+            connector: webAuthnConnector!,
+        })
+    }
+
+    const formatAddress = (addr: string | undefined) => {
+        if (!addr) return ''
+        return `${addr.slice(0, 6)}…${addr.slice(-4)}`
+    }
 
     // 创建组织相关状态
     const [showCreateForm, setShowCreateForm] = useState(false)
@@ -34,10 +77,13 @@ export function Header({ organizations = [] }: HeaderProps) {
     const handleLogout = async () => {
         const supabase = createClient()
         await supabase.auth.signOut()
-        mutate()
+        disconnect.disconnect()
         resetAllZustandStores()
         router.replace('/login')
     }
+    useEffect(() => {
+        if (connect.error) console.error(connect.error)
+    }, [connect.error])
 
     const handleOrgChange = useCallback((orgId: string) => {
         setCurrentOrgId(orgId)
@@ -126,7 +172,32 @@ export function Header({ organizations = [] }: HeaderProps) {
                     </div>
                 </div>
                 <div className="flex items-center space-x-4">
-                    <ConnectButton accountStatus="avatar" chainStatus="icon" showBalance={false} />
+                    {/* Passkey Area */}
+                    {(
+                        <div className="flex items-center space-x-2">
+                            {isConnected ? (
+                                <>
+                                    <span className="text-sm text-muted-foreground">
+                                        {formatAddress(address)}
+                                    </span>
+                                    <Button variant="outline" size="sm" onClick={handlePasskeySignOut}>
+                                        Sign out
+                                    </Button>
+                                </>
+                            ) : (
+                                <>
+                                    <Button variant="outline" size="sm" onClick={handlePasskeySignUp} disabled={connect.isPending}>
+                                        Sign up with Passkey
+                                    </Button>
+                                    <Button variant="outline" size="sm" onClick={handlePasskeySignIn} disabled={connect.isPending}>
+                                        Sign in with Passkey
+                                    </Button>
+                                </>
+                            )}
+                        </div>
+                    )}
+
+                    {/* <ConnectButton accountStatus="avatar" chainStatus="icon" showBalance={false} /> */}
                     <Button variant="outline" size="sm" onClick={handleLogout}>
                         Logout
                     </Button>

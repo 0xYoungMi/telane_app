@@ -1,5 +1,5 @@
 import axios, { AxiosInstance, AxiosRequestConfig, AxiosResponse, AxiosError } from 'axios'
-import { createClient } from '@/lib/supabase/client'
+import { getAccessToken } from '@/components/auth/auth-session'
 
 // Error classes for different HTTP status codes
 export class BadRequestError extends Error {
@@ -86,20 +86,13 @@ const axiosInstance: AxiosInstance = axios.create({
 
 // Request interceptor for Authorization
 axiosInstance.interceptors.request.use(
-    async (config) => {
-        try {
-            const supabase = createClient()
-            const { data: { session } } = await supabase.auth.getSession()
-
-            if (session) {
-                config.headers.Authorization = `Bearer ${session.access_token}`
-            }
-            // If no session, let the request proceed without Authorization
-            return config
-        } catch {
-            // If we can't get session, let the request proceed without Authorization
-            return config
+    (config) => {
+        const accessToken = getAccessToken()
+        if (accessToken) {
+            config.headers.Authorization = `Bearer ${accessToken}`
         }
+        // If no session, let the request proceed without Authorization
+        return config
     },
     // Request configuration error
     () => {

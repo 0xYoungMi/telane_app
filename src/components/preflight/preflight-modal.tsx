@@ -10,12 +10,13 @@ import {
 import { Button } from "@/components/ui/button"
 import { CheckIcon, Loader2 } from "lucide-react"
 import { useExecutionPreflight } from "@/hooks/preflight/use-execution-preflight"
-import { useConnection, useSignMessage } from "wagmi"
-import { generateWalletSiweChallenge, verifyWalletSiweAndBind } from "@/lib/api/org"
-import { getRegistrationOptions, registerPasskey } from "@/lib/api/passkey"
+import { useConnection, useSignMessage } from 'wagmi'
+import { useOrgStore } from '@/stores/use-org-store'
+import { generateWalletSiweChallenge, verifyWalletSiweAndBind } from '@/lib/api/org'
+import { getRegistrationOptions, registerPasskey } from '@/lib/api/passkey'
+import { useConnectModal } from '@rainbow-me/rainbowkit'
 import { SiweMessage } from "siwe"
-import { useState } from "react"
-import { useOrgStore } from "@/stores/use-org-store"
+import { useState, useEffect } from "react"
 import type {
     AuthenticatorTransportFuture,
     RegistrationResponseJSON,
@@ -33,17 +34,28 @@ export function PreflightModal({ open, onOpenChange, onContinue }: PreflightModa
     const { address, chainId } = useConnection()
     const { mutateAsync } = useSignMessage()
     const { currentOrgId } = useOrgStore()
+    const { openConnectModal } = useConnectModal()
     const [isBinding, setIsBinding] = useState(false)
     const [isCreatingPasskey, setIsCreatingPasskey] = useState(false)
+
+    // Auto-open connect modal when preflight is checked but wallet not connected
+    useEffect(() => {
+        if (!open) return
+        if (!checked) return
+        if (address && chainId) return
+        openConnectModal?.()
+    }, [open, checked, address, chainId, openConnectModal])
+
+    // UI-only derived state
+    const walletConnected = Boolean(address && chainId)
 
     // Calculate step statuses upfront
     const walletStatus = !checked || loading ? 'active' :
         wallet.satisfied === true ? 'completed' : 'pending'
 
     const passkeyStatus = passkey.required ? (
-        !checked || loading ? 'pending' :
-            wallet.satisfied !== true ? 'pending' :
-                passkey.satisfied === true ? 'completed' : 'active'
+        !checked || loading ? 'active' :
+            passkey.satisfied === true ? 'completed' : 'pending'
     ) : null
 
     const handleBindWallet = async () => {
@@ -75,6 +87,8 @@ export function PreflightModal({ open, onOpenChange, onContinue }: PreflightModa
     }
 
     const handleCreatePasskey = async () => {
+        if (!currentOrgId) return
+
         setIsCreatingPasskey(true)
         try {
             // Get registration options from server
@@ -128,17 +142,20 @@ export function PreflightModal({ open, onOpenChange, onContinue }: PreflightModa
     const preflightSteps = [
         {
             key: 'wallet' as const,
-            title: 'Wallet binding',
+            title: !walletConnected ? 'Connect wallet' : 'Wallet binding',
             description:
                 isBinding
                     ? 'Binding wallet'
                     : !checked || loading
                         ? 'Checking wallet binding'
-                        : wallet.satisfied === true
-                            ? 'Wallet is bound'
-                            : 'Wallet not bound',
+                        : !walletConnected
+                            ? 'Wallet not connected'
+                            : wallet.satisfied === true
+                                ? 'Wallet is bound'
+                                : 'Wallet not bound',
             status: walletStatus,
-            showBindButton: walletStatus === 'pending'
+            showBindButton: walletConnected && wallet.satisfied !== true,
+            showConnectButton: !walletConnected
         },
         ...(passkey.required ? [{
             key: 'passkey' as const,
@@ -152,7 +169,7 @@ export function PreflightModal({ open, onOpenChange, onContinue }: PreflightModa
                             ? 'Passkey ready'
                             : 'Passkey not configured',
             status: passkeyStatus!,
-            showCreateButton: passkeyStatus === 'active' && walletStatus === 'completed' && checked && !loading
+            showCreateButton: passkeyStatus === 'pending' && walletStatus === 'completed' && checked && !loading
         }] : [])
     ]
 
@@ -220,6 +237,17 @@ export function PreflightModal({ open, onOpenChange, onContinue }: PreflightModa
                                                 disabled={isBinding}
                                             >
                                                 {isBinding ? 'Binding...' : 'Bind wallet'}
+                                            </Button>
+                                        </div>
+                                    )}
+                                    {step.key === 'wallet' && step.showConnectButton && (
+                                        <div className="pt-2">
+                                            <Button
+                                                variant="outline"
+                                                size="sm"
+                                                onClick={() => openConnectModal?.()}
+                                            >
+                                                Connect wallet
                                             </Button>
                                         </div>
                                     )}
