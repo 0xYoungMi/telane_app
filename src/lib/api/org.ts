@@ -9,7 +9,11 @@ export interface Organization {
 }
 
 export interface CreateOrganizationPayload {
-    name: string
+    name?: string
+}
+
+export interface JoinOrganizationPayload {
+    slugOrName: string
 }
 
 export async function fetchOrganizations(): Promise<Organization[]> {
@@ -23,6 +27,11 @@ export async function ensureOrganizations(): Promise<Organization[]> {
 export async function createOrganization(payload: CreateOrganizationPayload): Promise<Organization> {
     return apiClient.post<Organization>('/organizations', payload)
 }
+
+export async function joinOrganization(payload: JoinOrganizationPayload): Promise<Organization> {
+    return apiClient.post<Organization>('/organizations/join', payload)
+}
+
 
 export async function generateWalletSiweChallenge(
     orgId: string,

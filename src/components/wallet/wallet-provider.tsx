@@ -3,10 +3,12 @@
 import "@rainbow-me/rainbowkit/styles.css"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { useEffect } from "react"
-import { WagmiProvider, createConfig, http } from "wagmi"
+import { WagmiProvider, createConfig, http, injected } from "wagmi"
 import { tempoModerato } from "wagmi/chains"
 import { KeyManager, webAuthn } from "wagmi/tempo"
 import { getAccessToken } from "@/components/auth/auth-session"
+import { RainbowKitProvider } from "@rainbow-me/rainbowkit"
+import { coinbaseWallet, metaMask, walletConnect } from "wagmi/connectors"
 const passkeyStoragePrefix = 'passkey:'
 const keyManagerBaseUrl = 'http://localhost:8000/passkeys'
 
@@ -101,8 +103,11 @@ export const tempoConfig = createConfig({
                 fetch: authFetch,
             })
         }),
+        injected(),
+        metaMask(),
+        coinbaseWallet(),
     ],
-    // multiInjectedProviderDiscovery: false,
+    multiInjectedProviderDiscovery: false,
     chains: [tempoModerato],
     transports: {
         [tempoModerato.id]: http(),
@@ -150,9 +155,9 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     return (
         <WagmiProvider config={tempoConfig}>
             <QueryClientProvider client={queryClient}>
-                {/* <RainbowKitProvider> */}
-                {children}
-                {/* </RainbowKitProvider> */}
+                <RainbowKitProvider>
+                    {children}
+                </RainbowKitProvider>
             </QueryClientProvider>
         </WagmiProvider>
     )

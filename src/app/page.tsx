@@ -1,54 +1,34 @@
 "use client"
 
-import { useEffect, useRef, useState } from "react"
-import { useChainId, useConnection } from "wagmi"
+import { useEffect, useState } from "react"
 import { useAuth } from "@/components/auth/auth-provider"
 import { Layout } from "@/components/layout/layout"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import { hasBoundWallet } from "@/lib/api/org"
+
 import { listRuns, Run } from "@/lib/api/runs"
 import { useOrgStore } from "@/stores/use-org-store"
-import { useWalletBindStore } from "@/stores/use-wallet-bind-store"
+import { OnboardingModal } from "@/components/onboarding/onboarding-modal"
 
 export default function HomePage() {
-    const { user, loading: authLoading } = useAuth()
-    const { address } = useConnection()
-    const chainId = useChainId()
-    const [loading, setLoading] = useState(true)
+    const { loading: authLoading } = useAuth()
+
     const [recentRuns, setRecentRuns] = useState<Run[]>([])
-    const [walletVerified, setWalletVerified] = useState<boolean | null>(null)
     const {
         currentOrgId,
         setCurrentOrgId,
         organizations,
-        ensureOrganizationsLoaded
+        organizationsLoaded,
+        refreshOrganizations
     } = useOrgStore()
-    const { openBindModal } = useWalletBindStore()
+    const [onboardingDismissed, setOnboardingDismissed] = useState(false)
 
-    const bootstrapOnceRef = useRef(false)
+    const shouldShowOnboarding =
+        !onboardingDismissed
+        && organizationsLoaded
+        && (!organizations || organizations.length === 0)
 
-    // Post-Login Bootstrap: ensure organizations are loaded
-    useEffect(() => {
-        if (authLoading || !user || bootstrapOnceRef.current) {
-            return
-        }
-
-        bootstrapOnceRef.current = true
-
-        const bootstrapAfterLogin = async () => {
-            try {
-                await ensureOrganizationsLoaded()
-            } finally {
-                setLoading(false)
-            }
-        }
-
-        bootstrapAfterLogin().catch((error) => {
-            throw error
-        })
-    }, [authLoading, user, ensureOrganizationsLoaded])
 
     // Effect B: Only initialize currentOrgId
     useEffect(() => {
@@ -66,75 +46,42 @@ export default function HomePage() {
     // Effect C: Load recent runs based on currentOrgId
     useEffect(() => {
         console.log('Loading runs for org:', currentOrgId)
-        if (!currentOrgId) {
-            setRecentRuns([])
-            return
+        let isActive = true
+
+        const setRunsSafely = (runs: Run[]) => {
+            setTimeout(() => {
+                if (isActive) {
+                    setRecentRuns(runs)
+                }
+            }, 0)
         }
 
-        setRecentRuns([])
+        if (!currentOrgId) {
+            setRunsSafely([])
+            return () => {
+                isActive = false
+            }
+        }
 
         const loadRuns = async () => {
             try {
                 const runsData = await listRuns(currentOrgId)
                 console.log('Runs loaded:', runsData)
-                setRecentRuns(runsData.runs)
+                setRunsSafely(runsData.runs)
             } catch (error) {
                 console.error('Failed to load runs:', error)
-                setRecentRuns([])
+                setRunsSafely([])
             }
         }
 
         loadRuns()
-    }, [currentOrgId])
-
-    useEffect(() => {
-        if (!currentOrgId || !address || !chainId) {
-            setWalletVerified(null)
-            return
-        }
-
-        let isActive = true
-
-        const loadWalletStatus = async () => {
-            try {
-                const verified = await hasBoundWallet(currentOrgId, chainId, address)
-                if (isActive) {
-                    setWalletVerified(verified)
-                }
-            } catch (error) {
-                console.error('Failed to load wallet status:', error)
-                if (isActive) {
-                    setWalletVerified(null)
-                }
-            }
-        }
-
-        loadWalletStatus()
 
         return () => {
             isActive = false
         }
-    }, [currentOrgId, address, chainId])
-
-    useEffect(() => {
-        if (typeof window === "undefined") return
-
-        const handleWalletBound = (event: Event) => {
-            const customEvent = event as CustomEvent<{ orgId?: string }>
-            if (customEvent.detail?.orgId && customEvent.detail.orgId !== currentOrgId) {
-                return
-            }
-
-            setWalletVerified(true)
-        }
-
-        window.addEventListener("walletBound", handleWalletBound)
-        return () => {
-            window.removeEventListener("walletBound", handleWalletBound)
-        }
     }, [currentOrgId])
 
-    if (loading) {
+    if (!organizationsLoaded) {
         return (
             <Layout>
                 <div className="flex items-center justify-center h-64">
@@ -146,13 +93,6 @@ export default function HomePage() {
 
 
     const currentOrg = organizations?.find(org => org.id === currentOrgId)
-    const shouldShowBindPrompt = Boolean(
-        currentOrgId &&
-        address &&
-        chainId &&
-        walletVerified === false
-    )
-
     return (
         authLoading
             ? <Layout>
@@ -161,21 +101,6 @@ export default function HomePage() {
             : <Layout>
                 {/* Dashboard Content */}
                 <div className="space-y-6">
-                    {shouldShowBindPrompt && currentOrgId && (
-                        <Card className="border-dashed">
-                            <CardHeader className="pb-2">
-                                <CardTitle className="text-sm font-medium">Bind Wallet</CardTitle>
-                            </CardHeader>
-                            <CardContent className="flex flex-col gap-3">
-                                <p className="text-sm text-muted-foreground">
-                                    This wallet will be used to sign payroll executions.
-                                </p>
-                                <div>
-                                    <Button onClick={() => openBindModal(currentOrgId)}>Bind Wallet</Button>
-                                </div>
-                            </CardContent>
-                        </Card>
-                    )}
                     <div className="flex justify-between items-center">
                         <div>
                             <h1 className="text-xl font-semibold text-foreground">
@@ -269,6 +194,15 @@ export default function HomePage() {
                             </Table>
                         </CardContent>
                     </Card>
+
+
+                    <OnboardingModal
+                        open={shouldShowOnboarding ?? false}
+                        onClose={() => setOnboardingDismissed(true)}
+                        onFinished={async () => { await refreshOrganizations() }}
+                    />
+
+
                 </div>
             </Layout>
     )

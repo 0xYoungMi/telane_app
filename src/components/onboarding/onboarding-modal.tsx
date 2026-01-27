@@ -1,135 +1,394 @@
 "use client"
 
-import { useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { CheckIcon, Loader2, XIcon } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Card, CardContent } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
-import { Organization } from "@/lib/api/org"
-import { useWalletBindStore } from "@/stores/use-wallet-bind-store"
+import { createOrganization, joinOrganization } from "@/lib/api/org"
+import { useConnect, useConnectors } from "wagmi"
+import {
+    Dialog,
+    DialogContent,
+    DialogDescription,
+    DialogHeader,
+    DialogTitle
+} from "@/components/ui/dialog"
 
-interface OnboardingModalProps {
-    onOrganizationCreated: (org: Organization) => void
+enum OnboardingStep {
+    OrgSetup = 'org_setup',
+    PasskeySetup = 'passkey_setup',
 }
 
-function OnboardingModal({ onOrganizationCreated }: OnboardingModalProps) {
-    const { openBindModal } = useWalletBindStore()
-    const [isCreating, setIsCreating] = useState(false)
-    const [showCreateForm, setShowCreateForm] = useState(false)
-    const [formData, setFormData] = useState({
-        name: '',
-        slug: ''
-    })
+enum OrgSetupState {
+    Idle = 'idle',
+    Creating = 'creating',
+    Created = 'created',
+    CreateFailed = 'create_failed',
+    Applying = 'applying',
+    Applyed = 'applyed',
+    ApplyFailed = 'apply_failed',
+    ApplyNotFound = 'apply_not_found',
+}
 
-    const handleCreateClick = () => {
-        setShowCreateForm(true)
+enum PasskeyState {
+    Idle = 'idle',
+    Creating = 'creating',
+    Created = 'created',
+    CreateFailed = 'create_failed',
+}
+
+// enum OnboardingFailure {
+//     OrgCreate = 'org_create',
+//     OrgJoin = 'org_join',
+//     PasskeySetup = 'passkey_setup',
+// }
+
+const onboardingSteps: Array<{
+    key: OnboardingStep
+    title: string
+    description: string
+}> = [
+        {
+            key: OnboardingStep.OrgSetup,
+            title: 'Organization Setup',
+            description: 'Complete organization initialization: create a new organization or join an existing one',
+        },
+        {
+            key: OnboardingStep.PasskeySetup,
+            title: 'Create Passkey',
+            description: 'Set up a Passkey for transaction signing',
+        },
+    ]
+
+export interface OnboardingModalProps {
+    open: boolean
+    onClose: () => void
+    onFinished: () => void
+}
+
+export function OnboardingModal({ open, onClose, onFinished }: OnboardingModalProps) {
+    const connect = useConnect()
+    const connectors = useConnectors()
+    const webAuthnConnector = useMemo(
+        () => connectors.find((connector) => connector.id === 'webAuthn'),
+        [connectors],
+    )
+    const [orgSetupState, setOrgSetupState] = useState<OrgSetupState>(OrgSetupState.Idle)
+    const [passkeyState, setPasskeyState] = useState<PasskeyState>(PasskeyState.Idle)
+    const [onboardingCountdown, setOnboardingCountdown] = useState(60)
+    const onboardingTimerRef = useRef<number | null>(null)
+    const onboardingCountdownRef = useRef(60)
+    const [joinTarget, setJoinTarget] = useState('')
+    const [isSubmitting, setIsSubmitting] = useState(false)
+    const isOnboardingCompleted = useMemo(
+        () => (orgSetupState === OrgSetupState.Created || orgSetupState === OrgSetupState.Applyed)
+            && passkeyState === PasskeyState.Created,
+        [orgSetupState, passkeyState]
+    )
+
+    const getStepStatus = (stepKey: OnboardingStep) => {
+        if (stepKey === OnboardingStep.OrgSetup) {
+            switch (orgSetupState) {
+                case OrgSetupState.Creating:
+                case OrgSetupState.Applying:
+                    return 'active'
+                case OrgSetupState.Created:
+                case OrgSetupState.Applyed:
+                    return 'completed'
+                case OrgSetupState.CreateFailed:
+                case OrgSetupState.ApplyFailed:
+                case OrgSetupState.ApplyNotFound:
+                    return 'failed'
+                case OrgSetupState.Idle:
+                default:
+                    return 'idle'
+            }
+        }
+        if (stepKey === OnboardingStep.PasskeySetup) {
+            switch (passkeyState) {
+                case PasskeyState.Created:
+                    return 'completed'
+                case PasskeyState.Creating:
+                    return 'active'
+                case PasskeyState.CreateFailed:
+                    return 'failed'
+                case PasskeyState.Idle:
+                default:
+                    return 'idle'
+            }
+        }
+
     }
 
-    const handleSubmit = async (e: React.FormEvent) => {
-        e.preventDefault()
+    const handleCreateOrg = async () => {
+        setOrgSetupState(OrgSetupState.Creating)
+        try {
+            await createOrganization({})
+            setOrgSetupState(OrgSetupState.Created)
+            setJoinTarget('')
+        } catch {
+            setOrgSetupState(OrgSetupState.CreateFailed)
+        }
+    }
 
-        if (!formData.name.trim() || !formData.slug.trim()) {
+    const handleJoinOrg = () => {
+        setOrgSetupState(OrgSetupState.Applying)
+    }
+
+    const handleConfirmJoin = async () => {
+        setOrgSetupState(OrgSetupState.Applying)
+        setIsSubmitting(true)
+
+        try {
+            await joinOrganization({ slugOrName: joinTarget })
+            setOrgSetupState(OrgSetupState.Applyed)
+            setJoinTarget('')
+            setIsSubmitting(false)
+        } catch (error) {
+            const errorStatus = (error as { status?: number; code?: number; response?: { status?: number } }).status
+                ?? (error as { code?: number }).code
+                ?? (error as { response?: { status?: number } }).response?.status
+
+            setIsSubmitting(false)
+            if (errorStatus === 404) {
+                setOrgSetupState(OrgSetupState.ApplyNotFound)
+                return
+            }
+            setOrgSetupState(OrgSetupState.ApplyFailed)
+        }
+    }
+
+    const handleRetryOrgSetup = () => {
+        setIsSubmitting(false)
+        setJoinTarget('')
+        setOrgSetupState(OrgSetupState.Idle)
+    }
+
+    const handlePasskeySignupClick = useCallback(async () => {
+        if (!webAuthnConnector || connect.isPending) {
+            setPasskeyState(PasskeyState.CreateFailed)
+            return
+        }
+        setPasskeyState(PasskeyState.Creating)
+        try {
+            await connect.mutateAsync({
+                connector: webAuthnConnector,
+                capabilities: { type: 'sign-up' },
+            })
+            setPasskeyState(PasskeyState.Created)
+        } catch (error) {
+            console.error(error)
+            setPasskeyState(PasskeyState.CreateFailed)
+        }
+    }, [connect, webAuthnConnector])
+
+    const handleFinish = useCallback(() => {
+        onFinished()
+        onClose()
+    }, [onFinished, onClose])
+
+    useEffect(() => {
+        if (!open || !isOnboardingCompleted) {
+            if (onboardingTimerRef.current) {
+                window.clearInterval(onboardingTimerRef.current)
+                onboardingTimerRef.current = null
+            }
+            onboardingCountdownRef.current = 60
             return
         }
 
-        setIsCreating(true)
-        try {
-            // 调用回调通知创建成功
-            // onOrganizationCreated(newOrg)
-            // openBindModal(newOrg.id)
-            // 重置表单并关闭
-            setShowCreateForm(false)
-            setFormData({ name: '', slug: '' })
-        } catch (error) {
-            console.error('Failed to create organization:', error)
-            // TODO: Show error message to user
-        } finally {
-            setIsCreating(false)
+        onboardingCountdownRef.current = 60
+        if (onboardingTimerRef.current) {
+            window.clearInterval(onboardingTimerRef.current)
         }
-    }
+        window.setTimeout(() => {
+            setOnboardingCountdown(onboardingCountdownRef.current)
+        }, 0)
+        onboardingTimerRef.current = window.setInterval(() => {
+            onboardingCountdownRef.current -= 1
+            setOnboardingCountdown(onboardingCountdownRef.current)
+        }, 1000)
 
-    const handleInputChange = (field: 'name' | 'slug', value: string) => {
-        setFormData(prev => ({
-            ...prev,
-            [field]: value
-        }))
-    }
+        return () => {
+            if (onboardingTimerRef.current) {
+                window.clearInterval(onboardingTimerRef.current)
+                onboardingTimerRef.current = null
+            }
+        }
+    }, [isOnboardingCompleted, open])
 
-    if (showCreateForm) {
-        return (
-            <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-                <Card className="w-full max-w-md">
-                    <CardHeader>
-                        <CardTitle className="text-2xl">Create Organization</CardTitle>
-                        <CardDescription>Enter your organization details</CardDescription>
-                    </CardHeader>
-                    <CardContent>
-                        <form onSubmit={handleSubmit} className="space-y-4">
-                            <div className="space-y-2">
-                                <Label htmlFor="name">Organization Name</Label>
-                                <Input
-                                    id="name"
-                                    value={formData.name}
-                                    onChange={(e) => handleInputChange('name', e.target.value)}
-                                    placeholder="Enter organization name"
-                                    disabled={isCreating}
-                                    required
-                                />
-                            </div>
-                            <div className="space-y-2">
-                                <Label htmlFor="slug">Organization Slug</Label>
-                                <Input
-                                    id="slug"
-                                    value={formData.slug}
-                                    onChange={(e) => handleInputChange('slug', e.target.value)}
-                                    placeholder="acme-labs"
-                                    disabled={isCreating}
-                                    required
-                                />
-                                <p className="text-xs text-muted-foreground">
-                                    Lowercase, numbers and hyphens only (min 3 characters)
-                                </p>
-                            </div>
-                            <div className="flex space-x-2">
-                                <Button type="submit" disabled={isCreating} className="flex-1">
-                                    {isCreating ? 'Creating...' : 'Create'}
-                                </Button>
-                                <Button
-                                    type="button"
-                                    variant="outline"
-                                    onClick={() => setShowCreateForm(false)}
-                                    disabled={isCreating}
-                                    className="flex-1"
-                                >
-                                    Cancel
-                                </Button>
-                            </div>
-                        </form>
-                    </CardContent>
-                </Card>
-            </div>
-        )
-    }
+    useEffect(() => {
+        if (!isOnboardingCompleted) return
+        if (onboardingCountdown > 0) return
+        if (onboardingTimerRef.current) {
+            window.clearInterval(onboardingTimerRef.current)
+            onboardingTimerRef.current = null
+        }
+        handleFinish()
+    }, [onboardingCountdown, isOnboardingCompleted, handleFinish])
+
+
+    if (!open) return null
 
     return (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-            <Card className="w-full max-w-md">
-                <CardHeader>
-                    <CardTitle className="text-2xl">Welcome to Payrun</CardTitle>
-                    <CardDescription>Create or join an organization to get started</CardDescription>
-                </CardHeader>
-                <CardContent className="space-y-4">
-                    <Button className="w-full" onClick={handleCreateClick}>
-                        Create Organization
-                    </Button>
-                    <Button variant="outline" className="w-full" onClick={() => {
-                        console.log("Join Organization clicked")
-                        // TODO: Implement join organization
-                    }}>
-                        Join Organization
-                    </Button>
-                </CardContent>
-            </Card>
-        </div>
+        <Dialog open={open}>
+            <DialogContent showCloseButton={false}>
+                <DialogHeader>
+                    <DialogTitle>Onboarding</DialogTitle>
+                    <DialogDescription>
+                        Complete the onboarding steps below.
+                    </DialogDescription>
+                </DialogHeader>
+                <Card className="border-muted shadow-none">
+                    <CardContent className="py-4">
+                        <div className="flex flex-col gap-6 md:flex-row">
+                            <div className="space-y-4 flex-1">
+                                {onboardingSteps.map((step, index) => {
+                                    const status = getStepStatus(step.key)
+                                    const isActive = status === 'active'
+                                    const isCompleted = status === 'completed'
+                                    const isFailed = status === 'failed'
+                                    const textTone = isFailed
+                                        ? "text-destructive"
+                                        : isActive
+                                            ? "text-primary"
+                                            : isCompleted
+                                                ? "text-foreground"
+                                                : "text-muted-foreground"
+
+                                    return (
+                                        <div key={step.key} className="flex gap-4">
+                                            <div className="flex flex-col items-center">
+                                                <div
+                                                    className={`flex h-8 w-8 items-center justify-center rounded-full border ${isFailed
+                                                        ? "border-destructive text-destructive"
+                                                        : isActive
+                                                            ? "border-primary text-primary"
+                                                            : isCompleted
+                                                                ? "border-primary text-primary"
+                                                                : "border-muted text-muted-foreground"
+                                                        }`}
+                                                >
+                                                    {isActive && <Loader2 className="h-4 w-4 animate-spin" />}
+                                                    {isCompleted && <CheckIcon className="h-4 w-4" />}
+                                                    {isFailed && <XIcon className="h-4 w-4" />}
+                                                    {!isActive && !isCompleted && !isFailed && (
+                                                        <span className="text-sm font-semibold">{index + 1}</span>
+                                                    )}
+                                                </div>
+                                                {index < onboardingSteps.length - 1 && (
+                                                    <div className="mt-2 h-10 w-px bg-border" />
+                                                )}
+                                            </div>
+                                            <div className="flex-1 space-y-1">
+                                                <div className={`text-sm font-semibold ${textTone}`}>
+                                                    {step.title}
+                                                </div>
+                                                <div className={`text-sm ${textTone}`}>
+                                                    {step.description}
+                                                </div>
+                                                {step.key === OnboardingStep.OrgSetup
+                                                    && orgSetupState !== OrgSetupState.Created
+                                                    && orgSetupState !== OrgSetupState.Applyed && (
+                                                        <div className="mt-3 space-y-4">
+                                                            {orgSetupState === OrgSetupState.Idle && (
+                                                                <>
+                                                                    <p>Please choose to create a new organization or join an existing one.</p>
+                                                                    <div className="flex flex-col gap-2 sm:flex-row">
+                                                                        <Button onClick={handleCreateOrg}>Create Organization</Button>
+                                                                        <Button variant="outline" onClick={handleJoinOrg}>Join Organization</Button>
+                                                                    </div>
+                                                                </>
+                                                            )}
+                                                            {orgSetupState === OrgSetupState.Creating && (
+                                                                <p>Creating organization…</p>
+                                                            )}
+                                                            {orgSetupState === OrgSetupState.Applying && (
+                                                                isSubmitting
+                                                                    ? (<p>Placeholder: Applying to join organization...</p>)
+                                                                    : (<div className="space-y-3">
+                                                                        <p>Placeholder: Please enter organization name or slug.</p>
+                                                                        <Input
+                                                                            value={joinTarget}
+                                                                            placeholder="Organization name or slug"
+                                                                            onChange={(event) => setJoinTarget(event.target.value)}
+                                                                        />
+                                                                        <Button onClick={handleConfirmJoin}>Confirm Join</Button>
+                                                                    </div>)
+                                                            )}
+                                                            {orgSetupState === OrgSetupState.CreateFailed && (
+                                                                <div className="space-y-3">
+                                                                    <p>Organization creation failed</p>
+                                                                    <Button onClick={handleRetryOrgSetup}>Retry</Button>
+                                                                </div>
+                                                            )}
+                                                            {orgSetupState === OrgSetupState.ApplyNotFound && (
+                                                                <div className="space-y-3">
+                                                                    <p>Organization not found, please check the name or slug</p>
+                                                                    <Input
+                                                                        value={joinTarget}
+                                                                        placeholder="Organization name or slug"
+                                                                        onChange={(event) => setJoinTarget(event.target.value)}
+                                                                    />
+                                                                    <Button onClick={handleConfirmJoin}>Rejoin</Button>
+                                                                </div>
+                                                            )}
+                                                            {orgSetupState === OrgSetupState.ApplyFailed && (
+                                                                <div className="space-y-3">
+                                                                    <p>Failed to join organization</p>
+                                                                    <Button onClick={handleRetryOrgSetup}>Retry</Button>
+                                                                </div>
+                                                            )}
+                                                        </div>
+                                                    )}
+                                                {step.key === OnboardingStep.PasskeySetup
+                                                    && (orgSetupState === OrgSetupState.Created || orgSetupState === OrgSetupState.Applyed)
+                                                    && passkeyState !== PasskeyState.Created && (
+                                                        <div className="mt-3 space-y-4">
+                                                            {passkeyState === PasskeyState.Idle && (
+                                                                <div className="space-y-3">
+                                                                    <p>Please create a Passkey for future transaction signing.</p>
+                                                                    <Button onClick={handlePasskeySignupClick}>Create Passkey</Button>
+                                                                </div>
+                                                            )}
+                                                            {passkeyState === PasskeyState.Creating && (
+                                                                <div className="space-y-3">
+                                                                    <p>Please complete Passkey creation in the system dialog…</p>
+                                                                    <Button disabled>Creating…</Button>
+                                                                </div>
+                                                            )}
+                                                            {passkeyState === PasskeyState.CreateFailed && (
+                                                                <div className="space-y-3">
+                                                                    <p>Passkey creation failed or was cancelled</p>
+                                                                    <Button onClick={handlePasskeySignupClick}>Retry Create Passkey</Button>
+                                                                </div>
+                                                            )}
+                                                        </div>
+                                                    )}
+                                            </div>
+                                        </div>
+                                    )
+                                })}
+                                <div className="mt-6 space-y-3 rounded-lg border border-muted p-4">
+                                    <p className="text-sm text-muted-foreground">
+                                        {isOnboardingCompleted
+                                            ? `Will auto-close in ${onboardingCountdown}s`
+                                            : 'Can be closed after completing all steps'}
+                                    </p>
+                                    <Button
+                                        onClick={handleFinish}
+                                        disabled={!isOnboardingCompleted}
+                                        className="w-full"
+                                    >
+                                        Close Now
+                                    </Button>
+                                </div>
+                            </div>
+                        </div>
+                    </CardContent>
+                </Card>
+            </DialogContent>
+        </Dialog>
     )
 }

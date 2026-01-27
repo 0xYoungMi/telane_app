@@ -1,4 +1,4 @@
-import { useSyncExternalStore, useEffect, useCallback } from 'react'
+import { useSyncExternalStore, useEffect, useCallback, useMemo } from 'react'
 import { createUserOrgStore } from './org-store'
 import { registerStoreForReset } from './reset-stores'
 import { useAuth } from '@/components/auth/auth-provider'
@@ -7,94 +7,97 @@ import { fetchOrganizations, ensureOrganizations, Organization } from '@/lib/api
 // 模块级单例
 let globalOrgStore: ReturnType<typeof createUserOrgStore> | null = null
 let currentUserId: string | null = null
+let refreshInFlight: Promise<void> | null = null
+let refreshInFlightUserId: string | null = null
+
+const getOrCreateOrgStore = (userId: string) => {
+    if (!globalOrgStore || currentUserId !== userId) {
+        globalOrgStore = createUserOrgStore(userId)
+        currentUserId = userId
+        refreshInFlight = null
+        refreshInFlightUserId = null
+    }
+
+    return globalOrgStore
+}
 
 export const useOrgStore = () => {
     const { user, loading: authLoading } = useAuth()
 
-    // 确保 store 已初始化（基于 user.id）
-    useEffect(() => {
-        // Auth not ready or no user: cleanup
+    const activeStore = useMemo(() => {
         if (authLoading || !user) {
-            return
+            return null
         }
 
-        const userId = user.id
-
-        // 如果用户变化或首次初始化，创建新 store
-        if (userId !== currentUserId) {
-            // 清理旧 store
-            globalOrgStore = null
-
-            // 创建新的用户特定 store
-            const newStore = createUserOrgStore(userId)
-            globalOrgStore = newStore
-            currentUserId = userId
-
-            // 注册全局重置
-            registerStoreForReset(() => {
-                newStore?.getState().clearCurrentOrgId()
-                newStore?.getState().clearOrganizations()
-            })
-        }
+        return getOrCreateOrgStore(user.id)
     }, [authLoading, user])
+
+    useEffect(() => {
+        if (!activeStore) return
+
+        registerStoreForReset(() => {
+            activeStore.getState().clearCurrentOrgId()
+            activeStore.getState().clearOrganizations()
+        })
+    }, [activeStore])
 
     // 使用 useSyncExternalStore 订阅 store 状态
     const currentOrgId = useSyncExternalStore(
         (callback) => {
-            if (!globalOrgStore) return () => { }
-            return globalOrgStore.subscribe(callback)
+            if (!activeStore) return () => { }
+            return activeStore.subscribe(callback)
         },
-        () => globalOrgStore?.getState().currentOrgId,
+        () => activeStore?.getState().currentOrgId,
         () => undefined
     )
 
     const organizations = useSyncExternalStore(
         (callback) => {
-            if (!globalOrgStore) return () => { }
-            return globalOrgStore.subscribe(callback)
+            if (!activeStore) return () => { }
+            return activeStore.subscribe(callback)
         },
-        () => globalOrgStore?.getState().organizations,
+        () => activeStore?.getState().organizations,
         () => []
     )
 
     const organizationsLoaded = useSyncExternalStore(
         (callback) => {
-            if (!globalOrgStore) return () => { }
-            return globalOrgStore.subscribe(callback)
+            if (!activeStore) return () => { }
+            return activeStore.subscribe(callback)
         },
-        () => globalOrgStore?.getState().organizationsLoaded,
+        () => activeStore?.getState().organizationsLoaded,
         () => false
     )
 
     // 暴露 setCurrentOrgId / clearCurrentOrgId
-    const setCurrentOrgId = (orgId: string) => {
-        if (globalOrgStore) {
-            globalOrgStore.getState().setCurrentOrgId(orgId)
+    const setCurrentOrgId = useCallback((orgId: string) => {
+        if (activeStore) {
+            activeStore.getState().setCurrentOrgId(orgId)
         }
-    }
+    }, [activeStore])
 
-    const clearCurrentOrgId = () => {
-        if (globalOrgStore) {
-            globalOrgStore.getState().clearCurrentOrgId()
+    const clearCurrentOrgId = useCallback(() => {
+        if (activeStore) {
+            activeStore.getState().clearCurrentOrgId()
         }
-    }
+    }, [activeStore])
 
     // 添加 organizations 相关方法
-    const setOrganizations = (orgs: Organization[]) => {
-        if (globalOrgStore) {
-            globalOrgStore.getState().setOrganizations(orgs)
+    const setOrganizations = useCallback((orgs: Organization[]) => {
+        if (activeStore) {
+            activeStore.getState().setOrganizations(orgs)
         }
-    }
+    }, [activeStore])
 
-    const setOrganizationsLoaded = (loaded: boolean) => {
-        if (globalOrgStore) {
-            globalOrgStore.getState().setOrganizationsLoaded(loaded)
+    const setOrganizationsLoaded = useCallback((loaded: boolean) => {
+        if (activeStore) {
+            activeStore.getState().setOrganizationsLoaded(loaded)
         }
-    }
+    }, [activeStore])
 
     // 确保 organizations 已加载
     const ensureOrganizationsLoaded = useCallback(async () => {
-        if (!globalOrgStore || organizationsLoaded) {
+        if (!activeStore || organizationsLoaded) {
             return
         }
 
@@ -106,22 +109,44 @@ export const useOrgStore = () => {
             console.error('Failed to ensure organizations:', error)
             throw error
         }
-    }, [organizationsLoaded])
+    }, [activeStore, organizationsLoaded, setOrganizations, setOrganizationsLoaded])
 
     // 强制刷新 organizations
     const refreshOrganizations = useCallback(async () => {
-        if (!globalOrgStore) {
+        if (!activeStore || !user) {
             return
         }
 
-        try {
-            const orgs = await fetchOrganizations()
-            setOrganizations(orgs)
-            setOrganizationsLoaded(true)
-        } catch (error) {
-            console.error('Failed to refresh organizations:', error)
+        if (refreshInFlight && refreshInFlightUserId === user.id) {
+            return refreshInFlight
         }
-    }, [])
+
+        refreshInFlightUserId = user.id
+        refreshInFlight = (async () => {
+            try {
+                const orgs = await fetchOrganizations()
+                setOrganizations(orgs)
+                setOrganizationsLoaded(true)
+            } catch (error) {
+                console.error('Failed to refresh organizations:', error)
+            } finally {
+                if (refreshInFlightUserId === user.id) {
+                    refreshInFlight = null
+                    refreshInFlightUserId = null
+                }
+            }
+        })()
+
+        return refreshInFlight
+    }, [activeStore, setOrganizations, setOrganizationsLoaded, user])
+
+    useEffect(() => {
+        if (!user || !activeStore || organizationsLoaded) {
+            return
+        }
+
+        refreshOrganizations()
+    }, [user, activeStore, organizationsLoaded, refreshOrganizations])
 
     return {
         currentOrgId,

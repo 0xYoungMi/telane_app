@@ -22,6 +22,7 @@ type LoginFormValues = z.infer<typeof loginSchema>
 export default function LoginPage() {
     const router = useRouter()
     const [loading, setLoading] = useState(false)
+    const [oauthLoading, setOauthLoading] = useState(false)
     const [error, setError] = useState<string | null>(null)
     const supabase = createClient()
     const { address, isConnected } = useConnection()
@@ -61,15 +62,17 @@ export default function LoginPage() {
 
     async function handleOAuthLogin() {
         setError(null)
+        setOauthLoading(true)
         try {
             const { error } = await supabase.auth.signInWithOAuth({ provider: "google" })
             if (error) {
                 console.error(error)
+                setOauthLoading(false)
                 return
             }
-            router.replace("/")
         } catch (err) {
             console.error(err)
+            setOauthLoading(false)
         }
     }
 
@@ -158,12 +161,18 @@ export default function LoginPage() {
                         </form>
                     </Form>
                     <div className="mt-6 space-y-3">
-                        <Button type="button" variant="outline" className="w-full" onClick={handleOAuthLogin}>
-                            Sign in with Google
+                        <Button
+                            type="button"
+                            variant="outline"
+                            className="w-full"
+                            onClick={handleOAuthLogin}
+                            disabled={oauthLoading}
+                        >
+                            {oauthLoading ? "Connecting to Google..." : "Sign in with Google"}
                         </Button>
-                        <Button type="button" variant="outline" className="w-full" onClick={handleWeb3Login}>
+                        {/* <Button type="button" variant="outline" className="w-full" onClick={handleWeb3Login}>
                             Sign in with Wallet
-                        </Button>
+                        </Button> */}
                     </div>
                 </CardContent>
             </Card>

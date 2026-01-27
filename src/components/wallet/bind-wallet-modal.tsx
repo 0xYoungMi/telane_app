@@ -1,7 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useMemo, useState } from "react"
-import { useChainId, useConnection, useSignMessage } from "wagmi"
+import { injected, useChainId, useConnect, useConnection, useConnectors, useSignMessage } from "wagmi"
 import { useConnectModal } from "@rainbow-me/rainbowkit"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Button } from "@/components/ui/button"
@@ -14,6 +14,16 @@ type BindStatus = "idle" | "binding" | "success" | "error"
 
 export function BindWalletModal() {
     const { isBindModalOpen, targetOrgId, closeBindModal } = useWalletBindStore()
+
+    const connect = useConnect()
+    const connectors = useConnectors()
+
+    // useEffect(() => {
+    //     connect.mutate({
+    //         connector: connectors.find((connector) => connector.id === "injected")!,
+    //     })
+    // }, [connect, connectors])
+
     const { address, isConnected } = useConnection()
     const chainId = useChainId()
     const { mutateAsync } = useSignMessage()
@@ -24,6 +34,9 @@ export function BindWalletModal() {
     const [pendingBind, setPendingBind] = useState(false)
 
     const canBind = Boolean(targetOrgId)
+
+
+
 
     const resetState = useCallback(() => {
         setBindStatus("idle")

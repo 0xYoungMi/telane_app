@@ -1,25 +1,21 @@
 "use client"
 
 import { useCallback, useEffect, useMemo, useState } from "react"
-import { useRouter } from "next/navigation"
 import { Button } from "@/components/ui/button"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { createClient } from "@/lib/supabase/client"
 import { Organization } from "@/lib/api/org"
 import { useOrgStore } from "@/stores/use-org-store"
-import { resetAllZustandStores } from "@/stores/reset-stores"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
-import { ConnectButton } from "@rainbow-me/rainbowkit"
-import { useConnection, useConnect, useDisconnect, useConnectors, useAccount } from "wagmi"
+import { useConnection, useConnect, useDisconnect, useConnectors } from "wagmi"
 
 interface HeaderProps {
     organizations?: Organization[]
 }
 
 export function Header({ organizations = [] }: HeaderProps) {
-    const router = useRouter()
     const { currentOrgId, setCurrentOrgId } = useOrgStore()
     const { address, isConnected } = useConnection()
     const connect = useConnect()
@@ -77,9 +73,7 @@ export function Header({ organizations = [] }: HeaderProps) {
     const handleLogout = async () => {
         const supabase = createClient()
         await supabase.auth.signOut()
-        disconnect.disconnect()
-        resetAllZustandStores()
-        router.replace('/login')
+        disconnect.mutate()
     }
     useEffect(() => {
         if (connect.error) console.error(connect.error)
