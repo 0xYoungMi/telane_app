@@ -25,8 +25,8 @@ import { ImportModal } from "@/components/items/import-modal"
 import { ExecuteWizardModal } from "@/components/execute/execute-wizard-modal"
 import { CheckIcon, XIcon, Loader2 } from "lucide-react"
 import { Address, Hex, formatUnits } from "viem"
-import { useConnect, useConnection, useConnectors, useSendTransactionSync } from "wagmi"
-import { submitTempoBatchTransfers } from "@/lib/chain/tempo"
+import { useAccount, useConnect, useConnection, useConnectors, useSendTransactionSync } from "wagmi"
+import { buildTransferWithMemoCall, submitTempoBatchTransfers } from "@/lib/chain/tempo"
 import { KeyManager, webAuthn } from "wagmi/tempo"
 import { Account, WebAuthnP256 } from 'viem/tempo'
 import { createTempoClient, createTempoWalletClient } from "@/lib/chain/tempo-client"
@@ -91,7 +91,8 @@ export default function RunDetailPage() {
     const [isSaving, setIsSaving] = useState(false)
     const [validationErrors, setValidationErrors] = useState<Record<string, string>>({})
 
-    const isPageLocked = isExecuting || isCancelingExecution || executionActionPending
+    // const isPageLocked = isExecuting || isCancelingExecution || executionActionPending
+    const isPageLocked = false
     const shouldShowRefresh = run?.status === PayrollRunStatus.SUBMITTED
     const hasEverSubmitted = timelineLogs.some((log) => log.toStatus === PayrollRunStatus.SUBMITTED)
     const shouldShowReexecute = run?.status === PayrollRunStatus.FAILED && !hasEverSubmitted
@@ -102,7 +103,7 @@ export default function RunDetailPage() {
         chainId &&
         walletVerified === false
     )
- 
+
     // 数据加载
     // Reset edit mode when runId or orgId changes
     useEffect(() => {
@@ -214,7 +215,7 @@ export default function RunDetailPage() {
 
         setIsReexecuting(true)
         try {
-            await executeRun(runId, { walletAddress: address as string })
+            await executeRun(runId)
             await refreshRunData()
         } catch (error) {
             console.error('Failed to re-execute run:', error)
@@ -345,26 +346,24 @@ export default function RunDetailPage() {
         setExecutionStep(executionStartMode === 'resume' ? 'awaiting_signature' : 'executing')
         setIsExecutionModalOpen(true)
     }
-
+    const sendTransactionSync = useSendTransactionSync()
+   
     const handleSignInWallet = async () => {
         if (executionActionPending || executionStep !== 'awaiting_signature') return
 
         setExecutionActionPending(true)
         setExecutionStep('waiting_confirmation')
 
+
         try {
+            const calls = items.map((item) => ({
+                tokenAddress: run!.tokenAddress as Address,
+                to: item.payeeAddress as Address,
+                amount: item.amount!,
+                memo: item.memo! as Hex,
+            })).map(call => buildTransferWithMemoCall(run?.tokenAddress as Address, call))
 
-            const client = createTempoClient()
-
-
-
-            const r = await client.sendTransactionSync({
-
-                data: '0xdeadbeef0000000000000000000000000000000001',
-                to: '0xcafebabecafebabecafebabecafebabecafebabe',
-            })
-
-            console.log('receipt:', r)
+            const receipt = await sendTransactionSync.mutate({ calls })
             // const receipt = await submitTempoBatchTransfers({
             //     to: run?.tokenAddress as Address,
             //     calls: items.map((item) => ({
@@ -374,6 +373,9 @@ export default function RunDetailPage() {
             //         memo: item.memo! as Hex,
             //     }))
             // })
+
+
+            console.log('receipt:', receipt)
 
             // await submitTx(runId, receipt.transactionHash)
             await refreshRunData()
@@ -409,7 +411,7 @@ export default function RunDetailPage() {
         setExecutionStep('executing')
         setIsExecutionModalOpen(true)
         try {
-            await executeRun(runId, { walletAddress: address as string })
+            await executeRun(runId)
             setExecutionStep('awaiting_signature')
             await refreshRunData()
         } catch (error) {
@@ -692,7 +694,7 @@ export default function RunDetailPage() {
                             <Button
                                 variant="outline"
                                 onClick={handleExecuteRun}
-                                disabled={isPageLocked || items.length === 0 || isEditMode || stagingItems.length > 0}
+                            // disabled={isPageLocked || items.length === 0 || isEditMode || stagingItems.length > 0}
                             >
                                 {isExecuting ? "Executing..." : "Execute Run"}
                             </Button>

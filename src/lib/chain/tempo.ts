@@ -65,25 +65,14 @@ export async function submitTempoBatchTransfers(params: {
     to: Address
     calls: TempoTransferWithMemoCallInput[]
 }) {
-    const { to, calls } = params
+    const { to, calls: raws } = params
 
     const client = createTempoWalletClient()
 
-    const builtCalls = calls.map(call => buildTransferWithMemoCall(to, call))
 
-    const [address] = await client.getAddresses()
+    const calls = raws.map(call => buildTransferWithMemoCall(to, call))
 
-    console.log('sendTransaction', {
-        account: address,
-        to,
-        calls: builtCalls
-    })
-
-    const receipt = await client.sendTransactionSync({
-        account: address,
-        to,
-        calls: builtCalls
-    })
+    // const receipt = await client.sendTransactionSync({ calls })
     console.log('receipt:', receipt)
 
     return receipt

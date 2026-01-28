@@ -31,7 +31,7 @@ export function Header({ organizations = [] }: HeaderProps) {
         try {
             await connect.mutateAsync({
                 connector: webAuthnConnector,
-                capabilities: { type: 'sign-in' },
+                capabilities: { selectAccount: true, type: 'sign-in' },
             })
         } catch (error) {
             console.error(error)

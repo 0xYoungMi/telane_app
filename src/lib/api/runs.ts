@@ -76,11 +76,12 @@ export interface CreateRunPayload {
     purpose: PayrollRunPurpose
     chainId: number
     tokenAddress: string
-}
-
-export interface ExecuteRunPayload {
     walletAddress: string
 }
+
+// export interface ExecuteRunPayload {
+//     walletAddress: string
+// }
 
 export interface ListRunsResponse {
     runs: Run[]
@@ -136,8 +137,8 @@ export async function createRun(payload: CreateRunPayload): Promise<{ id: string
     return apiClient.post<{ id: string }>('/runs', payload)
 }
 
-export async function executeRun(runId: string, payload: ExecuteRunPayload): Promise<Run> {
-    return apiClient.post<Run>(`/runs/${runId}/execute`, payload)
+export async function executeRun(runId: string): Promise<Run> {
+    return apiClient.post<Run>(`/runs/${runId}/execute`)
 }
 
 export async function cancelExecute(runId: string): Promise<Run> {

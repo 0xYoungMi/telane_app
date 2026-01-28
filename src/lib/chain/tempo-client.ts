@@ -2,7 +2,7 @@ import { publicActions, walletActions, createWalletClient, custom, createClient 
 import { tempoModerato } from 'viem/chains'
 import { tempoActions } from 'viem/tempo'
 import { KeyManager, webAuthn } from 'wagmi/tempo'
-import { createConfig, http } from 'wagmi'
+import { createConfig, http, useConnection } from 'wagmi'
 
 /**
  * Tempo client factory.
@@ -14,9 +14,10 @@ import { createConfig, http } from 'wagmi'
 export function createTempoWalletClient() {
     if (!window.ethereum) throw new Error('No injected wallet found')
 
-    return createWalletClient({
+    return createClient({
         chain: tempoModerato,
-        transport: custom(window.ethereum),
+        transport: http(),
+ 
     })
         .extend(publicActions)
         .extend(walletActions)
@@ -33,6 +34,7 @@ export function createTempoClient() {
             keyManager: KeyManager.http('/passkeys'),
         })],
     })
+    
 
     console.log(client)
     return client
