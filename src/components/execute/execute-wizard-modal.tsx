@@ -128,6 +128,8 @@ export function ExecuteWizardModal({
     const [successCountdown, setSuccessCountdown] = useState(3)
     const [showSendConfirm, setShowSendConfirm] = useState(false)
     const hasInitializedFreshRef = useRef(false)
+    const [isRefreshing, setIsRefreshing] = useState(false)
+
 
     const hasFailed = [
         walletConnectStatus,
@@ -317,7 +319,9 @@ export function ExecuteWizardModal({
     }, [])
 
     const handleRefreshStatus = useCallback(async () => {
+        setIsRefreshing(true)
         await refreshRun()
+        setIsRefreshing(false)
     }, [refreshRun])
 
     useEffect(() => {
@@ -458,7 +462,7 @@ export function ExecuteWizardModal({
             <DialogContent showCloseButton={false}>
                 <DialogClose
                     className="ring-offset-background focus:ring-ring data-[state=open]:bg-accent data-[state=open]:text-muted-foreground absolute top-4 right-4 rounded-xs opacity-70 transition-opacity hover:opacity-100 focus:ring-2 focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4"
-                    disabled={!canCloseModal}
+                    disabled={!canCloseModal || isRefreshing}
                 >
                     <XIcon />
                     <span className="sr-only">Close</span>
@@ -546,9 +550,9 @@ export function ExecuteWizardModal({
                                                     <Button
                                                         variant="outline"
                                                         onClick={handleConnectWallet}
-                                                        disabled={isActive}
+                                                        disabled={isRefreshing || isActive}
                                                     >
-                                                        {isActive && (
+                                                        {(isRefreshing || isActive) && (
                                                             <Loader2 className="mr-2 h-4 w-4 animate-spin" />
                                                         )}
                                                         {isActive ? step.activeMessage : step.pendingMessage}
@@ -557,15 +561,17 @@ export function ExecuteWizardModal({
                                             )}
                                             {step.key === ExecutionStepKeys.WalletConnect && isFailed && (
                                                 <div className="pt-2">
-                                                    <Button onClick={handleRetryWalletConnect}>
-                                                        Retry
+                                                    <Button onClick={handleRetryWalletConnect} disabled={isRefreshing || isActive}>
+                                                        {(isRefreshing || isActive) && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                                                        {isActive ? step.activeMessage : 'Retry'}
                                                     </Button>
                                                 </div>
                                             )}
                                             {step.key === ExecutionStepKeys.ExecutingRun && isFailed && (
                                                 <div className="pt-2">
-                                                    <Button onClick={handleRetryExecuteRun}>
-                                                        Retry
+                                                    <Button onClick={handleRetryExecuteRun} disabled={isRefreshing || isActive}>
+                                                        {(isRefreshing || isActive) && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                                                        {isActive ? step.activeMessage : 'Retry'}
                                                     </Button>
                                                 </div>
                                             )}
@@ -573,12 +579,13 @@ export function ExecuteWizardModal({
                                                 && isPaused
                                                 && executingTransactionStatus === ExecutionStepStatus.pending && (
                                                     <div className="pt-2 flex flex-wrap gap-2">
-                                                        <Button variant="outline" onClick={handleRefreshStatus}>
-                                                            Refresh status
+                                                        <Button variant="outline" onClick={handleRefreshStatus} disabled={isRefreshing || isActive}>
+                                                            {isRefreshing && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                                                            {isRefreshing ? 'Refreshing…' : 'Refresh status'}
                                                         </Button>
                                                         {showSendConfirm ? (
                                                             <>
-                                                                <Button variant="outline" onClick={() => setShowSendConfirm(false)}>
+                                                                <Button variant="outline" onClick={() => setShowSendConfirm(false)} disabled={isRefreshing || isActive}>
                                                                     Cancel
                                                                 </Button>
                                                                 <Button
@@ -587,12 +594,14 @@ export function ExecuteWizardModal({
                                                                         setShowSendConfirm(false)
                                                                         handleSubmitTransaction()
                                                                     }}
+                                                                    disabled={isRefreshing || isActive}
                                                                 >
-                                                                    Confirm send
+                                                                    {isRefreshing && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                                                                    {isActive ? step.activeMessage : 'Confirm send'}
                                                                 </Button>
                                                             </>
                                                         ) : (
-                                                            <Button onClick={() => setShowSendConfirm(true)}>
+                                                            <Button onClick={() => setShowSendConfirm(true)} disabled={isRefreshing || isActive}>
                                                                 Send transaction
                                                             </Button>
                                                         )}
@@ -600,15 +609,17 @@ export function ExecuteWizardModal({
                                                 )}
                                             {step.key === ExecutionStepKeys.ExecutingTransaction && isFailed && (
                                                 <div className="pt-2">
-                                                    <Button onClick={handleRetryExecutingTransaction}>
-                                                        Retry
+                                                    <Button onClick={handleRetryExecutingTransaction} disabled={isRefreshing || isActive}>
+                                                        {(isRefreshing || isActive) && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                                                        {isActive ? step.activeMessage : 'Retry'}
                                                     </Button>
                                                 </div>
                                             )}
                                             {step.key === ExecutionStepKeys.SubmittingTransactionHash && isFailed && (
                                                 <div className="pt-2">
-                                                    <Button onClick={handleRetrySubmittingTxHash}>
-                                                        Retry
+                                                    <Button onClick={handleRetrySubmittingTxHash} disabled={isRefreshing || isActive}>
+                                                        {(isRefreshing || isActive) && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                                                        {isActive ? step.activeMessage : 'Retry'}
                                                     </Button>
                                                 </div>
                                             )}
@@ -642,7 +653,7 @@ export function ExecuteWizardModal({
                 <DialogFooter className="flex-row gap-2 sm:justify-end">
                     <Button
                         variant="outline"
-                        disabled={!canCloseModal}
+                        disabled={!canCloseModal || isRefreshing}
                         onClick={() => {
                             if (allSuccess) {
                                 void handleSuccessfulClose()
