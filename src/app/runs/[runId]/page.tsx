@@ -72,7 +72,7 @@ export default function RunDetailPage() {
         && !isClearItemsDialogOpen
         && !isClearingItems
     const canExecute = run?.status === PayrollRunStatus.DRAFT
-    const canContinue = run?.status === PayrollRunStatus.EXECUTING
+    const canContinue = run?.status === PayrollRunStatus.EXECUTING && !hasEverSubmitted
     const canCancel = run?.status === PayrollRunStatus.EXECUTING && !hasEverSubmitted
     const canReinspect = run?.status === PayrollRunStatus.FAILED && hasEverSubmitted
     const canReexecute = run?.status === PayrollRunStatus.FAILED && !hasEverSubmitted && !hasDraftToExecuting

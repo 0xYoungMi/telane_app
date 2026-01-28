@@ -321,13 +321,14 @@ export function ExecuteWizardModal({
     }, [refreshRun])
 
     useEffect(() => {
+        if (wizardMode === 'resume') return
         if (walletConnectStatus !== ExecutionStepStatus.success) return
         if (executingRunStatus !== ExecutionStepStatus.pending) return
         if (connection.status !== 'connected' || !address) return
         setTimeout(() => {
             handleExecuteRun()
         }, 0)
-    }, [address, connection.status, executingRunStatus, handleExecuteRun, walletConnectStatus])
+    }, [wizardMode, address, connection.status, executingRunStatus, handleExecuteRun, walletConnectStatus])
 
     useEffect(() => {
         if (!open) return
@@ -389,6 +390,9 @@ export function ExecuteWizardModal({
             return
         }
         if (wizardMode !== 'fresh') {
+            setTimeout(() => {
+                setExecutingRunStatus(ExecutionStepStatus.success)
+            }, 0)
             return
         }
         if (hasInitializedFreshRef.current) {
