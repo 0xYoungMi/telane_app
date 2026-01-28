@@ -1,443 +1,655 @@
 "use client"
 
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
     Dialog,
+    DialogClose,
     DialogContent,
+    DialogDescription,
+    DialogFooter,
     DialogHeader,
-    DialogTitle,
+    DialogTitle
 } from "@/components/ui/dialog"
+import { Card, CardContent } from "@/components/ui/card"
+import { Separator } from "@/components/ui/separator"
 import { Button } from "@/components/ui/button"
-import { CheckIcon, Loader2 } from "lucide-react"
-import { useEffect, useMemo, useRef, useState } from "react"
-import { useOrgStore } from "@/stores/use-org-store"
-import { useConnection } from "wagmi"
-import { useConnectModal } from "@rainbow-me/rainbowkit"
-import { useWalletBindStore } from "@/stores/use-wallet-bind-store"
-import { hasBoundWallet } from "@/lib/api/org"
-import { executeRun } from "@/lib/api/runs"
-import {
-    createTempoIntent,
-    getAccessKeyAuthorization,
-    getRegistrationOptions,
-    registerPasskey,
-    verifyTempoAssertion,
-} from "@/lib/api/passkey"
-import type {
-    AuthenticationResponseJSON,
-    AuthenticatorTransportFuture,
-    RegistrationResponseJSON,
-} from "@simplewebauthn/types"
-import { arrayBufferToBase64url, base64urlToArrayBuffer } from "@/lib/helpers"
-import { checkTempoAccessKeyOnChain } from "@/lib/chain/tempo"
-import { Hex } from "viem"
+import { CheckIcon, XIcon, Loader2 } from "lucide-react"
+import { Address, Hex } from "viem"
+import { useConnection, useConnect, useConnectors, useSendTransactionSync } from "wagmi"
+import { executeRun, Item, PayrollRunStatus, submitTx } from "@/lib/api/runs"
+import { buildTransferWithMemoCall } from "@/lib/chain/tempo"
 
-interface ExecuteWizardModalProps {
+enum ExecutionStepStatus {
+    active = 'active',
+    success = 'success',
+    failed = 'failed',
+    pending = 'pending'
+}
+
+enum ExecutionStepKeys {
+    WalletConnect = 'wallet_connect',
+    ExecutingRun = 'executing_run',
+    ExecutingTransaction = 'executing_transaction',
+    SubmittingTransactionHash = 'submitting_transaction_hash',
+}
+
+type ExecutionStep = {
+    key: ExecutionStepKeys
+    title: string
+    description: string
+    activeMessage: string
+    successMessage: string
+    failedMessage: string
+    pendingMessage: string
+}
+
+const executionSteps: ExecutionStep[] = [
+    {
+        key: ExecutionStepKeys.WalletConnect,
+        title: 'Wallet Connect',
+        description: 'Connect your wallet to execute the run.',
+        activeMessage: 'Connecting wallet...',
+        successMessage: 'Wallet connected.',
+        failedMessage: 'Failed to connect wallet.',
+        pendingMessage: 'Connect wallet'
+    },
+    {
+        key: ExecutionStepKeys.ExecutingRun,
+        title: 'Executing Run',
+        description: 'Lock the run and start execution.',
+        activeMessage: 'Executing run...',
+        successMessage: 'Run executed.',
+        failedMessage: 'Failed to execute run.',
+        pendingMessage: 'Executing run'
+    },
+    {
+        key: ExecutionStepKeys.ExecutingTransaction,
+        title: 'Executing Transaction',
+        description: 'Signing and submitting the transaction on-chain.',
+        activeMessage: 'Executing transaction...',
+        successMessage: 'Transaction completed.',
+        failedMessage: 'Failed to execute transaction.',
+        pendingMessage: 'Executing transaction'
+    },
+    {
+        key: ExecutionStepKeys.SubmittingTransactionHash,
+        title: 'Submitting Transaction Hash',
+        description: 'Submitting the transaction hash.',
+        activeMessage: 'Submitting transaction hash...',
+        successMessage: 'Transaction hash submitted.',
+        failedMessage: 'Failed to submit transaction hash.',
+        pendingMessage: 'Submitting transaction hash'
+    }
+]
+
+export type ExecuteWizardModalProps = {
     open: boolean
     onOpenChange: (open: boolean) => void
+    wizardMode: 'fresh' | 'resume'
     runId: string
+    runStatus: PayrollRunStatus
+    runWalletAddress: Address
+    runTokenAddress: Address
+    items: Item[]
+    refreshRun: () => Promise<void>
 }
 
-type WizardStepStatus = 'pending' | 'active' | 'completed'
-// type AccessKeyStatus = 'idle' | 'checking' | 'unauthorized' | 'authorized' | 'error'
-type PasskeyAccountStatus = 'idle' | 'checking' | 'missing' | 'ready' | 'error'
-type IntentStatus = 'idle' | 'loading' | 'ready' | 'error'
-type AssertionStatus = 'idle' | 'signing' | 'failed' | 'verified'
+export function ExecuteWizardModal({
+    open,
+    onOpenChange,
+    wizardMode,
+    runId,
+    runStatus,
+    runWalletAddress,
+    runTokenAddress,
+    items,
+    refreshRun,
+}: ExecuteWizardModalProps) {
+    const connection = useConnection()
+    const { address } = connection
+    const connect = useConnect()
+    const connectors = useConnectors()
+    const sendTransactionSync = useSendTransactionSync()
+    const webAuthnConnector = useMemo(
+        () => connectors.find((connector) => connector.id === 'webAuthn'),
+        [connectors],
+    )
+    const [walletConnectStatus, setWalletConnectStatus] = useState(ExecutionStepStatus.pending)
+    const [executingRunStatus, setExecutingRunStatus] = useState(ExecutionStepStatus.pending)
+    const [executingTransactionStatus, setExecutingTransactionStatus] = useState(ExecutionStepStatus.pending)
+    const [submittingTxHashStatus, setSubmittingTxHashStatus] = useState(ExecutionStepStatus.pending)
+    const [executingRunFailureReason, setExecutingRunFailureReason] = useState<'wallet_mismatch' | null>(null)
+    const submittedTxHashRef = useRef<string | null>(null)
+    const hasBroadcastedTxRef = useRef(false)
+    const enteredExecutingTransactionRef = useRef(false)
+    const pauseFlagInitializedRef = useRef(false)
+    const [isPaused, setIsPaused] = useState(false)
+    const successIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null)
+    const [successCountdown, setSuccessCountdown] = useState(3)
+    const [showSendConfirm, setShowSendConfirm] = useState(false)
+    const hasInitializedFreshRef = useRef(false)
 
+    const hasFailed = [
+        walletConnectStatus,
+        executingRunStatus,
+        executingTransactionStatus,
+        submittingTxHashStatus,
+    ].includes(ExecutionStepStatus.failed)
 
-enum ExecSignTempoStage {
-    Passkey = 'passkey',     // 设备级：Passkey 创建与注册（仅在需要时）
-    Signature = 'signature',   // 执行级：使用 passkey 对本次执行/交易签名
-}
+    const allSuccess = [
+        walletConnectStatus,
+        executingRunStatus,
+        executingTransactionStatus,
+        submittingTxHashStatus,
+    ].every((status) => status === ExecutionStepStatus.success)
 
-
-enum PasskeyStatus {
-    Idle = 'idle',
-    Creating = 'creating',
-    Failed = 'failed',
-    Completed = 'completed',
-}
-
-enum SignatureStatus {
-    Signing = 'signing',
-    Failed = 'failed',
-    Completed = 'completed',
-    NeedToCreatePasskey = 'need_to_create_passkey',
-}
-
-export const EXEC_SIGN_CONFIG = {
-    // Step 3A
-    nonTempo: {
-        description: 'Sign and submit transaction with wallet',
-    },
-
-    // Step 3B
-    tempo: {
-        /**
-         * Step 3B-B：设备级 Passkey
-         * 只有在 WebAuthn 失败时才会进入
-         */
-        passkey: {
-            missingOnDevice: {
-                text: 'No passkey available on this device',
-                ctaLabel: 'Create Passkey',
-                helper: 'Create a passkey on this device to continue.',
-                loadingLabel: 'Creating passkey…',
-            },
-        },
-
-        /**
-         * Step 3B-C：执行级签名
-         * 真正触发 navigator.credentials.get
-         */
-        signature: {
-            ready: {
-                text: 'Confirm passkey to sign execution',
-                ctaLabel: 'Confirm with Passkey',
-                helper: 'Use your device passkey to authorize this execution.',
-                loadingLabel: 'Waiting for confirmation…',
-            },
-        },
-    },
-} as const
-
-const EXECUTE_WIZARD_STEPS_CONFIG = [
-    {
-        key: 'wallet',
-        title: 'Wallet Check',
-        description: 'Check wallet connection and binding',
-    },
-    {
-        key: 'execute_run',
-        title: 'Execute Run',
-        description: 'Submit executeRun and move run into executing',
-    },
-    {
-        key: 'exec_sign',
-        title: 'Execution Authorization & Signature',
-        description: 'Prepare authorization and signature for execution',
-    },
-    {
-        key: 'report_finalize',
-        title: 'Report & Finalize',
-        description: 'Report txHash/receipt and finalize execution (pending)',
-    },
-] as const
-
-export const buildInitialSteps = () =>
-    EXECUTE_WIZARD_STEPS_CONFIG.map((step, index) => ({
-        ...step,
-        status: index === 0 ? ('active' as WizardStepStatus) : ('pending' as WizardStepStatus),
-    }))
-
-// const TEMPO_CHAIN_ID = 42431
-
-const raw = process.env.NEXT_PUBLIC_TEMPO_CHAIN_IDS
-if (!raw || raw.trim() === '') {
-    throw new Error('Environment variable NEXT_PUBLIC_TEMPO_CHAIN_IDS is required')
-}
-
-const ids = raw
-    .split(',')
-    .map((id) => {
-        const trimmed = id.trim()
-        const num = Number(trimmed)
-        if (!Number.isInteger(num) || num <= 0) {
-            throw new Error(`Invalid chain ID "${trimmed}" in NEXT_PUBLIC_TEMPO_CHAIN_IDS`)
+    const getStepStatus = useCallback((key: ExecutionStepKeys) => {
+        switch (key) {
+            case ExecutionStepKeys.WalletConnect:
+                return walletConnectStatus
+            case ExecutionStepKeys.ExecutingRun:
+                return executingRunStatus
+            case ExecutionStepKeys.ExecutingTransaction:
+                return executingTransactionStatus
+            case ExecutionStepKeys.SubmittingTransactionHash:
+                return submittingTxHashStatus
+            default:
+                return ExecutionStepStatus.pending
         }
-        return num
-    })
+    }, [
+        executingRunStatus,
+        executingTransactionStatus,
+        submittingTxHashStatus,
+        walletConnectStatus,
+    ])
 
-if (ids.length === 0) {
-    throw new Error('NEXT_PUBLIC_TEMPO_CHAIN_IDS parsed to empty set')
-}
+    const canCloseModal = allSuccess
+        || hasFailed
+        || (isPaused && executingTransactionStatus === ExecutionStepStatus.pending)
 
-export const PASSKEY_REQUIRED_CHAIN_IDS = new Set(ids)
+    const handleDialogOpenChange = useCallback((nextOpen: boolean) => {
+        if (nextOpen) {
+            onOpenChange(true)
+            return
+        }
+        if (!canCloseModal) {
+            return
+        }
+        onOpenChange(false)
+    }, [canCloseModal, onOpenChange])
 
+    const handleSuccessfulClose = useCallback(async () => {
+        await refreshRun()
+        onOpenChange(false)
+    }, [onOpenChange, refreshRun])
 
-export function ExecuteWizardModal({ open, onOpenChange, runId }: ExecuteWizardModalProps) {
-    const { currentOrgId } = useOrgStore()
-    const { address, chainId } = useConnection()
-    const isTempo = chainId != null && PASSKEY_REQUIRED_CHAIN_IDS.has(chainId)
-    const { openConnectModal } = useConnectModal()
-    const { openBindModal } = useWalletBindStore()
-    const [walletBound, setWalletBound] = useState<boolean | null>(null)
-    const [isCheckingWallet, setIsCheckingWallet] = useState(false)
-    const [walletCheckError, setWalletCheckError] = useState<string | null>(null)
-    const executeRunTriggeredRef = useRef(false)
-    const [signatureStatus, setSignatureStatus] = useState<SignatureStatus | null>(null)
-    const [passkeyStatus, setPasskeyStatus] = useState<PasskeyStatus | null>(null)
+    const failedStepMessage = useMemo(() => {
+        if (submittingTxHashStatus === ExecutionStepStatus.failed) {
+            return 'tx hash submission failed'
+        }
+        if (executingTransactionStatus === ExecutionStepStatus.failed) {
+            return 'transaction execution failed'
+        }
+        if (executingRunStatus === ExecutionStepStatus.failed) {
+            return 'run execution failed'
+        }
+        if (walletConnectStatus === ExecutionStepStatus.failed) {
+            return 'wallet connect failed'
+        }
+        return 'execution failed'
+    }, [
+        executingRunStatus,
+        executingTransactionStatus,
+        submittingTxHashStatus,
+        walletConnectStatus,
+    ])
 
+    const handleSubmitTxHash = useCallback(async () => {
+        const txHash = submittedTxHashRef.current
+        if (!txHash) {
+            setSubmittingTxHashStatus(ExecutionStepStatus.failed)
+            return
+        }
+        setSubmittingTxHashStatus(ExecutionStepStatus.active)
 
-    const [execSignTempoStage, setExecSignTempoStage] = useState<ExecSignTempoStage | null>(null)
-    const initialSteps = useMemo(() => buildInitialSteps(), [])
-    const [steps, setSteps] = useState<Array<{
-        key: string
-        title: string
-        description: string
-        status: WizardStepStatus
-    }>>(() => initialSteps)
+        try {
+            await submitTx(runId, txHash)
+            await refreshRun()
 
-    // Step 0（progress 0）：Modal 关闭时重置执行向导状态（非流程步骤）
-    useEffect(() => {
-        if (open) return
-        executeRunTriggeredRef.current = false
-        setWalletBound(null)
-        setWalletCheckError(null)
-        setIsCheckingWallet(false)
-        setExecSignTempoStage(null)
-        setSteps(buildInitialSteps())
-    }, [open, initialSteps])
+            setSubmittingTxHashStatus(ExecutionStepStatus.success)
+        } catch (error) {
+            console.error('Failed to submit tx hash:', error)
+            setSubmittingTxHashStatus(ExecutionStepStatus.failed)
+        }
+    }, [refreshRun, runId])
 
-    // Step 1（progress 1）：钱包检查（自动）
-    // 在 Modal 打开且 org/address/chainId 就绪时，检查钱包是否已绑定到当前组织
-    // 不自动触发连接或绑定，仅更新状态与 Step UI
-    useEffect(() => {
-        let cancelled = false
+    const handleSubmitTransaction = useCallback(async () => {
+        submittedTxHashRef.current = null
+        setExecutingTransactionStatus(ExecutionStepStatus.active)
 
-        const runCheck = async () => {
-            if (!open || !currentOrgId) return
+        try {
+            const calls = items.map((item) => ({
+                tokenAddress: runTokenAddress as Address,
+                to: item.payeeAddress as Address,
+                amount: item.amount!,
+                memo: item.memo! as Hex,
+            })).map(call => buildTransferWithMemoCall(runTokenAddress as Address, call))
 
-            if (!address || !chainId) {
-                setWalletBound(null)
-                setWalletCheckError(null)
-                setIsCheckingWallet(false)
-                setSteps((prev) =>
-                    prev.map((step) =>
-                        step.key === 'wallet' ? { ...step, status: 'active' } : step
-                    )
-                )
-                return
-            }
+            const receipt = await sendTransactionSync.mutateAsync({ calls })
 
-            setIsCheckingWallet(true)
-            setWalletCheckError(null)
+            console.log('receipt:', receipt)
 
-            try {
-                const bound = await hasBoundWallet(currentOrgId, chainId, address)
-                if (cancelled) return
-                setWalletBound(bound)
-                setSteps((prev) =>
-                    prev.map((step) =>
-                        step.key === 'wallet'
-                            ? { ...step, status: bound ? 'completed' : 'active' }
-                            : step
-                    )
-                )
-            } catch {
-                if (cancelled) return
-                setWalletBound(null)
-                setWalletCheckError('Failed to check wallet binding')
-                setSteps((prev) =>
-                    prev.map((step) =>
-                        step.key === 'wallet' ? { ...step, status: 'active' } : step
-                    )
-                )
-            } finally {
-                if (!cancelled) setIsCheckingWallet(false)
-            }
+            await refreshRun()
+
+            submittedTxHashRef.current = receipt.transactionHash
+            hasBroadcastedTxRef.current = true
+
+            setExecutingTransactionStatus(ExecutionStepStatus.success)
+        } catch (error) {
+            console.error('Failed to submit transaction:', error)
+            setExecutingTransactionStatus(ExecutionStepStatus.failed)
+        }
+    }, [items, refreshRun, runTokenAddress, sendTransactionSync])
+
+    const handleExecuteRun = useCallback(async () => {
+
+        const normalizedRunAddress = runWalletAddress.toLowerCase()
+        const normalizedWalletAddress = address?.toLowerCase()
+        if (!normalizedWalletAddress || normalizedWalletAddress !== normalizedRunAddress) {
+            setExecutingRunFailureReason('wallet_mismatch')
+            setExecutingRunStatus(ExecutionStepStatus.failed)
+            return
         }
 
-        runCheck()
+        setExecutingRunFailureReason(null)
+        setExecutingRunStatus(ExecutionStepStatus.active)
+        try {
+            await executeRun(runId)
+            setExecutingRunStatus(ExecutionStepStatus.success)
+            await refreshRun()
+        } catch (error) {
+            console.error('Failed to execute run:', error)
+            setExecutingRunStatus(ExecutionStepStatus.failed)
+        }
+    }, [address, refreshRun, runId, runWalletAddress])
+
+    const handleConnectWallet = useCallback(async () => {
+        if (!webAuthnConnector) {
+            setWalletConnectStatus(ExecutionStepStatus.failed)
+            return
+        }
+        if (connect.isPending) return
+        setWalletConnectStatus(ExecutionStepStatus.active)
+        try {
+            await connect.mutateAsync({
+                connector: webAuthnConnector,
+                capabilities: { selectAccount: true, type: 'sign-in' },
+            })
+            setWalletConnectStatus(ExecutionStepStatus.success)
+        } catch (error) {
+            console.error(error)
+            setWalletConnectStatus(ExecutionStepStatus.failed)
+        }
+    }, [connect, webAuthnConnector])
+
+    const handleRetryWalletConnect = useCallback(() => {
+        setWalletConnectStatus(ExecutionStepStatus.pending)
+    }, [])
+
+    const handleRetryExecuteRun = useCallback(() => {
+        setExecutingRunFailureReason(null)
+        setExecutingRunStatus(ExecutionStepStatus.pending)
+    }, [])
+
+    const handleRetryExecutingTransaction = useCallback(() => {
+        enteredExecutingTransactionRef.current = false
+        hasBroadcastedTxRef.current = false
+        setExecutingTransactionStatus(ExecutionStepStatus.pending)
+    }, [])
+
+    const handleRetrySubmittingTxHash = useCallback(() => {
+        if (!submittedTxHashRef.current) {
+            enteredExecutingTransactionRef.current = false
+            hasBroadcastedTxRef.current = false
+            setExecutingTransactionStatus(ExecutionStepStatus.pending)
+        }
+        setSubmittingTxHashStatus(ExecutionStepStatus.pending)
+    }, [])
+
+    const handleRefreshStatus = useCallback(async () => {
+        await refreshRun()
+    }, [refreshRun])
+
+    useEffect(() => {
+        if (walletConnectStatus !== ExecutionStepStatus.success) return
+        if (executingRunStatus !== ExecutionStepStatus.pending) return
+        if (connection.status !== 'connected' || !address) return
+        setTimeout(() => {
+            handleExecuteRun()
+        }, 0)
+    }, [address, connection.status, executingRunStatus, handleExecuteRun, walletConnectStatus])
+
+    useEffect(() => {
+        if (!open) return
+        if (walletConnectStatus !== ExecutionStepStatus.pending) return
+        if (connection.status !== 'connected' || !address) return
+        setTimeout(() => {
+            setWalletConnectStatus(ExecutionStepStatus.success)
+        }, 0)
+    }, [address, connection.status, open, walletConnectStatus])
+
+    useEffect(() => {
+        if (executingRunStatus !== ExecutionStepStatus.success) return
+        if (executingTransactionStatus !== ExecutionStepStatus.pending) return
+        if (runStatus !== PayrollRunStatus.EXECUTING) return
+        if (enteredExecutingTransactionRef.current) return
+        if (isPaused) return
+        setTimeout(() => {
+            enteredExecutingTransactionRef.current = true
+            handleSubmitTransaction()
+        }, 0)
+    }, [executingRunStatus, executingTransactionStatus, handleSubmitTransaction, isPaused, runStatus])
+
+    useEffect(() => {
+        if (executingTransactionStatus !== ExecutionStepStatus.success) return
+        if (submittingTxHashStatus !== ExecutionStepStatus.pending) return
+        setTimeout(() => {
+            handleSubmitTxHash()
+        }, 0)
+    }, [executingTransactionStatus, handleSubmitTxHash, submittingTxHashStatus])
+
+    useEffect(() => {
+        if (!open) {
+            pauseFlagInitializedRef.current = false
+            return
+        }
+        if (pauseFlagInitializedRef.current) return
+        pauseFlagInitializedRef.current = true
+        setTimeout(() => {
+            setIsPaused(runStatus === PayrollRunStatus.EXECUTING)
+        }, 0)
+    }, [open, runStatus])
+
+    useEffect(() => {
+        if (runStatus !== PayrollRunStatus.SUBMITTED && runStatus !== PayrollRunStatus.SETTLED) {
+            return
+        }
+        setTimeout(() => {
+            setExecutingRunFailureReason(null)
+            setWalletConnectStatus(ExecutionStepStatus.success)
+            setExecutingRunStatus(ExecutionStepStatus.success)
+            setExecutingTransactionStatus(ExecutionStepStatus.success)
+            setSubmittingTxHashStatus(ExecutionStepStatus.success)
+        }, 0)
+    }, [runStatus])
+
+    useEffect(() => {
+        if (!open) {
+            hasInitializedFreshRef.current = false
+            return
+        }
+        if (wizardMode !== 'fresh') {
+            return
+        }
+        if (hasInitializedFreshRef.current) {
+            return
+        }
+
+        hasInitializedFreshRef.current = true
+        setTimeout(() => {
+            setIsPaused(false)
+            submittedTxHashRef.current = null
+            hasBroadcastedTxRef.current = false
+            enteredExecutingTransactionRef.current = false
+            pauseFlagInitializedRef.current = true
+            setWalletConnectStatus(ExecutionStepStatus.pending)
+            setExecutingRunStatus(ExecutionStepStatus.pending)
+            setExecutingTransactionStatus(ExecutionStepStatus.pending)
+            setSubmittingTxHashStatus(ExecutionStepStatus.pending)
+            setShowSendConfirm(false)
+            setExecutingRunFailureReason(null)
+            setSuccessCountdown(3)
+        }, 0)
+    }, [open, wizardMode])
+
+    useEffect(() => {
+        if (!open || !allSuccess) {
+            return
+        }
+
+        if (successIntervalRef.current) {
+            clearInterval(successIntervalRef.current)
+        }
+
+        setTimeout(() => {
+            setSuccessCountdown(3)
+            successIntervalRef.current = setInterval(() => {
+                setSuccessCountdown((prev) => {
+                    if (prev <= 1) {
+                        if (successIntervalRef.current) {
+                            clearInterval(successIntervalRef.current)
+                            successIntervalRef.current = null
+                        }
+                        void handleSuccessfulClose()
+                        return 0
+                    }
+                    return prev - 1
+                })
+            }, 1000)
+        }, 0)
 
         return () => {
-            cancelled = true
-        }
-    }, [open, currentOrgId, address, chainId])
-
-    // Step 2（progress 2）：自动提交 executeRun
-    // 当 Step 1 完成后自动触发，仅执行一次（由 executeRunTriggeredRef 保证）
-    // Tempo / 非 Tempo 在这里完成分流
-    useEffect(() => {
-        if (!open || executeRunTriggeredRef.current) return
-        if (!address || !chainId) return
-
-        const walletStep = steps.find((step) => step.key === 'wallet')
-        const executeRunStep = steps.find((step) => step.key === 'execute_run')
-        if (walletStep?.status !== 'completed' || executeRunStep?.status !== 'pending') return
-
-        executeRunTriggeredRef.current = true
-        setSteps((prev) =>
-            prev.map((step) =>
-                step.key === 'execute_run' ? { ...step, status: 'active' } : step
-            )
-        )
-
-        const runExecute = async () => {
-            try {
-                await executeRun(runId, { walletAddress: address })
-                if (isTempo) {
-                    setExecSignTempoStage(ExecSignTempoStage.Signature)
-                    setSignatureStatus(SignatureStatus.Signing)
-                } else {
-                    setSteps((prev) =>
-                        prev.map((step) => {
-                            if (step.key === 'execute_run') {
-                                return { ...step, status: 'completed' }
-                            }
-                            if (step.key === 'exec_sign') {
-                                return { ...step, status: 'completed' }
-                            }
-                            if (step.key === 'report_finalize') {
-                                return { ...step, status: 'active' }
-                            }
-                            return step
-                        })
-                    )
-                }
-            } catch (error) {
-                console.error('Failed to execute run:', error)
-                setSteps((prev) =>
-                    prev.map((step) =>
-                        step.key === 'execute_run' ? { ...step, status: 'active' } : step
-                    )
-                )
+            if (successIntervalRef.current) {
+                clearInterval(successIntervalRef.current)
+                successIntervalRef.current = null
             }
         }
+    }, [allSuccess, handleSuccessfulClose, open])
 
-        runExecute()
-    }, [open, address, chainId, runId, steps, isTempo])
-
-    // Step 3B-A：签名部分
-    useEffect(() => {
-        if (!open || !isTempo) return
-        if (execSignTempoStage !== ExecSignTempoStage.Signature) return
-        if (!address || !chainId || !currentOrgId) return
-        switch (signatureStatus) {
-
-            case SignatureStatus.NeedToCreatePasskey:
-                //todo 明确因为credential.get出错了，没有passkey 
-                setExecSignTempoStage(ExecSignTempoStage.Passkey)
-                setPasskeyStatus(PasskeyStatus.Idle)
-                break
-            case SignatureStatus.Failed:
-                // todo 这里是用户决绝签名或其他错误，可以显示retry
-                break
-            case SignatureStatus.Completed:
-                // todo 
-                // 这里进入Step4
-                break
-            case SignatureStatus.Signing:
-            default:
-                //todo 显示正在签名，等待用户签名
-                break
-        }
-
-    }, [open, isTempo, steps, execSignTempoStage, address, chainId, currentOrgId, signatureStatus])
-
-
-    // Step 3B-A：Passkey 部分
-    useEffect(() => {
-        if (!open || !isTempo) return
-        if (execSignTempoStage !== ExecSignTempoStage.Passkey) return
-        if (!address || !chainId || !currentOrgId) return
-
-        switch (passkeyStatus) {
-            case PasskeyStatus.Creating:
-                //todo 这里创建的逻辑
-                break
-            case PasskeyStatus.Completed:
-                //todo 回到access key检测流程, 但是不需要从头开始，只要从NeedsAuthorization开始即可
-                setExecSignTempoStage(ExecSignTempoStage.Signature)
-                setSignatureStatus(SignatureStatus.Signing)
-                break
-            case PasskeyStatus.Idle:
-            default:
-                //todo UI提示用户创建
-                setPasskeyStatus(PasskeyStatus.Creating)
-                break
-        }
-
-    }, [open, isTempo, steps, execSignTempoStage, address, chainId, currentOrgId, passkeyStatus])
-
-
-    // Step 4（progress 4）：本文件暂未实现，仅 UI 占位
     return (
-        <Dialog open={open} onOpenChange={onOpenChange}>
-            <DialogContent>
+        <Dialog
+            open={open}
+            onOpenChange={handleDialogOpenChange}
+        >
+            <DialogContent showCloseButton={false}>
+                <DialogClose
+                    className="ring-offset-background focus:ring-ring data-[state=open]:bg-accent data-[state=open]:text-muted-foreground absolute top-4 right-4 rounded-xs opacity-70 transition-opacity hover:opacity-100 focus:ring-2 focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4"
+                    disabled={!canCloseModal}
+                >
+                    <XIcon />
+                    <span className="sr-only">Close</span>
+                </DialogClose>
                 <DialogHeader>
-                    <DialogTitle>Execute Run</DialogTitle>
+                    <DialogTitle>Execution progress</DialogTitle>
+                    <DialogDescription>
+                        Follow the steps below to complete this execution.
+                    </DialogDescription>
                 </DialogHeader>
+                <Card className="border-muted shadow-none">
+                    <CardContent className="py-4">
+                        <div className="space-y-4">
+                            {executionSteps.map((step, index) => {
+                                const status = getStepStatus(step.key)
+                                const isActive = status === ExecutionStepStatus.active
+                                const isSuccess = status === ExecutionStepStatus.success
+                                const isFailed = status === ExecutionStepStatus.failed
+                                const isPending = status === ExecutionStepStatus.pending
+                                const resolvedFailedMessage = step.key === ExecutionStepKeys.ExecutingRun
+                                    && isFailed
+                                    && executingRunFailureReason === 'wallet_mismatch'
+                                    ? 'Connected wallet does not match run wallet'
+                                    : step.failedMessage
+                                const textTone = isFailed
+                                    ? "text-destructive"
+                                    : isActive
+                                        ? "text-primary"
+                                        : isSuccess
+                                            ? "text-foreground"
+                                            : "text-muted-foreground"
 
-                <div className="space-y-4">
-                    {steps.map((step, index) => {
-                        const isActive = step.status === 'active'
-                        const isCompleted = step.status === 'completed'
-                        const textTone = isActive
-                            ? "text-primary"
-                            : isCompleted
-                                ? "text-foreground"
-                                : "text-muted-foreground"
-
-                        return (
-                            <div key={step.key} className="flex gap-4">
-                                <div className="flex flex-col items-center">
-                                    <div
-                                        className={`flex h-8 w-8 items-center justify-center rounded-full border ${isActive
-                                            ? "border-primary text-primary"
-                                            : isCompleted
-                                                ? "border-primary text-primary"
-                                                : "border-muted text-muted-foreground"
-                                            }`}
-                                    >
-                                        {isActive && <Loader2 className="h-4 w-4 animate-spin" />}
-                                        {isCompleted && <CheckIcon className="h-4 w-4" />}
-                                        {!isActive && !isCompleted && (
-                                            <span className="text-sm font-semibold">{index + 1}</span>
-                                        )}
-                                    </div>
-
-                                    {index < steps.length - 1 && (
-                                        <div className="mt-2 h-10 w-px bg-border" />
-                                    )}
-                                </div>
-                                <div className="flex-1 space-y-1">
-                                    <div className={`text-sm font-semibold ${textTone}`}>
-                                        {step.title}
-                                    </div>
-                                    <div className={`text-sm ${textTone}`}>
-                                        {step.key === 'wallet'
-                                            ? isCheckingWallet
-                                                ? 'Checking wallet binding'
-                                                : !address || !chainId
-                                                    ? 'Wallet not connected'
-                                                    : walletBound === true
-                                                        ? 'Wallet is bound'
-                                                        : walletBound === false
-                                                            ? 'Wallet not bound'
-                                                            : walletCheckError ?? 'Check wallet connection and binding'
-                                            : step.key === 'execute_run'
-                                                ? step.description
-                                                : step.key === 'exec_sign'
-                                                    ? isTempo
-
-                                                    : step.description}
-                                    </div>
-                                    {step.key === 'wallet' && (!address || !chainId) && (
-                                        <div className="pt-2">
-                                            <Button variant="outline" size="sm" onClick={() => openConnectModal?.()}>
-                                                Connect Wallet
-                                            </Button>
-                                        </div>
-                                    )}
-                                    {step.key === 'wallet' && address && chainId && walletBound === false && (
-                                        <div className="pt-2">
-                                            <Button
-                                                variant="outline"
-                                                size="sm"
-                                                onClick={() => currentOrgId && openBindModal(currentOrgId)}
+                                return (
+                                    <div key={step.key} className="flex gap-4">
+                                        <div className="flex flex-col items-center">
+                                            <div
+                                                className={`flex h-8 w-8 items-center justify-center rounded-full border ${isFailed
+                                                    ? "border-destructive text-destructive"
+                                                    : isActive
+                                                        ? "border-primary text-primary"
+                                                        : isSuccess
+                                                            ? "border-primary text-primary"
+                                                            : "border-muted text-muted-foreground"
+                                                    }`}
                                             >
-                                                Bind / Switch Wallet
-                                            </Button>
+                                                {isActive && <Loader2 className="h-4 w-4 animate-spin" />}
+                                                {isSuccess && <CheckIcon className="h-4 w-4" />}
+                                                {isFailed && <XIcon className="h-4 w-4" />}
+                                                {isPending && (
+                                                    <span className="text-sm font-semibold">{index + 1}</span>
+                                                )}
+                                            </div>
+                                            {index < executionSteps.length - 1 && (
+                                                <div className="mt-2 h-10 w-px bg-border" />
+                                            )}
                                         </div>
-                                    )}
-
-                                </div>
-                            </div>
-                        )
-                    })}
-                </div>
-
-                <div className="flex justify-end" />
+                                        <div className="flex-1 space-y-1">
+                                            <div className="flex items-center gap-2">
+                                                <div className={`text-sm font-semibold ${textTone}`}>
+                                                    {step.title}
+                                                </div>
+                                            </div>
+                                            <div className={`text-sm ${textTone}`}>
+                                                {step.description}
+                                            </div>
+                                            {isSuccess && (
+                                                <div className="text-xs text-emerald-600">
+                                                    {step.successMessage}
+                                                </div>
+                                            )}
+                                            {step.key === ExecutionStepKeys.ExecutingTransaction
+                                                && isPaused
+                                                && executingTransactionStatus === ExecutionStepStatus.pending && (
+                                                    <div className="text-xs text-muted-foreground">
+                                                        You may refresh to wait for reconciliation, or manually submit the transaction if it has not been sent.
+                                                    </div>
+                                                )}
+                                            {isFailed && (
+                                                <div className="text-xs text-destructive">
+                                                    {resolvedFailedMessage}
+                                                </div>
+                                            )}
+                                            {step.key === ExecutionStepKeys.WalletConnect && (isPending || isActive) && (
+                                                <div className="pt-2">
+                                                    <Button
+                                                        variant="outline"
+                                                        onClick={handleConnectWallet}
+                                                        disabled={isActive}
+                                                    >
+                                                        {isActive && (
+                                                            <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                                                        )}
+                                                        {isActive ? step.activeMessage : step.pendingMessage}
+                                                    </Button>
+                                                </div>
+                                            )}
+                                            {step.key === ExecutionStepKeys.WalletConnect && isFailed && (
+                                                <div className="pt-2">
+                                                    <Button onClick={handleRetryWalletConnect}>
+                                                        Retry
+                                                    </Button>
+                                                </div>
+                                            )}
+                                            {step.key === ExecutionStepKeys.ExecutingRun && isFailed && (
+                                                <div className="pt-2">
+                                                    <Button onClick={handleRetryExecuteRun}>
+                                                        Retry
+                                                    </Button>
+                                                </div>
+                                            )}
+                                            {step.key === ExecutionStepKeys.ExecutingTransaction
+                                                && isPaused
+                                                && executingTransactionStatus === ExecutionStepStatus.pending && (
+                                                    <div className="pt-2 flex flex-wrap gap-2">
+                                                        <Button variant="outline" onClick={handleRefreshStatus}>
+                                                            Refresh status
+                                                        </Button>
+                                                        {showSendConfirm ? (
+                                                            <>
+                                                                <Button variant="outline" onClick={() => setShowSendConfirm(false)}>
+                                                                    Cancel
+                                                                </Button>
+                                                                <Button
+                                                                    onClick={() => {
+                                                                        enteredExecutingTransactionRef.current = true
+                                                                        setShowSendConfirm(false)
+                                                                        handleSubmitTransaction()
+                                                                    }}
+                                                                >
+                                                                    Confirm send
+                                                                </Button>
+                                                            </>
+                                                        ) : (
+                                                            <Button onClick={() => setShowSendConfirm(true)}>
+                                                                Send transaction
+                                                            </Button>
+                                                        )}
+                                                    </div>
+                                                )}
+                                            {step.key === ExecutionStepKeys.ExecutingTransaction && isFailed && (
+                                                <div className="pt-2">
+                                                    <Button onClick={handleRetryExecutingTransaction}>
+                                                        Retry
+                                                    </Button>
+                                                </div>
+                                            )}
+                                            {step.key === ExecutionStepKeys.SubmittingTransactionHash && isFailed && (
+                                                <div className="pt-2">
+                                                    <Button onClick={handleRetrySubmittingTxHash}>
+                                                        Retry
+                                                    </Button>
+                                                </div>
+                                            )}
+                                        </div>
+                                    </div>
+                                )
+                            })}
+                        </div>
+                    </CardContent>
+                </Card>
+                {/* TODO: Optional – sync additional page-level success feedback (toast/highlight) after modal closes */}
+                {allSuccess && (
+                    <div className="flex flex-col items-center justify-center py-4 space-y-2 bg-green-50/50 dark:bg-green-900/10 rounded-lg border border-green-100 dark:border-green-900/20">
+                        <div className="h-10 w-10 rounded-full bg-green-100 dark:bg-green-900/30 flex items-center justify-center">
+                            <CheckIcon className="h-5 w-5 text-green-600 dark:text-green-400" />
+                        </div>
+                        <div className="text-sm font-medium text-green-700 dark:text-green-300">
+                            Execution completed successfully
+                        </div>
+                        <div className="text-xs text-green-600/80 dark:text-green-300/70">
+                            Closing in {successCountdown}s
+                        </div>
+                    </div>
+                )}
+                {hasFailed && (
+                    <div className="text-sm text-destructive">
+                        Execution failed. {failedStepMessage}
+                    </div>
+                )}
+                <Separator className="my-2" />
+                <DialogFooter className="flex-row gap-2 sm:justify-end">
+                    <Button
+                        variant="outline"
+                        disabled={!canCloseModal}
+                        onClick={() => {
+                            if (allSuccess) {
+                                void handleSuccessfulClose()
+                                return
+                            }
+                            onOpenChange(false)
+                        }}
+                    >
+                        Close
+                    </Button>
+                </DialogFooter>
             </DialogContent>
         </Dialog>
     )
