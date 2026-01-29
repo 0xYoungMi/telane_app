@@ -379,7 +379,7 @@ export function Header({ organizations = [] }: HeaderProps) {
                                         <div className="tempo-divider-dashed -mx-4" />
                                         <Button
                                             variant="ghost"
-                                            className="w-full justify-start h-9 px-2 tempo-muted hover:text-foreground hover:bg-muted/60"
+                                            className="w-full justify-start h-9 px-2 text-foreground hover:text-foreground hover:bg-muted/60"
                                             onClick={() => {
                                                 handlePasskeySignOut()
                                                 setPasskeyOpen(false)
@@ -390,14 +390,18 @@ export function Header({ organizations = [] }: HeaderProps) {
                                         </Button>
                                     </div>
                                 ) : (
-                                    <div className="space-y-3">
+                                    <div className="space-y-4">
+                                        {/* Description Section */}
                                         <div className="px-1 text-xs tempo-muted leading-snug">
                                             Passkeys are used to securely sign transactions on the Tempo network.
                                         </div>
+
+                                        {/* Actions Section */}
+                                        <div className="tempo-divider-dashed -mx-4" />
                                         <div className="space-y-1">
                                             <Button
                                                 variant="ghost"
-                                                className="w-full justify-start h-11 hover:bg-transparent transition-colors group px-2"
+                                                className="w-full justify-start h-9 px-2 text-foreground hover:text-foreground hover:bg-muted/60"
                                                 onClick={() => {
                                                     handlePasskeySignUp()
                                                     setPasskeyOpen(false)
@@ -405,14 +409,11 @@ export function Header({ organizations = [] }: HeaderProps) {
                                                 disabled={connect.isPending}
                                             >
                                                 <PlusCircle className="mr-2 h-4 w-4 opacity-50 group-hover:opacity-100" />
-                                                <div className="flex flex-col items-start leading-tight">
-                                                    <span className="font-semibold text-foreground">Create Passkey</span>
-                                                    <span className="text-[9px] tempo-muted">Register a new identity</span>
-                                                </div>
+                                                <span className="font-semibold">Create Passkey</span>
                                             </Button>
                                             <Button
                                                 variant="ghost"
-                                                className="w-full justify-start h-11 hover:bg-transparent transition-colors group px-2"
+                                                className="w-full justify-start h-9 px-2 text-foreground hover:text-foreground hover:bg-muted/60"
                                                 onClick={() => {
                                                     handlePasskeySignIn()
                                                     setPasskeyOpen(false)
@@ -420,11 +421,18 @@ export function Header({ organizations = [] }: HeaderProps) {
                                                 disabled={connect.isPending}
                                             >
                                                 <Fingerprint className="mr-2 h-4 w-4 opacity-50 group-hover:opacity-100" />
-                                                <div className="flex flex-col items-start leading-tight">
-                                                    <span className="font-semibold text-foreground">Sign in with Passkey</span>
-                                                    <span className="text-[9px] tempo-muted">Use existing credential</span>
-                                                </div>
+                                                <span className="font-semibold">Sign in with Passkey</span>
                                             </Button>
+                                        </div>
+
+                                        {/* Network Section */}
+                                        <div className="tempo-divider-dashed -mx-4" />
+                                        <div className="flex items-center justify-between">
+                                            <span className="text-[12px] tempo-muted tempo-numeric">Network</span>
+                                            <div className="flex items-center gap-1.5">
+                                                <div className="w-1.5 h-1.5 rounded-full tempo-status-success" />
+                                                <span className="text-xs font-bold text-foreground">Tempo</span>
+                                            </div>
                                         </div>
                                     </div>
                                 )}
