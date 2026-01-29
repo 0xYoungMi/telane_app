@@ -1,0 +1,182 @@
+
+
+/* =========================================================
+   Payrun Tempo-Inspired UI Layer
+   Contract: Tempo-Inspired, SaaS-Native
+   This file defines visual constraints only (no layout logic)
+   ========================================================= */
+
+/* -------------------------
+   Font roles
+   ------------------------- */
+:root {
+  --font-mono: var(--font-jetbrains-mono), ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --font-sans: var(--font-inter);
+}
+
+/* -------------------------
+   Color system (Tempo-like)
+   ------------------------- */
+:root {
+  /* Neutral ledger palette */
+  --tempo-bg: oklch(1 0 0);
+  --tempo-fg: oklch(0.145 0 0);
+  --tempo-fg-muted: oklch(0.556 0 0);
+
+  --tempo-surface: oklch(1 0 0);
+  --tempo-surface-muted: oklch(0.97 0 0);
+
+  --tempo-border: oklch(0.922 0 0);
+  --tempo-border-strong: oklch(0.82 0 0);
+
+  /* Semantic accents (text only) */
+  --tempo-success: oklch(0.62 0.11 150);
+  --tempo-warning: oklch(0.72 0.16 85);
+  --tempo-error: oklch(0.577 0.245 27.325);
+
+  /* Focus / ring */
+  --tempo-ring: oklch(0.708 0 0);
+}
+
+/* Dark mode keeps same semantics, higher contrast */
+.dark {
+  --tempo-bg: oklch(0.145 0 0);
+  --tempo-fg: oklch(0.985 0 0);
+  --tempo-fg-muted: oklch(0.708 0 0);
+
+  --tempo-surface: oklch(0.205 0 0);
+  --tempo-surface-muted: oklch(0.269 0 0);
+
+  --tempo-border: oklch(1 0 0 / 10%);
+  --tempo-border-strong: oklch(1 0 0 / 18%);
+
+  --tempo-ring: oklch(0.556 0 0);
+}
+
+/* -------------------------
+   Radius & elevation
+   ------------------------- */
+:root {
+  /* Ledger feel: restrained radius */
+  --tempo-radius-sm: 4px;
+  --tempo-radius-md: 6px;
+  --tempo-radius-lg: 8px;
+}
+
+/* -------------------------
+   Base element normalization
+   ------------------------- */
+.tempo-surface {
+  background-color: var(--tempo-surface);
+  color: var(--tempo-fg);
+}
+
+.tempo-muted {
+  color: var(--tempo-fg-muted);
+}
+
+.tempo-border {
+  border: 1px solid var(--tempo-border);
+}
+
+.tempo-divider {
+  border-bottom: 1px solid var(--tempo-border);
+}
+
+/* -------------------------
+   Typography utilities
+   ------------------------- */
+.tempo-mono {
+  font-family: var(--font-mono);
+  letter-spacing: 0.01em;
+}
+
+.tempo-label {
+  color: var(--tempo-fg-muted);
+}
+
+.tempo-value {
+  font-weight: 500;
+  color: var(--tempo-fg);
+}
+
+.tempo-final {
+  font-weight: 600;
+  color: var(--tempo-fg);
+}
+
+/* -------------------------
+   Status semantics (text-first)
+   ------------------------- */
+.tempo-status-success {
+  color: var(--tempo-success);
+}
+
+.tempo-status-warning {
+  color: var(--tempo-warning);
+}
+
+.tempo-status-error {
+  color: var(--tempo-error);
+}
+
+/* -------------------------
+   Table (ledger-style)
+   ------------------------- */
+.tempo-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.tempo-table th {
+  text-align: left;
+  font-weight: 500;
+  color: var(--tempo-fg-muted);
+  padding: 0.5rem 0.75rem;
+  border-bottom: 1px solid var(--tempo-border);
+}
+
+.tempo-table td {
+  padding: 0.5rem 0.75rem;
+  border-bottom: 1px solid var(--tempo-border);
+  vertical-align: middle;
+}
+
+.tempo-table tr:hover {
+  background: transparent;
+}
+
+/* -------------------------
+   Buttons (operation minimalism)
+   ------------------------- */
+.tempo-btn-primary {
+  background: var(--tempo-fg);
+  color: var(--tempo-bg);
+  border-radius: var(--tempo-radius-md);
+  padding: 0.4rem 0.75rem;
+}
+
+.tempo-btn-secondary {
+  background: transparent;
+  color: var(--tempo-fg);
+  border: 1px solid var(--tempo-border);
+  border-radius: var(--tempo-radius-md);
+  padding: 0.4rem 0.75rem;
+}
+
+/* -------------------------
+   Popover / floating panels
+   ------------------------- */
+.tempo-popover {
+  background: var(--tempo-surface);
+  border: 1px solid var(--tempo-border);
+  border-radius: var(--tempo-radius-lg);
+}
+
+/* -------------------------
+   Utility
+   ------------------------- */
+.tempo-focus:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--tempo-ring);
+}

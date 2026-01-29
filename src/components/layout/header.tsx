@@ -131,16 +131,16 @@ export function Header({ organizations = [] }: HeaderProps) {
 
     return (
         <>
-            <header className="h-16 bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60 border-b border-border flex items-center justify-between px-6 sticky top-0 z-50">
+            <header className="h-14 bg-background border-b tempo-border flex items-center justify-between px-6 sticky top-0 z-50">
                 <div className="flex items-center gap-4">
                     <div className="flex items-center gap-2 mr-2">
-                        <div className="h-8 w-8 rounded-lg bg-primary flex items-center justify-center">
-                            <span className="text-primary-foreground font-bold text-base leading-none">P</span>
+                        <div className="h-7 w-7 rounded-sm bg-foreground flex items-center justify-center">
+                            <span className="text-background font-bold text-sm leading-none">P</span>
                         </div>
-                        <h1 className="text-lg font-bold tracking-tight text-foreground hidden sm:block">Payrun</h1>
+                        <h1 className="text-base font-bold tracking-tight text-foreground hidden sm:block">Payrun</h1>
                     </div>
 
-                    <Separator orientation="vertical" className="h-6" />
+                    <Separator orientation="vertical" className="h-5 tempo-divider" />
 
                     <Popover open={orgOpen} onOpenChange={setOrgOpen}>
                         <PopoverTrigger asChild>
@@ -149,30 +149,29 @@ export function Header({ organizations = [] }: HeaderProps) {
                                 size="sm"
                                 role="combobox"
                                 aria-expanded={orgOpen}
-                                className="min-w-[200px] flex items-center justify-between gap-2 px-2 hover:bg-muted/50 h-10 transition-all rounded-lg"
+                                className="min-w-[200px] flex items-center justify-between gap-2 px-2 hover:bg-transparent h-8 transition-colors rounded-md tempo-border"
                             >
                                 <div className="flex items-center gap-3 overflow-hidden">
-                                    <Avatar className="h-7 w-7 rounded-md border border-border/50 shrink-0">
-                                        <AvatarFallback className="bg-primary/5 text-primary text-[10px] font-bold rounded-md">
-                                            {currentOrg?.name?.slice(0, 2).toUpperCase() || <Building2 className="h-4 w-4" />}
-                                        </AvatarFallback>
-                                    </Avatar>
+
+                                    <div className="px-1.5 py-0.5 rounded-sm tempo-border text-[10px] tempo-mono tempo-muted uppercase">
+                                        {currentOrg?.name?.slice(0, 2).toUpperCase()}
+                                    </div>
                                     <div className="flex flex-col items-start leading-none gap-1 overflow-hidden">
-                                        <span className="text-sm font-semibold truncate">
+                                        <span className="text-sm tempo-mono font-medium truncate">
                                             {currentOrg?.name || "Select Organization"}
                                         </span>
-                                        {currentOrg && (
-                                            <span className="text-[10px] text-muted-foreground font-mono truncate">
+                                        {/* {currentOrg && (
+                                            <span className="text-[10px] tempo-muted tempo-mono truncate">
                                                 {currentOrg.slug}
                                             </span>
-                                        )}
+                                        )} */}
                                     </div>
                                 </div>
                                 <ChevronsUpDown className="ml-1 h-4 w-4 shrink-0 opacity-50" />
                             </Button>
                         </PopoverTrigger>
-                        <PopoverContent className="w-[280px] p-0 shadow-xl border-border/50" align="start">
-                            <Command className="rounded-lg">
+                        <PopoverContent className="w-[280px] p-0 tempo-popover shadow-none" align="start">
+                            <Command className="rounded-md">
                                 <CommandInput placeholder="Search organization..." className="h-10" />
                                 <CommandList>
                                     <CommandEmpty>No organization found.</CommandEmpty>
@@ -186,18 +185,19 @@ export function Header({ organizations = [] }: HeaderProps) {
                                                 }}
                                                 className="flex items-center gap-3 py-2 cursor-pointer"
                                             >
-                                                <Avatar className="h-8 w-8 rounded-md border border-border/40 shrink-0">
-                                                    <AvatarFallback className="bg-primary/5 text-primary text-[10px] font-bold rounded-md">
-                                                        {org.name.slice(0, 2).toUpperCase()}
+
+                                                <Avatar className="h-7 w-7 rounded-md tempo-border shrink-0">
+                                                <AvatarFallback className="bg-background tempo-mono tempo-muted text-[10px] font-medium rounded-md tempo-border">
+                                                        {org.name.slice(0, 2).toUpperCase() || <Building2 className="h-4 w-4" />}
                                                     </AvatarFallback>
                                                 </Avatar>
                                                 <div className="flex flex-col flex-1 overflow-hidden">
                                                     <span className="text-sm font-medium truncate">{org.name}</span>
-                                                    <span className="text-[10px] text-muted-foreground truncate font-mono">{org.slug}</span>
+                                                    <span className="text-[10px] tempo-muted truncate tempo-mono">{org.slug}</span>
                                                 </div>
                                                 <Check
                                                     className={cn(
-                                                        "ml-auto h-4 w-4 text-primary transition-opacity",
+                                                        "ml-auto h-4 w-4 tempo-muted transition-opacity",
                                                         currentOrgId === org.id ? "opacity-100" : "opacity-0"
                                                     )}
                                                 />
@@ -213,10 +213,9 @@ export function Header({ organizations = [] }: HeaderProps) {
                                                 setShowCreateForm(true)
                                                 setOrgOpen(false)
                                             }}
-                                            className="cursor-pointer py-2 text-primary hover:text-primary-foreground hover:bg-primary transition-colors"
+                                            className="cursor-pointer py-2 tempo-muted hover:text-foreground hover:bg-transparent"
                                         >
-                                            <PlusCircle className="mr-2 h-4 w-4" />
-                                            <span>Create New Organization</span>
+                                            <span className="text-sm font-medium">Create New Organization</span>
                                         </CommandItem>
                                     </CommandGroup>
                                 </CommandList>
@@ -224,7 +223,7 @@ export function Header({ organizations = [] }: HeaderProps) {
                         </PopoverContent>
                     </Popover>
                 </div>
-                <div className="flex items-center space-x-3">
+                <div className="flex items-center space-x-2">
                     {/* Passkey Identity UI */}
                     <Popover open={passkeyOpen} onOpenChange={setPasskeyOpen}>
                         <PopoverTrigger asChild>
@@ -232,13 +231,13 @@ export function Header({ organizations = [] }: HeaderProps) {
                                 <Button
                                     variant="outline"
                                     size="sm"
-                                    className="h-10 px-3 flex items-center gap-2 border-primary/20 bg-primary/5 hover:bg-primary/10 transition-colors rounded-lg group"
+                                    className="h-8 px-3 flex items-center gap-2 rounded-md tempo-border bg-background hover:bg-transparent group"
                                 >
                                     <Fingerprint className="h-4 w-4 text-primary" />
-                                    <span className="text-sm font-mono text-foreground font-medium">
+                                    <span className="text-sm tempo-mono font-medium">
                                         {formatAddress(address)}
                                     </span>
-                                    <div className="px-1.5 py-0.5 rounded bg-primary/20 text-[10px] font-bold text-primary tracking-wider uppercase">
+                                    <div className="px-1.5 py-0.5 rounded-sm tempo-border text-[10px] tempo-mono tempo-muted uppercase">
                                         Tempo
                                     </div>
                                     <ChevronsUpDown className="h-3 w-3 opacity-30 group-hover:opacity-100 transition-opacity" />
@@ -247,7 +246,7 @@ export function Header({ organizations = [] }: HeaderProps) {
                                 <Button
                                     variant="outline"
                                     size="sm"
-                                    className="h-10 px-4 flex items-center gap-2 rounded-lg hover:bg-muted/50"
+                                    className="h-8 px-4 flex items-center gap-2 rounded-md hover:bg-transparent"
                                 >
                                     <Fingerprint className="h-4 w-4 text-muted-foreground" />
                                     <span className="font-semibold text-sm">Passkey</span>
@@ -255,10 +254,10 @@ export function Header({ organizations = [] }: HeaderProps) {
                                 </Button>
                             )}
                         </PopoverTrigger>
-                        <PopoverContent className="w-72 p-0 shadow-2xl border-border/50" align="end">
-                            <div className="p-4 border-b border-border/40 bg-muted/5">
+                        <PopoverContent className="w-72 p-0 tempo-popover shadow-none" align="end">
+                            <div className="p-4 tempo-divider bg-background">
                                 <div className="flex items-center gap-3 mb-1">
-                                    <div className="h-10 w-10 rounded-full bg-primary/10 flex items-center justify-center">
+                                    <div className="h-10 w-10 rounded-full tempo-border bg-background flex items-center justify-center">
                                         <Fingerprint className="h-6 w-6 text-primary" />
                                     </div>
                                     <div className="flex flex-col">
@@ -271,9 +270,9 @@ export function Header({ organizations = [] }: HeaderProps) {
                             <div className="p-2 space-y-1">
                                 {isConnected ? (
                                     <>
-                                        <div className="p-3 bg-muted/30 rounded-lg border border-border/40 space-y-2 mb-2">
+                                        <div className="p-3 rounded-md tempo-border space-y-2 mb-2">
                                             <div className="flex items-center justify-between">
-                                                <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">Address</span>
+                                                <span className="text-[10px] tempo-mono tempo-muted uppercase">Address</span>
                                                 <Button
                                                     variant="ghost"
                                                     size="icon"
@@ -286,13 +285,13 @@ export function Header({ organizations = [] }: HeaderProps) {
                                                     <Copy className="h-3 w-3" />
                                                 </Button>
                                             </div>
-                                            <div className="text-xs font-mono break-all text-foreground/80 leading-relaxed">
+                                            <div className="text-xs tempo-mono break-all tempo-muted leading-relaxed">
                                                 {address}
                                             </div>
-                                            <div className="pt-2 border-t border-border/40 flex items-center justify-between">
-                                                <span className="text-[10px] font-bold text-muted-foreground uppercase">Network</span>
+                                            <div className="pt-2 tempo-divider flex items-center justify-between">
+                                                <span className="text-[10px] tempo-mono tempo-muted uppercase">Network</span>
                                                 <div className="flex items-center gap-1.5">
-                                                    <div className="w-1.5 h-1.5 rounded-full bg-green-500" />
+                                                    <div className="w-1.5 h-1.5 rounded-full tempo-status-success" />
                                                     <span className="text-xs font-bold text-foreground">Tempo</span>
                                                 </div>
                                             </div>
@@ -312,12 +311,12 @@ export function Header({ organizations = [] }: HeaderProps) {
                                     </>
                                 ) : (
                                     <div className="space-y-1">
-                                        <div className="px-3 py-2 text-[11px] text-muted-foreground leading-snug mb-2">
+                                        <div className="px-3 py-2 text-xs tempo-muted leading-snug mb-2">
                                             Passkeys are used to securely sign transactions on the Tempo network.
                                         </div>
                                         <Button
                                             variant="ghost"
-                                            className="w-full justify-start h-11 hover:bg-primary/5 hover:text-primary transition-all group"
+                                            className="w-full justify-start h-11 hover:bg-transparent transition-colors group"
                                             onClick={() => {
                                                 handlePasskeySignUp()
                                                 setPasskeyOpen(false)
@@ -332,7 +331,7 @@ export function Header({ organizations = [] }: HeaderProps) {
                                         </Button>
                                         <Button
                                             variant="ghost"
-                                            className="w-full justify-start h-11 hover:bg-primary/5 hover:text-primary transition-all group"
+                                            className="w-full justify-start h-11 hover:bg-transparent transition-colors group"
                                             onClick={() => {
                                                 handlePasskeySignIn()
                                                 setPasskeyOpen(false)
@@ -351,7 +350,7 @@ export function Header({ organizations = [] }: HeaderProps) {
                         </PopoverContent>
                     </Popover>
 
-                    <Separator orientation="vertical" className="h-6 mx-1" />
+                    <Separator orientation="vertical" className="h-5 tempo-divider mx-1" />
 
                     <div className="flex items-center space-x-2 pl-1">
                         <Popover open={accountOpen} onOpenChange={setAccountOpen}>
@@ -359,38 +358,38 @@ export function Header({ organizations = [] }: HeaderProps) {
                                 <Button
                                     variant="ghost"
                                     size="sm"
-                                    className="flex items-center gap-2 px-2 hover:bg-muted/50 rounded-lg h-10 group"
+                                    className="flex items-center gap-2 px-2 hover:bg-transparent rounded-md h-8 group"
                                 >
-                                    <Avatar className="h-8 w-8 rounded-full border border-border/20">
+                                    <Avatar className="h-8 w-8 rounded-full tempo-border">
                                         {avatarUrl ? (
                                             <AvatarImage src={avatarUrl} alt={displayName} />
                                         ) : (
-                                            <AvatarFallback className="bg-primary/10 text-primary text-sm font-bold">
+                                            <AvatarFallback className="bg-background tempo-mono tempo-muted text-sm font-medium tempo-border">
                                                 {avatarFallback}
                                             </AvatarFallback>
                                         )}
                                     </Avatar>
-                                    <span className="text-sm font-semibold truncate max-w-[120px] hidden lg:block" title={displayName}>
+                                    <span className="text-sm font-medium truncate max-w-[120px] hidden lg:block" title={displayName}>
                                         {displayName}
                                     </span>
                                 </Button>
                             </PopoverTrigger>
-                            <PopoverContent className="w-56 p-0 shadow-xl border-border/50" align="end">
-                                <div className="p-3 border-b border-border/40 bg-muted/5">
+                            <PopoverContent className="w-56 p-0 tempo-popover shadow-none" align="end">
+                                <div className="p-3 tempo-divider bg-background">
                                     <div className="flex items-center gap-3">
-                                        <Avatar className="h-10 w-10 rounded-full border border-border/20">
+                                        <Avatar className="h-10 w-10 rounded-full tempo-border">
                                             {avatarUrl ? (
                                                 <AvatarImage src={avatarUrl} alt={displayName} />
                                             ) : (
-                                                <AvatarFallback className="bg-primary/10 text-primary text-sm font-bold">
+                                                <AvatarFallback className="bg-background tempo-mono tempo-muted text-sm font-medium tempo-border">
                                                     {avatarFallback}
                                                 </AvatarFallback>
                                             )}
                                         </Avatar>
                                         <div className="flex flex-col">
-                                            <span className="text-sm font-bold truncate" title={displayName}>{displayName}</span>
+                                            <span className="text-sm font-medium truncate" title={displayName}>{displayName}</span>
                                             {user?.email && (
-                                                <span className="text-[10px] text-muted-foreground truncate" title={user.email}>
+                                                <span className="text-xs tempo-muted truncate" title={user.email}>
                                                     {user.email}
                                                 </span>
                                             )}
@@ -398,11 +397,11 @@ export function Header({ organizations = [] }: HeaderProps) {
                                     </div>
                                 </div>
                                 <div className="p-1">
-                                    <Button variant="ghost" className="w-full justify-start h-9 text-sm text-muted-foreground" disabled>
+                                    <Button variant="ghost" className="w-full justify-start h-8 text-sm tempo-muted" disabled>
                                         <User className="mr-2 h-4 w-4" />
                                         Profile
                                     </Button>
-                                    <Button variant="ghost" className="w-full justify-start h-9 text-sm text-muted-foreground" disabled>
+                                    <Button variant="ghost" className="w-full justify-start h-8 text-sm tempo-muted" disabled>
                                         <Settings className="mr-2 h-4 w-4" />
                                         Settings
                                     </Button>
@@ -411,7 +410,7 @@ export function Header({ organizations = [] }: HeaderProps) {
                                 <div className="p-1">
                                     <Button
                                         variant="ghost"
-                                        className="w-full justify-start h-9 text-sm text-destructive hover:text-destructive hover:bg-destructive/10"
+                                        className="w-full justify-start h-8 text-sm text-destructive hover:text-destructive hover:bg-destructive/10"
                                         onClick={() => {
                                             handleLogout()
                                             setAccountOpen(false)
@@ -429,16 +428,16 @@ export function Header({ organizations = [] }: HeaderProps) {
 
             {/* 创建组织弹窗 */}
             {showCreateForm && (
-                <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-                    <Card className="w-full max-w-md">
-                        <CardHeader>
-                            <CardTitle className="text-xl">Create Organization</CardTitle>
-                            <CardDescription>Enter your organization details</CardDescription>
+                <div className="fixed inset-0 bg-background/80 backdrop-blur-sm flex items-center justify-center z-50">
+                    <Card className="w-full max-w-md tempo-popover shadow-none">
+                        <CardHeader className="p-4 tempo-divider">
+                            <CardTitle className="text-base font-bold">Create Organization</CardTitle>
+                            <CardDescription className="text-xs tempo-muted">Enter your organization details</CardDescription>
                         </CardHeader>
-                        <CardContent>
+                        <CardContent className="p-4">
                             <form onSubmit={handleCreateSubmit} className="space-y-4">
-                                <div className="space-y-2">
-                                    <Label htmlFor="name">Organization Name</Label>
+                                <div className="space-y-1.5">
+                                    <Label htmlFor="name" className="text-xs tempo-muted uppercase tempo-mono">Organization Name</Label>
                                     <Input
                                         id="name"
                                         value={formData.name}
@@ -446,10 +445,11 @@ export function Header({ organizations = [] }: HeaderProps) {
                                         placeholder="Enter organization name"
                                         disabled={isCreating}
                                         required
+                                        className="h-8 rounded-sm tempo-border bg-background text-sm"
                                     />
                                 </div>
-                                <div className="space-y-2">
-                                    <Label htmlFor="slug">Organization Slug</Label>
+                                <div className="space-y-1.5">
+                                    <Label htmlFor="slug" className="text-xs tempo-muted uppercase tempo-mono">Organization Slug</Label>
                                     <Input
                                         id="slug"
                                         value={formData.slug}
@@ -457,23 +457,24 @@ export function Header({ organizations = [] }: HeaderProps) {
                                         placeholder="acme-labs"
                                         disabled={isCreating}
                                         required
+                                        className="h-8 rounded-sm tempo-border bg-background text-sm font-mono"
                                     />
-                                    <p className="text-xs text-muted-foreground">
+                                    <p className="text-[10px] tempo-muted leading-tight">
                                         Lowercase, numbers and hyphens only (min 3 characters)
                                     </p>
                                 </div>
                                 <div className="flex space-x-2 pt-2">
-                                    <Button type="submit" disabled={isCreating} className="flex-1">
-                                        {isCreating ? 'Creating...' : 'Create'}
+                                    <Button type="submit" disabled={isCreating} className="flex-1 h-8 rounded-sm bg-foreground text-background hover:bg-foreground/90 text-xs font-bold">
+                                        {isCreating ? 'CREATING...' : 'CREATE'}
                                     </Button>
                                     <Button
                                         type="button"
-                                        variant="outline"
+                                        variant="ghost"
                                         onClick={() => setShowCreateForm(false)}
                                         disabled={isCreating}
-                                        className="flex-1"
+                                        className="flex-1 h-8 rounded-sm tempo-border text-xs font-bold"
                                     >
-                                        Cancel
+                                        CANCEL
                                     </Button>
                                 </div>
                             </form>
