@@ -1,4 +1,5 @@
 import { apiClient } from "./client"
+import { requestOnce } from "./request-bus"
 import type {
     AuthenticationResponseJSON,
     PublicKeyCredentialCreationOptionsJSON,
@@ -7,7 +8,10 @@ import type {
 
 
 export async function getRegistrationOptions(): Promise<{ options: PublicKeyCredentialCreationOptionsJSON; regToken: string }> {
-    return apiClient.get<{ options: PublicKeyCredentialCreationOptionsJSON; regToken: string }>('/passkeys/registration-options')
+    return requestOnce(
+        'getRegistrationOptions',
+        () => apiClient.get<{ options: PublicKeyCredentialCreationOptionsJSON; regToken: string }>('/passkeys/registration-options'),
+    )
 }
 
 export async function registerPasskey(regToken: string, attestationResponse: RegistrationResponseJSON): Promise<void> {
@@ -18,7 +22,10 @@ export async function registerPasskey(regToken: string, attestationResponse: Reg
 }
 
 export async function hasActivePasskey(): Promise<boolean> {
-    const response = await apiClient.get<{ hasPasskey: boolean }>('/passkeys/me/has-active')
+    const response = await requestOnce(
+        'hasActivePasskey',
+        () => apiClient.get<{ hasPasskey: boolean }>('/passkeys/me/has-active'),
+    )
     return response.hasPasskey
 }
 
@@ -27,7 +34,10 @@ export async function getAccessKeyAuthorization(params: {
     chainId: number
     walletAddress: string
 }): Promise<{ authorized: boolean; accessKeyIdentifier?: string; identifier?: string }> {
-    return apiClient.get('/passkeys/access-key', { params })
+    return requestOnce(
+        `getAccessKeyAuthorization:${params.orgId}:${params.chainId}:${params.walletAddress}`,
+        () => apiClient.get('/passkeys/access-key', { params }),
+    )
 }
 
 export async function createTempoIntent(orgId: string): Promise<{

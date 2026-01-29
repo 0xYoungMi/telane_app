@@ -145,6 +145,9 @@ export function ExecuteWizardModal({
         submittingTxHashStatus,
     ].every((status) => status === ExecutionStepStatus.success)
 
+    const shouldShowRefreshStatus = isPaused
+        && executingTransactionStatus === ExecutionStepStatus.pending
+
     const getStepStatus = useCallback((key: ExecutionStepKeys) => {
         switch (key) {
             case ExecutionStepKeys.WalletConnect:
@@ -165,9 +168,8 @@ export function ExecuteWizardModal({
         walletConnectStatus,
     ])
 
-    const canCloseModal = allSuccess
-        || hasFailed
-        || (isPaused && executingTransactionStatus === ExecutionStepStatus.pending)
+    const canCloseModal = (allSuccess && !hasFailed && !isRefreshing)
+        || (isPaused && executingTransactionStatus === ExecutionStepStatus.pending && !isRefreshing)
 
     const handleDialogOpenChange = useCallback((nextOpen: boolean) => {
         if (nextOpen) {
@@ -462,7 +464,7 @@ export function ExecuteWizardModal({
             <DialogContent showCloseButton={false}>
                 <DialogClose
                     className="ring-offset-background focus:ring-ring data-[state=open]:bg-accent data-[state=open]:text-muted-foreground absolute top-4 right-4 rounded-xs opacity-70 transition-opacity hover:opacity-100 focus:ring-2 focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4"
-                    disabled={!canCloseModal || isRefreshing}
+                    disabled={!canCloseModal}
                 >
                     <XIcon />
                     <span className="sr-only">Close</span>
@@ -579,10 +581,6 @@ export function ExecuteWizardModal({
                                                 && isPaused
                                                 && executingTransactionStatus === ExecutionStepStatus.pending && (
                                                     <div className="pt-2 flex flex-wrap gap-2">
-                                                        <Button variant="outline" onClick={handleRefreshStatus} disabled={isRefreshing || isActive}>
-                                                            {isRefreshing && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                                                            {isRefreshing ? 'Refreshing…' : 'Refresh status'}
-                                                        </Button>
                                                         {showSendConfirm ? (
                                                             <>
                                                                 <Button variant="outline" onClick={() => setShowSendConfirm(false)} disabled={isRefreshing || isActive}>
@@ -596,7 +594,7 @@ export function ExecuteWizardModal({
                                                                     }}
                                                                     disabled={isRefreshing || isActive}
                                                                 >
-                                                                    {isRefreshing && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                                                                    {isActive && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
                                                                     {isActive ? step.activeMessage : 'Confirm send'}
                                                                 </Button>
                                                             </>
@@ -651,9 +649,15 @@ export function ExecuteWizardModal({
                 )}
                 <Separator className="my-2" />
                 <DialogFooter className="flex-row gap-2 sm:justify-end">
+                    {shouldShowRefreshStatus && (
+                        <Button variant="outline" onClick={handleRefreshStatus} disabled={isRefreshing}>
+                            {isRefreshing && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                            {isRefreshing ? 'Refreshing…' : 'Refresh status'}
+                        </Button>
+                    )}
                     <Button
                         variant="outline"
-                        disabled={!canCloseModal || isRefreshing}
+                        disabled={!canCloseModal}
                         onClick={() => {
                             if (allSuccess) {
                                 void handleSuccessfulClose()

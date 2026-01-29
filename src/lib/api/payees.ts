@@ -1,4 +1,5 @@
 import { apiClient } from "./client"
+import { requestOnce } from "./request-bus"
 
 export interface Payee {
     id: string
@@ -18,7 +19,10 @@ export interface ListPayeesResponse {
 }
 
 export async function listPayees(orgId: string): Promise<ListPayeesResponse> {
-    return apiClient.get<ListPayeesResponse>('/payees', {
-        params: { orgId }
-    })
+    return requestOnce(
+        `listPayees:${orgId}`,
+        () => apiClient.get<ListPayeesResponse>('/payees', {
+            params: { orgId }
+        }),
+    )
 }

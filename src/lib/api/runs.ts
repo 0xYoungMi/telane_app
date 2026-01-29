@@ -1,4 +1,5 @@
 import { apiClient } from "./client"
+import { requestOnce } from "./request-bus"
 
 export interface CreateItemPayload {
     payeeAddress: string
@@ -127,10 +128,20 @@ export enum PayrollRunStatus {
     FAILED = 'failed'
 }
 
+// export async function listRuns(orgId: string): Promise<ListRunsResponse> {
+//     return apiClient.get<ListRunsResponse>('/runs', {
+//         params: { orgId }
+//     })
+// }
+
 export async function listRuns(orgId: string): Promise<ListRunsResponse> {
-    return apiClient.get<ListRunsResponse>('/runs', {
-        params: { orgId }
-    })
+    return requestOnce(
+        `listRuns:${orgId}`,
+        () =>
+            apiClient.get<ListRunsResponse>('/runs', {
+                params: { orgId }
+            }),
+    )
 }
 
 export async function createRun(payload: CreateRunPayload): Promise<{ id: string }> {
@@ -154,15 +165,24 @@ export async function submitReinspect(runId: string, reason?: string): Promise<{
 }
 
 export async function getRun(runId: string): Promise<Run> {
-    return apiClient.get<Run>(`/runs/${runId}`)
+    return requestOnce(
+        `getRun:${runId}`,
+        () => apiClient.get<Run>(`/runs/${runId}`),
+    )
 }
 
 export async function getRunTimeline(runId: string): Promise<TimelinePaginatedResponse> {
-    return apiClient.get<TimelinePaginatedResponse>(`/runs/${runId}/timeline`)
+    return requestOnce(
+        `getRunTimeline:${runId}`,
+        () => apiClient.get<TimelinePaginatedResponse>(`/runs/${runId}/timeline`),
+    )
 }
 
 export async function listItems(runId: string): Promise<ListItemsResponse> {
-    return apiClient.get<ListItemsResponse>(`/runs/${runId}/items`)
+    return requestOnce(
+        `listItems:${runId}`,
+        () => apiClient.get<ListItemsResponse>(`/runs/${runId}/items`),
+    )
 }
 
 export async function createItems(runId: string, items: CreateItemPayload[]): Promise<{ created: number }> {
@@ -188,5 +208,8 @@ export async function clearDraftItems(runId: string): Promise<{ deleted: number 
 }
 
 export async function listSupportedTokens(): Promise<SupportedToken[]> {
-    return apiClient.get<SupportedToken[]>('/runs/supported-tokens')
+    return requestOnce(
+        'listSupportedTokens',
+        () => apiClient.get<SupportedToken[]>('/runs/supported-tokens'),
+    )
 }

@@ -421,6 +421,22 @@ export default function RunDetailPage() {
                     <Button variant="outline" disabled>
                         Cancel
                     </Button>
+                    {shouldShowRefresh && (
+                        <div className="flex flex-wrap items-center gap-3">
+                            <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={handleRefresh}
+                                disabled={isRefreshing}
+                            >
+                                {isRefreshing && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                                Refresh
+                            </Button>
+                            <span className="text-xs text-muted-foreground">
+                                Auto refresh in {refreshCountdown}s
+                            </span>
+                        </div>
+                    )}
                 </div>
 
                 {/* Run 基本信息 */}
@@ -501,22 +517,6 @@ export default function RunDetailPage() {
                                 <div className="text-sm">{new Date(run.updatedAt).toLocaleString()}</div>
                             </div>
                         </div>
-                        {shouldShowRefresh && (
-                            <div className="flex flex-wrap items-center gap-3">
-                                <Button
-                                    variant="outline"
-                                    size="sm"
-                                    onClick={handleRefresh}
-                                    disabled={isRefreshing}
-                                >
-                                    {isRefreshing && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                                    Refresh
-                                </Button>
-                                <span className="text-xs text-muted-foreground">
-                                    Auto refresh in {refreshCountdown}s
-                                </span>
-                            </div>
-                        )}
                         {run.status === PayrollRunStatus.SUBMITTED && (
                             <p className="text-sm text-muted-foreground">
                                 Submitted means the transaction has been sent on-chain.

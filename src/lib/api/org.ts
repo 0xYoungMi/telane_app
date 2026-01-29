@@ -1,4 +1,5 @@
 import { apiClient } from "./client"
+import { requestOnce } from "./request-bus"
 
 export interface Organization {
     id: string
@@ -17,7 +18,10 @@ export interface JoinOrganizationPayload {
 }
 
 export async function fetchOrganizations(): Promise<Organization[]> {
-    return apiClient.get<Organization[]>('/organizations')
+    return requestOnce(
+        'fetchOrganizations',
+        () => apiClient.get<Organization[]>('/organizations'),
+    )
 }
 
 export async function ensureOrganizations(): Promise<Organization[]> {
@@ -60,14 +64,17 @@ export async function hasBoundWallet(
     chainId: number,
     address: string
 ): Promise<boolean> {
-    const response = await apiClient.get<{ verified: boolean }>(
-        `/organizations/${orgId}/wallets/verify-status`,
-        {
-            params: {
-                chainId,
-                address,
-            },
-        }
+    const response = await requestOnce(
+        `hasBoundWallet:${orgId}:${chainId}:${address}`,
+        () => apiClient.get<{ verified: boolean }>(
+            `/organizations/${orgId}/wallets/verify-status`,
+            {
+                params: {
+                    chainId,
+                    address,
+                },
+            }
+        ),
     )
 
     return response.verified
