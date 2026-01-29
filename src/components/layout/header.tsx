@@ -4,13 +4,14 @@ import { useCallback, useEffect, useMemo, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandSeparator } from "@/components/ui/command"
-import { Avatar, AvatarFallback } from "@/components/ui/avatar"
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Separator } from "@/components/ui/separator"
-import { ChevronsUpDown, Check, PlusCircle, Building2, Fingerprint, LogOut, User, Copy } from "lucide-react"
+import { ChevronsUpDown, Check, PlusCircle, Building2, Fingerprint, LogOut, User, Copy, Settings } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { createClient } from "@/lib/supabase/client"
 import { Organization } from "@/lib/api/org"
 import { useOrgStore } from "@/stores/use-org-store"
+import { useAuth } from "@/components/auth/auth-provider"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
@@ -22,10 +23,16 @@ interface HeaderProps {
 
 export function Header({ organizations = [] }: HeaderProps) {
     const { currentOrgId, setCurrentOrgId } = useOrgStore()
+    const { user } = useAuth()
     const { address, isConnected } = useConnection()
     const connect = useConnect()
     const disconnect = useDisconnect()
     const connectors = useConnectors()
+
+    // Derive displayName and avatar from Supabase user metadata
+    const displayName = user?.user_metadata?.name ?? user?.email ?? "User"
+    const avatarUrl = user?.user_metadata?.picture ?? user?.user_metadata?.avatar_url ?? null
+    const avatarFallback = displayName.slice(0, 2).toUpperCase()
 
     const webAuthnConnector = useMemo(
         () => connectors.find((connector) => connector.id === 'webAuthn'),
@@ -119,6 +126,7 @@ export function Header({ organizations = [] }: HeaderProps) {
 
     const [orgOpen, setOrgOpen] = useState(false)
     const [passkeyOpen, setPasskeyOpen] = useState(false)
+    const [accountOpen, setAccountOpen] = useState(false)
     const currentOrg = organizations.find(org => org.id === currentOrgId)
 
     return (
@@ -346,18 +354,75 @@ export function Header({ organizations = [] }: HeaderProps) {
                     <Separator orientation="vertical" className="h-6 mx-1" />
 
                     <div className="flex items-center space-x-2 pl-1">
-                        <Button
-                            variant="ghost"
-                            size="sm"
-                            className="flex items-center gap-2 px-2 hover:bg-muted/50 rounded-lg h-10 group"
-                            onClick={handleLogout}
-                        >
-                            <div className="h-8 w-8 rounded-full bg-primary/10 flex items-center justify-center border border-primary/20 group-hover:bg-primary/20 transition-colors">
-                                <User className="h-4 w-4 text-primary" />
-                            </div>
-                            <span className="text-sm font-semibold hidden lg:block">Account</span>
-                            <LogOut className="h-3.5 w-3.5 text-muted-foreground ml-1" />
-                        </Button>
+                        <Popover open={accountOpen} onOpenChange={setAccountOpen}>
+                            <PopoverTrigger asChild>
+                                <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    className="flex items-center gap-2 px-2 hover:bg-muted/50 rounded-lg h-10 group"
+                                >
+                                    <Avatar className="h-8 w-8 rounded-full border border-border/20">
+                                        {avatarUrl ? (
+                                            <AvatarImage src={avatarUrl} alt={displayName} />
+                                        ) : (
+                                            <AvatarFallback className="bg-primary/10 text-primary text-sm font-bold">
+                                                {avatarFallback}
+                                            </AvatarFallback>
+                                        )}
+                                    </Avatar>
+                                    <span className="text-sm font-semibold truncate max-w-[120px] hidden lg:block" title={displayName}>
+                                        {displayName}
+                                    </span>
+                                </Button>
+                            </PopoverTrigger>
+                            <PopoverContent className="w-56 p-0 shadow-xl border-border/50" align="end">
+                                <div className="p-3 border-b border-border/40 bg-muted/5">
+                                    <div className="flex items-center gap-3">
+                                        <Avatar className="h-10 w-10 rounded-full border border-border/20">
+                                            {avatarUrl ? (
+                                                <AvatarImage src={avatarUrl} alt={displayName} />
+                                            ) : (
+                                                <AvatarFallback className="bg-primary/10 text-primary text-sm font-bold">
+                                                    {avatarFallback}
+                                                </AvatarFallback>
+                                            )}
+                                        </Avatar>
+                                        <div className="flex flex-col">
+                                            <span className="text-sm font-bold truncate" title={displayName}>{displayName}</span>
+                                            {user?.email && (
+                                                <span className="text-[10px] text-muted-foreground truncate" title={user.email}>
+                                                    {user.email}
+                                                </span>
+                                            )}
+                                        </div>
+                                    </div>
+                                </div>
+                                <div className="p-1">
+                                    <Button variant="ghost" className="w-full justify-start h-9 text-sm text-muted-foreground" disabled>
+                                        <User className="mr-2 h-4 w-4" />
+                                        Profile
+                                    </Button>
+                                    <Button variant="ghost" className="w-full justify-start h-9 text-sm text-muted-foreground" disabled>
+                                        <Settings className="mr-2 h-4 w-4" />
+                                        Settings
+                                    </Button>
+                                </div>
+                                <Separator className="my-0" />
+                                <div className="p-1">
+                                    <Button
+                                        variant="ghost"
+                                        className="w-full justify-start h-9 text-sm text-destructive hover:text-destructive hover:bg-destructive/10"
+                                        onClick={() => {
+                                            handleLogout()
+                                            setAccountOpen(false)
+                                        }}
+                                    >
+                                        <LogOut className="mr-2 h-4 w-4" />
+                                        Log out
+                                    </Button>
+                                </div>
+                            </PopoverContent>
+                        </Popover>
                     </div>
                 </div>
             </header>
