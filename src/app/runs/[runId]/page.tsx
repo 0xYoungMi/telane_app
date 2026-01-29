@@ -12,6 +12,7 @@ import {
     DialogHeader,
     DialogTitle
 } from "@/components/ui/dialog"
+import { Separator } from "@/components/ui/separator"
 import { ExecuteWizardModal } from "@/components/execute/execute-wizard-modal"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Input } from "@/components/ui/input"
@@ -19,14 +20,15 @@ import { getRun, getRunTimeline, listItems, createItems, cancelExecute, submitRe
 import { useAuth } from "@/components/auth/auth-provider"
 import { useOrgStore } from "@/stores/use-org-store"
 import { ImportModal } from "@/components/items/import-modal"
-import { Loader2 } from "lucide-react"
+import { RefreshCw, Download, Plus, Trash2, FileUp, Eraser, Pencil, Save, X, Loader2 } from "lucide-react"
 import { Address, formatUnits } from "viem"
+import { chainLabelById } from "@/constants/chains"
 
 
 export default function RunDetailPage() {
     const params = useParams()
     const runId = params.runId as string
-    const { currentOrgId } = useOrgStore()
+    const { currentOrgId, organizations } = useOrgStore()
     const { user } = useAuth()
     const formatMemo = (memo?: string | null) => {
         if (!memo) return null
@@ -37,6 +39,7 @@ export default function RunDetailPage() {
     const [items, setItems] = useState<Item[]>([])
     const [timelineLogs, setTimelineLogs] = useState<RunTimelineLog[]>([])
     const [loading, setLoading] = useState(true)
+
 
     // Import modal state
     const [isImportModalOpen, setIsImportModalOpen] = useState(false)
@@ -355,115 +358,131 @@ export default function RunDetailPage() {
 
     return (
         <Layout>
-            <div className="space-y-6">
-                {/* 操作按钮 */}
-                <div className="flex justify-end space-x-2">
-                    {canReinspect && (
-                        <Button
-                            variant="outline"
-                            onClick={handleReinspectRun}
-                            disabled={isPageLocked || isReinspecting}
-                        >
-                            {isReinspecting ? "Reinspecting..." : "Reinspect"}
-                        </Button>
-                    )}
-                    {canReexecute && (
-                        <Button
-                            variant="outline"
-                            onClick={() => {
-                                setWizardMode('fresh')
-                                setIsExecutionModalOpen(true)
-                            }}
-                            disabled={!canOpenWizard}
-                        >
-                            Re-execute
-                        </Button>
-                    )}
-                    {canExecute && (
-                        <Button
-                            variant="outline"
-                            onClick={() => {
-                                setWizardMode('fresh')
-                                setIsExecutionModalOpen(true)
-                            }}
-                            disabled={!canOpenWizard}
-                        >
-                            Execute
-                        </Button>
-                    )}
-                    {canContinue && (
-                        <>
-                            <Button
-                                variant="outline"
-                                onClick={() => {
-                                    setWizardMode('resume')
-                                    setIsExecutionModalOpen(true)
-                                }}
-                                disabled={!canOpenWizard}
-                            >
-                                Continue
-                            </Button>
-                            {canCancel && (
-                                <Button
-                                    variant="outline"
-                                    onClick={handleCancelExecution}
-                                    disabled={isPageLocked}
-                                >
-                                    {isCancelingExecution ? "Canceling..." : "Cancel Execution"}
-                                </Button>
-                            )}
-                        </>
-                    )}
-                    {/* TODO: Implement export logic (CSV / report). This is a placeholder button. */}
-                    <Button variant="outline" disabled>
-                        Export
-                    </Button>
-                    <Button variant="outline" disabled>
-                        Cancel
-                    </Button>
-                    {shouldShowRefresh && (
-                        <div className="flex flex-wrap items-center gap-3">
-                            <Button
-                                variant="outline"
-                                size="sm"
-                                onClick={handleRefresh}
-                                disabled={isRefreshing}
-                            >
-                                {isRefreshing && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                                Refresh
-                            </Button>
-                            <span className="text-xs text-muted-foreground">
-                                Auto refresh in {refreshCountdown}s
-                            </span>
+            <div className="space-y-8">
+                {/* Header & Actions */}
+                <div className="flex flex-col gap-6">
+                    <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+                        <div className="space-y-1">
+                            <h1 className="text-2xl font-bold tracking-tight">Run Detail</h1>
+                            <div className="text-sm text-muted-foreground font-mono">{run.id}</div>
                         </div>
-                    )}
+
+                        <div className="flex items-center gap-3">
+                            {/* Secondary Actions */}
+                            <div className="flex items-center gap-2 mr-2">
+                                {shouldShowRefresh && (
+                                    <div className="flex items-center gap-2">
+                                        <span className="text-xs text-muted-foreground hidden sm:inline-block tabular-nums w-24 text-right">
+                                            Auto-refresh: {refreshCountdown}s
+                                        </span>
+                                        <Button
+                                            variant="outline"
+                                            size="icon"
+                                            onClick={handleRefresh}
+                                            disabled={isRefreshing}
+                                            className="h-9 w-9"
+                                            title="Refresh status"
+                                        >
+                                            <RefreshCw className={`h-4 w-4 ${isRefreshing ? 'animate-spin' : ''}`} />
+                                        </Button>
+                                    </div>
+                                )}
+                                <Button variant="outline" size="icon" disabled title="Export report">
+                                    <Download className="h-4 w-4" />
+                                </Button>
+                            </div>
+
+                            {/* Primary Actions */}
+                            <div className="flex items-center gap-2">
+                                {canReinspect && (
+                                    <Button
+                                        variant="outline"
+                                        onClick={handleReinspectRun}
+                                        disabled={isPageLocked || isReinspecting}
+                                    >
+                                        {isReinspecting ? "Reinspecting..." : "Reinspect"}
+                                    </Button>
+                                )}
+
+                                {canReexecute && (
+                                    <Button
+                                        variant="default"
+                                        onClick={() => {
+                                            setWizardMode('fresh')
+                                            setIsExecutionModalOpen(true)
+                                        }}
+                                        disabled={!canOpenWizard}
+                                        title={!canOpenWizard ? "Resolve pending items or exit edit mode to proceed" : "Re-run this payroll"}
+                                    >
+                                        Re-execute
+                                    </Button>
+                                )}
+
+                                {canExecute && (
+                                    <Button
+                                        variant="default"
+                                        onClick={() => {
+                                            setWizardMode('fresh')
+                                            setIsExecutionModalOpen(true)
+                                        }}
+                                        disabled={!canOpenWizard}
+                                        title={!canOpenWizard ? "Add items and save changes to execute" : "Start payroll execution"}
+                                    >
+                                        Execute Run
+                                    </Button>
+                                )}
+
+                                {canContinue && (
+                                    <>
+                                        {canCancel && (
+                                            <Button
+                                                variant="destructive"
+                                                onClick={handleCancelExecution}
+                                                disabled={isPageLocked}
+                                                title="Stop the current execution process"
+                                            >
+                                                {isCancelingExecution ? "Canceling..." : "Cancel Execution"}
+                                            </Button>
+                                        )}
+                                        <Button
+                                            variant="default"
+                                            onClick={() => {
+                                                setWizardMode('resume')
+                                                setIsExecutionModalOpen(true)
+                                            }}
+                                            disabled={!canOpenWizard}
+                                            title={!canOpenWizard ? "Resolve pending states to continue" : "Resume execution"}
+                                        >
+                                            Continue
+                                        </Button>
+                                    </>
+                                )}
+                            </div>
+                        </div>
+                    </div>
+                    <Separator />
                 </div>
 
-                {/* Run 基本信息 */}
-                <div className="space-y-4">
-                    <h1 className="text-2xl font-semibold">Run Detail</h1>
-
-                    <div className="space-y-2">
-                        <div className="text-sm font-semibold text-foreground">Run Identity</div>
-                        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                {/* Run Overview & Details */}
+                <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
+                    {/* Column 1: Overview */}
+                    <div className="space-y-3">
+                        <h3 className="text-sm font-semibold text-foreground tracking-tight">Overview</h3>
+                        <div className="grid grid-cols-2 gap-y-4 gap-x-2">
                             <div>
-                                <div className="text-sm font-medium text-muted-foreground">Run ID</div>
-                                <div className="text-sm font-mono">{run.id}</div>
+                                <div className="text-xs font-medium text-muted-foreground mb-1">Period</div>
+                                <div className="text-sm font-medium">{run.period}</div>
                             </div>
                             <div>
-                                <div className="text-sm font-medium text-muted-foreground">Period</div>
-                                <div className="text-sm">{run.period}</div>
+                                <div className="text-xs font-medium text-muted-foreground mb-1">Purpose</div>
+                                <div className="text-sm font-medium">{run.purpose}</div>
                             </div>
                             <div>
-                                <div className="text-sm font-medium text-muted-foreground">Purpose</div>
-                                <div className="text-sm">{run.purpose}</div>
+                                <div className="text-xs font-medium text-muted-foreground mb-1">Org Name</div>
+                                <div className="text-sm font-mono text-muted-foreground">{organizations?.find(org => org.id === run.orgId)?.name}</div>
                             </div>
                             <div>
-                                <div className="text-sm font-medium text-muted-foreground">Organization ID</div>
-                                <div className="text-sm font-mono">{run.orgId}</div>
-                            </div>
-                            <div>
-                                <div className="text-sm font-medium text-muted-foreground">Created By</div>
+                                <div className="text-xs font-medium text-muted-foreground mb-1">Created By</div>
                                 <div className="text-sm">
                                     {((): string => {
                                         const metadata = run.metadata as Record<string, unknown> | undefined
@@ -478,61 +497,65 @@ export default function RunDetailPage() {
                         </div>
                     </div>
 
-                    <div className="space-y-2">
-                        <div className="text-sm font-semibold text-foreground">Asset / Chain</div>
-                        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                    {/* Column 2: Payment Details */}
+                    <div className="space-y-3">
+                        <h3 className="text-sm font-semibold text-foreground tracking-tight">Payment Details</h3>
+                        <div className="grid grid-cols-2 gap-y-4 gap-x-2">
                             <div>
-                                <div className="text-sm font-medium text-muted-foreground">Chain</div>
-                                <div className="text-sm">
-                                    {((): string => {
-                                        const chainLabelById: Record<number, string> = {
-                                            1: 'Ethereum',
-                                            8453: 'Base',
-                                            43114: 'Avalanche'
-                                        }
-                                        return chainLabelById[run.chainId] ?? `Chain ${run.chainId}`
-                                    })()}
+                                <div className="text-xs font-medium text-muted-foreground mb-1">Chain</div>
+                                <div className="text-sm font-medium">
+                                    {chainLabelById[run.chainId] ?? `Chain ${run.chainId}`}
                                 </div>
                             </div>
                             <div>
-                                <div className="text-sm font-medium text-muted-foreground">Token</div>
-                                <div className="text-sm">{run.tokenSymbol}</div>
+                                <div className="text-xs font-medium text-muted-foreground mb-1">Token</div>
+                                <div className="text-sm font-medium">{run.tokenSymbol}</div>
                             </div>
-                            <div>
-                                <div className="text-sm font-medium text-muted-foreground">Token Address</div>
-                                <div className="text-sm font-mono">{run.tokenAddress}</div>
+                            <div className="col-span-2">
+                                <div className="text-xs font-medium text-muted-foreground mb-1">Token Address</div>
+                                <div className="text-sm font-mono text-muted-foreground bg-muted/30 px-2 py-1 rounded inline-block">
+                                    {run.tokenAddress}
+                                </div>
                             </div>
                         </div>
                     </div>
 
-                    <div className="space-y-2">
-                        <div className="text-sm font-semibold text-foreground">Lifecycle</div>
-                        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                            <div>
-                                <div className="text-sm font-medium text-muted-foreground">Status</div>
-                                <div className="text-sm font-medium">{run.status}</div>
+                    {/* Column 3: Status & Lifecycle */}
+                    <div className="space-y-3">
+                        <h3 className="text-sm font-semibold text-foreground tracking-tight">Status</h3>
+                        <div className="space-y-4">
+                            <div className="flex items-center justify-between">
+                                <div>
+                                    <div className="text-2xl font-bold tracking-tight">
+                                        {run.status}
+                                    </div>
+                                    <div className="text-xs text-muted-foreground mt-1">
+                                        Last updated: {new Date(run.updatedAt).toLocaleString()}
+                                    </div>
+                                </div>
                             </div>
-                            <div>
-                                <div className="text-sm font-medium text-muted-foreground">Updated At</div>
-                                <div className="text-sm">{new Date(run.updatedAt).toLocaleString()}</div>
-                            </div>
+
+                            {/* Lifecycle Alerts */}
+                            {(run.status === PayrollRunStatus.SUBMITTED || canReexecute || canReinspect) && (
+                                <div className="rounded-md bg-muted/50 p-3 text-sm text-muted-foreground border border-border/50">
+                                    {run.status === PayrollRunStatus.SUBMITTED && (
+                                        <p>
+                                            Transaction submitted. Settlement depends on network finality.
+                                        </p>
+                                    )}
+                                    {canReexecute && (
+                                        <p>
+                                            Execution incomplete. You can retry execution.
+                                        </p>
+                                    )}
+                                    {canReinspect && (
+                                        <p>
+                                            Submission successful but settlement failed. Please reinspect.
+                                        </p>
+                                    )}
+                                </div>
+                            )}
                         </div>
-                        {run.status === PayrollRunStatus.SUBMITTED && (
-                            <p className="text-sm text-muted-foreground">
-                                Submitted means the transaction has been sent on-chain.
-                                Settlement will complete after the network finalizes the block, which may take a few minutes.
-                            </p>
-                        )}
-                        {canReexecute && (
-                            <p className="text-sm text-muted-foreground">
-                                Execution was not completed. You can retry execution.
-                            </p>
-                        )}
-                        {canReinspect && (
-                            <p className="text-sm text-muted-foreground">
-                                Transaction was submitted but settlement failed. You can reinspect the final status.
-                            </p>
-                        )}
                     </div>
                 </div>
 
@@ -622,12 +645,12 @@ export default function RunDetailPage() {
                         const progressPercent = Math.max(0, Math.min((progressIndex / totalSegments) * 100, 100))
 
                         return (
-                            <div className="relative mx-4 mb-12 mt-4">
+                            <div className="relative mx-4 mb-12 mt-8">
                                 {/* Lines */}
                                 <div className="absolute top-[5px] left-[60px] right-[60px] h-0.5 z-0" aria-hidden="true">
                                     <div className="absolute top-0 bottom-0 bg-muted w-full" />
                                     <div
-                                        className="absolute top-0 bottom-0 bg-primary transition-all duration-500"
+                                        className={`absolute top-0 bottom-0 transition-all duration-500 ${run.status === PayrollRunStatus.FAILED ? 'bg-destructive/50' : 'bg-primary'}`}
                                         style={{
                                             width: `${progressPercent}%`
                                         }}
@@ -642,36 +665,42 @@ export default function RunDetailPage() {
                                         const isFailedExecution = run.status === PayrollRunStatus.FAILED
                                             && failedFromStatus === PayrollRunStatus.EXECUTING
                                             && step === PayrollRunStatus.EXECUTING
+
+                                        // Determine node state colors
+                                        let nodeColorClass = 'border-muted-foreground/30 bg-background'
+                                        let ringClass = ''
+
+                                        if (isFailedExecution) {
+                                            nodeColorClass = 'border-destructive bg-destructive'
+                                            if (isCurrent) ringClass = 'ring-4 ring-destructive/20'
+                                        } else if (isReached) {
+                                            nodeColorClass = 'border-primary bg-primary'
+                                            if (isCurrent) ringClass = 'ring-4 ring-primary/20'
+                                        }
+
                                         const time = getTime(step)
 
                                         return (
                                             <div key={step} className="flex flex-col items-center w-[120px] relative group">
                                                 {/* Node */}
                                                 <div
-                                                    className={`w-3 h-3 rounded-full border-2 z-20 transition-colors duration-300
-                                                        ${isReached
-                                                            ? 'border-primary bg-primary'
-                                                            : 'border-muted-foreground/30 bg-background'
-                                                        }
-                                                        ${isCurrent ? 'ring-4 ring-primary/20' : ''}
-                                                    `}
+                                                    className={`w-3 h-3 rounded-full border-2 z-20 transition-all duration-300 ${nodeColorClass} ${ringClass}`}
                                                 />
 
                                                 {/* Label */}
-                                                <div className={`mt-3 text-sm font-medium transition-colors duration-300 ${isReached ? 'text-foreground' : 'text-muted-foreground'}`}>
+                                                <div className={`mt-3 text-sm font-medium transition-colors duration-300 ${isReached ? (isFailedExecution ? 'text-destructive' : 'text-foreground') : 'text-muted-foreground'}`}>
                                                     {labels[step]}
-                                                    {isFailedExecution && <span className="text-destructive ml-1">(Failed)</span>}
                                                 </div>
 
                                                 {/* Time */}
-                                                <div className="text-xs text-muted-foreground mt-1 h-4">
-                                                    {time ? new Date(time).toLocaleString() : '—'}
+                                                <div className="text-[10px] text-muted-foreground mt-1 h-4 font-mono">
+                                                    {time ? new Intl.DateTimeFormat(undefined, {
+                                                        month: 'short',
+                                                        day: 'numeric',
+                                                        hour: 'numeric',
+                                                        minute: 'numeric'
+                                                    }).format(new Date(time)) : '—'}
                                                 </div>
-                                                {isFailedExecution && (
-                                                    <div className="text-xs text-destructive mt-1">
-                                                        Failed
-                                                    </div>
-                                                )}
                                             </div>
                                         )
                                     })}
@@ -682,10 +711,15 @@ export default function RunDetailPage() {
                 </div>
 
                 {/* Items 列表 */}
-                <div>
-                    <div className="flex justify-between items-center mb-4">
-                        <h2 className="text-lg font-semibold">Items</h2>
-                        <div className="flex space-x-2">
+                <div className="space-y-4">
+                    <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+                        <div>
+                            <h2 className="text-lg font-semibold tracking-tight">Items</h2>
+                            <p className="text-sm text-muted-foreground">
+                                Manage recipient addresses and amounts for this run.
+                            </p>
+                        </div>
+                        <div className="flex items-center gap-2">
                             {!isEditMode && run?.status === 'draft' && items.length > 0 && (
                                 <Dialog
                                     open={isClearItemsDialogOpen}
@@ -693,10 +727,13 @@ export default function RunDetailPage() {
                                 >
                                     <Button
                                         onClick={() => setIsClearItemsDialogOpen(true)}
-                                        variant="outline"
+                                        variant="ghost"
+                                        size="sm"
                                         disabled={isClearingItems || isPageLocked}
+                                        className="text-muted-foreground hover:text-destructive"
                                     >
-                                        Clear all items
+                                        <Eraser className="w-4 h-4 mr-2" />
+                                        Clear Items
                                     </Button>
                                     <DialogContent>
                                         <DialogHeader>
@@ -713,44 +750,58 @@ export default function RunDetailPage() {
                                             >
                                                 Cancel
                                             </Button>
-                                            <Button onClick={handleClearItems} disabled={isClearingItems || isPageLocked}>
-                                                {isClearingItems ? "Clearing..." : "Clear"}
+                                            <Button
+                                                onClick={handleClearItems}
+                                                disabled={isClearingItems || isPageLocked}
+                                                variant="destructive"
+                                            >
+                                                {isClearingItems ? "Clearing..." : "Clear All"}
                                             </Button>
                                         </DialogFooter>
                                     </DialogContent>
                                 </Dialog>
                             )}
+
                             {!isEditMode && run?.status === 'draft' && (
-                                <Button
-                                    onClick={() => setIsImportModalOpen(true)}
-                                    disabled={isEditMode || isPageLocked}
-                                    variant="outline"
-                                >
-                                    Import from file
-                                </Button>
+                                <>
+                                    <Button
+                                        onClick={() => setIsImportModalOpen(true)}
+                                        disabled={isEditMode || isPageLocked}
+                                        variant="outline"
+                                        size="sm"
+                                    >
+                                        <FileUp className="w-4 h-4 mr-2" />
+                                        Import CSV
+                                    </Button>
+                                    <Button
+                                        onClick={() => setIsEditMode(true)}
+                                        variant="default"
+                                        size="sm"
+                                    >
+                                        <Pencil className="w-4 h-4 mr-2" />
+                                        Edit / Add
+                                    </Button>
+                                </>
                             )}
-                            {!isEditMode && run?.status === 'draft' && (
-                                <Button
-                                    onClick={() => setIsEditMode(true)}
-                                    variant="outline"
-                                >
-                                    Edit
-                                </Button>
-                            )}
+
                             {isEditMode && (
-                                <div>
+                                <div className="flex items-center gap-2 bg-muted/30 p-1 rounded-lg border border-border/50">
+                                    <Button
+                                        onClick={handleCancelEdit}
+                                        variant="ghost"
+                                        size="sm"
+                                        disabled={isSaving || isPageLocked}
+                                    >
+                                        <X className="w-4 h-4 mr-2" />
+                                        Cancel
+                                    </Button>
                                     <Button
                                         onClick={handleSaveItems}
                                         disabled={isSaving || isPageLocked}
+                                        size="sm"
                                     >
-                                        {isSaving ? "Saving..." : "Save"}
-                                    </Button>
-                                    <Button
-                                        onClick={handleCancelEdit}
-                                        variant="outline"
-                                        disabled={isSaving || isPageLocked}
-                                    >
-                                        Cancel
+                                        {isSaving ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Save className="w-4 h-4 mr-2" />}
+                                        {isSaving ? "Saving..." : "Save Changes"}
                                     </Button>
                                 </div>
                             )}
@@ -758,164 +809,193 @@ export default function RunDetailPage() {
                     </div>
 
                     {!isEditMode && items.length === 0 && stagingItems.length === 0 ? (
-                        <div className="text-center py-8 text-muted-foreground">
-                            No items found
+                        <div className="flex flex-col items-center justify-center py-12 text-center border rounded-lg bg-muted/5 border-dashed">
+                            <div className="w-12 h-12 rounded-full bg-muted flex items-center justify-center mb-4">
+                                <Plus className="w-6 h-6 text-muted-foreground" />
+                            </div>
+                            <h3 className="text-lg font-medium">No items yet</h3>
+                            <p className="text-sm text-muted-foreground max-w-sm mt-2 mb-6">
+                                Add recipients to this payroll run. You can import from a CSV file or add them manually.
+                            </p>
+                            <div className="flex gap-4">
+                                <Button
+                                    onClick={() => setIsImportModalOpen(true)}
+                                    variant="outline"
+                                >
+                                    <FileUp className="w-4 h-4 mr-2" />
+                                    Import CSV
+                                </Button>
+                                <Button
+                                    onClick={() => setIsEditMode(true)}
+                                >
+                                    <Plus className="w-4 h-4 mr-2" />
+                                    Add Manually
+                                </Button>
+                            </div>
                         </div>
                     ) : (
-                        <Table>
-                            <TableHeader>
-                                <TableRow>
-                                    <TableHead className="w-[60px]">#</TableHead>
-                                    <TableHead className="flex-1 min-w-[260px]">Payee Address</TableHead>
-                                    <TableHead className="w-[160px]">Purpose</TableHead>
-                                    <TableHead className="w-[140px]">Amount</TableHead>
-                                    <TableHead className="flex-1 min-w-[200px]">Note</TableHead>
-                                    <TableHead className="flex-1 min-w-[180px]">Memo</TableHead>
-                                    <TableHead className="w-[140px]">Status</TableHead>
-                                </TableRow>
-                            </TableHeader>
-                            <TableBody>
-                                {/* Existing items */}
-                                {items.map((item) => (
-                                    <TableRow key={item.id}>
-                                        <TableCell className="w-[60px] font-mono">
-                                            {item.itemIndex}
-                                        </TableCell>
-                                        <TableCell className="flex-1 min-w-[260px]">
-                                            <div className="text-sm text-muted-foreground font-mono">
-                                                {item.payeeAddress}
-                                            </div>
-                                        </TableCell>
-                                        <TableCell className="w-[160px]">
-                                            <div className="text-sm">{item.purpose || "—"}</div>
-                                        </TableCell>
-                                        <TableCell className="font-mono w-[140px]">
-                                            {`${formatUnits(BigInt(item.amount ?? 0), run.tokenDecimals)} ${run.tokenSymbol}`}
-                                        </TableCell>
-                                        <TableCell className="flex-1 min-w-[200px]">
-                                            <div className="text-sm">{item.note || "—"}</div>
-                                        </TableCell>
-                                        <TableCell className="flex-1 min-w-[200px]">
-                                            <div className="flex items-center gap-2">
+                        <div className="rounded-md border">
+                            <Table>
+                                <TableHeader>
+                                    <TableRow className="bg-muted/50 hover:bg-muted/50">
+                                        <TableHead className="w-[60px]">#</TableHead>
+                                        <TableHead className="flex-1 min-w-[260px]">Payee Address</TableHead>
+                                        <TableHead className="w-[160px]">Purpose</TableHead>
+                                        <TableHead className="w-[140px]">Amount</TableHead>
+                                        <TableHead className="flex-1 min-w-[200px]">Note</TableHead>
+                                        <TableHead className="flex-1 min-w-[180px]">Memo</TableHead>
+                                        <TableHead className="w-[140px]">Status</TableHead>
+                                    </TableRow>
+                                </TableHeader>
+                                <TableBody>
+                                    {/* Existing items */}
+                                    {items.map((item) => (
+                                        <TableRow key={item.id}>
+                                            <TableCell className="w-[60px] font-mono text-muted-foreground">
+                                                {item.itemIndex}
+                                            </TableCell>
+                                            <TableCell className="flex-1 min-w-[260px]">
                                                 <div className="text-sm font-mono">
-                                                    {item.memo ? formatMemo(item.memo) : "—"}
+                                                    {item.payeeAddress}
                                                 </div>
-                                                {item.memo ? (() => {
-                                                    const memo = item.memo
-                                                    return (
+                                            </TableCell>
+                                            <TableCell className="w-[160px]">
+                                                <div className="text-sm">{item.purpose || "—"}</div>
+                                            </TableCell>
+                                            <TableCell className="font-mono w-[140px]">
+                                                {`${formatUnits(BigInt(item.amount ?? 0), run.tokenDecimals)} ${run.tokenSymbol}`}
+                                            </TableCell>
+                                            <TableCell className="flex-1 min-w-[200px]">
+                                                <div className="text-sm text-muted-foreground">{item.note || "—"}</div>
+                                            </TableCell>
+                                            <TableCell className="flex-1 min-w-[200px]">
+                                                <div className="flex items-center gap-2">
+                                                    <div className="text-sm font-mono text-muted-foreground">
+                                                        {item.memo ? formatMemo(item.memo) : "—"}
+                                                    </div>
+                                                    {item.memo && (
                                                         <Button
                                                             variant="ghost"
-                                                            size="sm"
-                                                            onClick={() => navigator.clipboard.writeText(memo)}
-                                                            className="h-6 px-2"
+                                                            size="icon"
+                                                            onClick={() => navigator.clipboard.writeText(item.memo!)}
+                                                            className="h-6 w-6"
+                                                            title="Copy Memo"
                                                         >
-                                                            Copy
+                                                            <span className="sr-only">Copy</span>
+                                                            <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="lucide lucide-copy"><rect width="14" height="14" x="8" y="8" rx="2" ry="2" /><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" /></svg>
                                                         </Button>
-                                                    )
-                                                })() : null}
-                                            </div>
-                                        </TableCell>
-                                        <TableCell className="w-[120px]">
-                                            <span className="inline-flex items-center px-2 py-1 rounded-full text-xs font-medium bg-secondary text-secondary-foreground">
-                                                {item.status}
-                                            </span>
-                                        </TableCell>
-                                    </TableRow>
-                                ))}
-
-                                {/* Staging items */}
-                                {stagingItems.map((item, index) => (
-                                    <TableRow key={`staging-${index}`} className="bg-muted/30">
-                                        <TableCell className="w-[60px] font-mono">
-                                            —
-                                        </TableCell>
-                                        <TableCell className="flex-1 min-w-[260px]">
-                                            <div className="space-y-2">
-                                                <Input
-                                                    value={item.payeeAddress}
-                                                    onChange={(e) => handleStagingItemChange(index, "payeeAddress", e.target.value)}
-                                                    placeholder="0x..."
-                                                    className={`w-full min-w-0 ${validationErrors[`staging_${index}_payeeAddress`] ? "border-destructive" : ""}`}
-                                                />
-                                                {validationErrors[`staging_${index}_payeeAddress`] && (
-                                                    <p className="text-xs text-destructive">{validationErrors[`staging_${index}_payeeAddress`]}</p>
-                                                )}
-                                            </div>
-                                        </TableCell>
-                                        <TableCell className="w-[160px]">
-                                            <div className="space-y-2">
-                                                <select
-                                                    value={item.purpose}
-                                                    onChange={(e) => handleStagingItemChange(index, "purpose", e.target.value as ItemPurpose)}
-                                                    className={`flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 ${validationErrors[`staging_${index}_purpose`] ? "border-destructive" : ""}`}
-                                                >
-                                                    {Object.values(ItemPurpose).map((purpose) => (
-                                                        <option key={purpose} value={purpose}>
-                                                            {purpose}
-                                                        </option>
-                                                    ))}
-                                                </select>
-                                                {validationErrors[`staging_${index}_purpose`] && (
-                                                    <p className="text-xs text-destructive">{validationErrors[`staging_${index}_purpose`]}</p>
-                                                )}
-                                            </div>
-                                        </TableCell>
-                                        <TableCell className="w-[140px]">
-                                            <div className="space-y-2">
-                                                <Input
-                                                    value={item.amount}
-                                                    onChange={(e) => handleStagingItemChange(index, "amount", e.target.value)}
-                                                    placeholder="100"
-                                                    className={`w-full min-w-0 ${validationErrors[`staging_${index}_amount`] ? "border-destructive" : ""}`}
-                                                />
-                                                {validationErrors[`staging_${index}_amount`] && (
-                                                    <p className="text-xs text-destructive">{validationErrors[`staging_${index}_amount`]}</p>
-                                                )}
-                                            </div>
-                                        </TableCell>
-                                        <TableCell className="flex-1 min-w-[200px]">
-                                            <Input
-                                                value={item.note || ""}
-                                                onChange={(e) => handleStagingItemChange(index, "note", e.target.value)}
-                                                placeholder="Note (optional)"
-                                                className="w-full min-w-0"
-                                            />
-                                        </TableCell>
-                                        <TableCell className="flex-1 min-w-[200px]">
-                                            <div className="text-sm text-muted-foreground">—</div>
-                                        </TableCell>
-                                        <TableCell className="w-[120px]">
-                                            <div className="flex items-center justify-between">
-                                                <span className="inline-flex items-center px-2 py-1 rounded-full text-xs font-medium bg-secondary text-secondary-foreground">
-                                                    staging
+                                                    )}
+                                                </div>
+                                            </TableCell>
+                                            <TableCell className="w-[120px]">
+                                                <span className={`inline-flex items-center px-2 py-0.5 rounded text-xs font-medium 
+                                                    ${item.status === 'pending' ? 'bg-secondary text-secondary-foreground' : ''}
+                                                    ${item.status === 'success' ? 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400' : ''}
+                                                    ${item.status === 'failed' ? 'bg-destructive/10 text-destructive' : ''}
+                                                `}>
+                                                    {item.status}
                                                 </span>
+                                            </TableCell>
+                                        </TableRow>
+                                    ))}
+
+                                    {/* Staging items Header */}
+                                    {stagingItems.length > 0 && (
+                                        <TableRow className="bg-muted/30 hover:bg-muted/30 border-t-2 border-dashed">
+                                            <TableCell colSpan={7} className="py-2">
+                                                <div className="flex items-center text-xs font-medium text-muted-foreground pl-2">
+                                                    <Plus className="w-3 h-3 mr-1" />
+                                                    New Items (Staging)
+                                                </div>
+                                            </TableCell>
+                                        </TableRow>
+                                    )}
+
+                                    {/* Staging items */}
+                                    {stagingItems.map((item, index) => (
+                                        <TableRow key={`staging-${index}`} className="bg-muted/30">
+                                            <TableCell className="w-[60px] font-mono text-muted-foreground">
+                                                <Plus className="w-3 h-3" />
+                                            </TableCell>
+                                            <TableCell className="flex-1 min-w-[260px]">
+                                                <div className="space-y-1">
+                                                    <Input
+                                                        value={item.payeeAddress}
+                                                        onChange={(e) => handleStagingItemChange(index, "payeeAddress", e.target.value)}
+                                                        placeholder="0x..."
+                                                        className={`h-8 font-mono text-xs ${validationErrors[`staging_${index}_payeeAddress`] ? "border-destructive focus-visible:ring-destructive" : ""}`}
+                                                    />
+                                                    {validationErrors[`staging_${index}_payeeAddress`] && (
+                                                        <p className="text-[10px] text-destructive">{validationErrors[`staging_${index}_payeeAddress`]}</p>
+                                                    )}
+                                                </div>
+                                            </TableCell>
+                                            <TableCell className="w-[160px]">
+                                                <div className="space-y-1">
+                                                    <select
+                                                        value={item.purpose}
+                                                        onChange={(e) => handleStagingItemChange(index, "purpose", e.target.value as ItemPurpose)}
+                                                        className={`flex h-8 w-full rounded-md border border-input bg-background px-2 py-1 text-xs shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 ${validationErrors[`staging_${index}_purpose`] ? "border-destructive" : ""}`}
+                                                    >
+                                                        {Object.values(ItemPurpose).map((purpose) => (
+                                                            <option key={purpose} value={purpose}>
+                                                                {purpose}
+                                                            </option>
+                                                        ))}
+                                                    </select>
+                                                </div>
+                                            </TableCell>
+                                            <TableCell className="w-[140px]">
+                                                <div className="space-y-1">
+                                                    <Input
+                                                        value={item.amount}
+                                                        onChange={(e) => handleStagingItemChange(index, "amount", e.target.value)}
+                                                        placeholder="Amount"
+                                                        className={`h-8 text-xs font-mono ${validationErrors[`staging_${index}_amount`] ? "border-destructive focus-visible:ring-destructive" : ""}`}
+                                                    />
+                                                </div>
+                                            </TableCell>
+                                            <TableCell className="flex-1 min-w-[200px]">
+                                                <Input
+                                                    value={item.note || ""}
+                                                    onChange={(e) => handleStagingItemChange(index, "note", e.target.value)}
+                                                    placeholder="Note"
+                                                    className="h-8 text-xs"
+                                                />
+                                            </TableCell>
+                                            <TableCell className="flex-1 min-w-[200px]">
+                                                <div className="text-xs text-muted-foreground">—</div>
+                                            </TableCell>
+                                            <TableCell className="w-[120px]">
                                                 <Button
                                                     variant="ghost"
-                                                    size="sm"
+                                                    size="icon"
                                                     onClick={() => handleRemoveStagingItem(index)}
-                                                    className="h-6 w-6 p-0 rounded-full"
+                                                    className="h-8 w-8 text-muted-foreground hover:text-destructive"
                                                 >
-                                                    ×
+                                                    <Trash2 className="w-4 h-4" />
                                                 </Button>
-                                            </div>
-                                        </TableCell>
-                                    </TableRow>
-                                ))}
-                                {isEditMode && (
-                                    <TableRow className="bg-muted/50">
-                                        <TableCell colSpan={7}>
-                                            <Button
-                                                onClick={handleAddStagingItem}
-                                                variant="outline"
-                                                className="w-full py-6 border-dashed"
-                                            >
-                                                + Add Item
-                                            </Button>
-                                        </TableCell>
-                                    </TableRow>
-                                )}
-                            </TableBody>
-                        </Table>
+                                            </TableCell>
+                                        </TableRow>
+                                    ))}
+
+                                    {isEditMode && (
+                                        <TableRow className="bg-muted/50 hover:bg-muted/50 border-t border-dashed">
+                                            <TableCell colSpan={7} className="p-2">
+                                                <Button
+                                                    onClick={handleAddStagingItem}
+                                                    variant="ghost"
+                                                    className="w-full h-12 border-2 border-dashed border-muted-foreground/20 hover:border-primary/50 hover:bg-background text-muted-foreground"
+                                                >
+                                                    <Plus className="w-4 h-4 mr-2" />
+                                                    Add Item
+                                                </Button>
+                                            </TableCell>
+                                        </TableRow>
+                                    )}
+                                </TableBody>
+                            </Table>
+                        </div>
                     )}
                 </div>
             </div>
