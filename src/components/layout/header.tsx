@@ -7,7 +7,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandSeparator } from "@/components/ui/command"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Separator } from "@/components/ui/separator"
-import { ChevronsUpDown, Check, PlusCircle, Fingerprint, LogOut, User, Copy, Settings } from "lucide-react"
+import { ChevronsUpDown, Check, PlusCircle, Fingerprint, LogOut, User, Copy, Settings, ChevronRight } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { createClient } from "@/lib/supabase/client"
 import { Organization } from "@/lib/api/org"
@@ -283,10 +283,10 @@ export function Header({ organizations = [] }: HeaderProps) {
                                 <Button
                                     variant="outline"
                                     size="sm"
-                                    className="h-8 px-4 flex items-center gap-2 rounded-md hover:bg-transparent"
+                                    className="h-8 px-3 flex items-center gap-2 rounded-md hover:bg-transparent"
                                 >
                                     <Fingerprint className="h-4 w-4 text-muted-foreground" />
-                                    <span className="font-semibold text-sm">Passkey</span>
+                                    <span className="text-sm font-medium">Passkey</span>
                                     <ChevronsUpDown className="h-3 w-3 opacity-30" />
                                 </Button>
                             )}
@@ -448,9 +448,9 @@ export function Header({ organizations = [] }: HeaderProps) {
                                 <Button
                                     variant="ghost"
                                     size="sm"
-                                    className="flex items-center gap-2 px-2 hover:bg-transparent rounded-md h-8 group"
+                                    className="flex items-center gap-2 px-3 hover:bg-transparent rounded-md h-8 group"
                                 >
-                                    <Avatar className="h-8 w-8 rounded-full tempo-border">
+                                    <Avatar className="h-7 w-7 rounded-full tempo-border">
                                         {avatarUrl ? (
                                             <AvatarImage src={avatarUrl} alt={displayName} />
                                         ) : (
@@ -464,8 +464,9 @@ export function Header({ organizations = [] }: HeaderProps) {
                                     </span>
                                 </Button>
                             </PopoverTrigger>
-                            <PopoverContent className="w-56 p-0 tempo-popover shadow-none" align="end">
-                                <div className="p-3 tempo-divider bg-background">
+                            <PopoverContent className="w-56 p-0 tempo-popover shadow-none rounded-xl" align="end">
+                                {/* Header Section */}
+                                <div className="p-4 bg-background">
                                     <div className="flex items-center gap-3">
                                         <Avatar className="h-10 w-10 rounded-full tempo-border">
                                             {avatarUrl ? (
@@ -477,37 +478,47 @@ export function Header({ organizations = [] }: HeaderProps) {
                                             )}
                                         </Avatar>
                                         <div className="flex flex-col">
-                                            <span className="text-sm font-medium truncate" title={displayName}>{displayName}</span>
+                                            <span className="text-sm font-bold truncate" title={displayName}>{displayName}</span>
                                             {user?.email && (
-                                                <span className="text-xs tempo-mono tempo-numeric tempo-muted truncate" title={user.email}>
+                                                <span className="text-[10px] tempo-mono tempo-numeric tempo-muted truncate" title={user.email}>
                                                     {user.email}
                                                 </span>
                                             )}
                                         </div>
                                     </div>
                                 </div>
-                                <div className="p-1">
-                                    <Button variant="ghost" className="w-full justify-start h-8 text-sm tempo-muted" disabled>
-                                        <User className="mr-2 h-4 w-4" />
-                                        Profile
-                                    </Button>
-                                    <Button variant="ghost" className="w-full justify-start h-8 text-sm tempo-muted" disabled>
-                                        <Settings className="mr-2 h-4 w-4" />
-                                        Settings
-                                    </Button>
-                                </div>
-                                <Separator className="my-0" />
-                                <div className="p-1">
+
+                                {/* Body Section */}
+                                <div className="p-4 bg-background space-y-4 tempo-t-border rounded-t-xl">
+                                    {/* Profile Section */}
+                                    <div className="space-y-2 cursor-pointer group">
+                                        <div className="flex items-center justify-between">
+                                            <span className="text-[12px] tempo-numeric tempo-muted group-hover:tempo-blue">Profile</span>
+                                            <ChevronRight className="h-3 w-3 opacity-0 group-hover:opacity-100 transition-opacity tempo-blue" />
+                                        </div>
+                                    </div>
+
+                                    {/* Settings Section */}
+                                    <div className="tempo-divider-dashed -mx-4" />
+                                    <div className="space-y-2 cursor-pointer group">
+                                        <div className="flex items-center justify-between">
+                                            <span className="text-[12px] tempo-numeric tempo-muted group-hover:tempo-blue">Settings</span>
+                                            <ChevronRight className="h-3 w-3 opacity-0 group-hover:opacity-100 transition-opacity tempo-blue" />
+                                        </div>
+                                    </div>
+
+                                    {/* Logout Section */}
+                                    <div className="tempo-divider-dashed -mx-4" />
                                     <Button
                                         variant="ghost"
-                                        className="w-full justify-start h-8 text-sm text-destructive hover:text-destructive hover:bg-destructive/10"
+                                        className="w-full justify-start h-9 px-2 text-foreground hover:text-foreground hover:bg-muted/60"
                                         onClick={() => {
                                             handleLogout()
                                             setAccountOpen(false)
                                         }}
                                     >
                                         <LogOut className="mr-2 h-4 w-4" />
-                                        Log out
+                                        <span className="font-semibold">Log out</span>
                                     </Button>
                                 </div>
                             </PopoverContent>

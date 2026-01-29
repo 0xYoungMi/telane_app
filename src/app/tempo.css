@@ -44,6 +44,7 @@ body {
   --tempo-success: oklch(0.62 0.11 150);
   --tempo-warning: oklch(0.72 0.16 85);
   --tempo-error: oklch(0.577 0.245 27.325);
+  --tempo-blue: rgb(59, 130, 246);
 
   /* Focus / ring */
   --tempo-ring: oklch(0.708 0 0);
@@ -206,6 +207,14 @@ body {
 /* -------------------------
    Utility
    ------------------------- */
+.tempo-blue {
+  color: var(--tempo-blue);
+}
+
+/* Hover states with higher specificity */
+.group:hover .group-hover\:tempo-blue {
+  color: var(--tempo-blue) !important;
+}
 .tempo-focus:focus-visible {
   outline: none;
   box-shadow: 0 0 0 2px var(--tempo-ring);
