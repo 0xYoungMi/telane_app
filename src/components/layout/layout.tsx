@@ -9,25 +9,22 @@ interface LayoutProps {
 }
 
 export function Layout({ children }: LayoutProps) {
-    const { currentOrgId, organizations } = useOrgStore()
+    const { organizations } = useOrgStore()
 
     return (
-        <div className="min-h-screen bg-background">
-            <div className="flex">
-                <Sidebar
-                    organizations={organizations || []}
-                    currentOrgId={currentOrgId}
-                />
-                <div className="flex-1 min-w-[1200px]">
-                    <Header
-                        organizations={organizations || []}
-                    />
-                    <main className="p-6">
+        <div className="flex flex-col h-screen bg-background">
+            <Header
+                organizations={organizations || []}
+            />
+            <div className="flex flex-1 overflow-hidden">
+                <Sidebar />
+                <main className="flex-1 overflow-y-auto bg-muted/20">
+                    <div className="p-6">
                         <div className="max-w-7xl mx-auto">
                             {children}
                         </div>
-                    </main>
-                </div>
+                    </div>
+                </main>
             </div>
         </div>
     )

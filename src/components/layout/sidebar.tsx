@@ -2,7 +2,6 @@
 
 import Link from "next/link"
 import { usePathname } from "next/navigation"
-import { Organization } from "@/lib/api/org"
 
 const navigation = [
     { name: "Runs", href: "/runs" },
@@ -11,30 +10,12 @@ const navigation = [
     { name: "Settings", href: "/settings" },
 ]
 
-interface SidebarProps {
-    organizations?: Organization[]
-    currentOrgId?: string | null | undefined
-}
-
-export function Sidebar({ organizations = [], currentOrgId = null }: SidebarProps) {
+export function Sidebar() {
     const pathname = usePathname()
 
-    const currentOrg = organizations.find(org => org.id === currentOrgId)
-
     return (
-        <div className="w-64 min-h-screen bg-background border-r border-border">
-            <div className="p-6">
-                <h1 className="text-xl font-semibold text-foreground">Payrun</h1>
-                <p className="text-sm text-muted-foreground mt-1">
-                    {currentOrg ? currentOrg.name : "No Organization"}
-                </p>
-                {currentOrg && (
-                    <p className="text-xs text-muted-foreground mt-1">
-                        {currentOrg.slug}
-                    </p>
-                )}
-            </div>
-            <nav className="px-4">
+        <div className="w-64 h-full bg-background border-r border-border flex flex-col">
+            <nav className="flex-1 px-4 py-6 space-y-1">
                 {navigation.map((item) => (
                     <Link
                         key={item.name}
