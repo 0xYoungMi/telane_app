@@ -1,8 +1,7 @@
-// eslint-disable-next-line
+
 "use client"
 
 import { useCallback, useEffect, useMemo, useState } from "react"
-import { listSupportedTokens, SupportedToken } from "@/lib/api/runs"
 import { Button } from "@/components/ui/button"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandSeparator } from "@/components/ui/command"
@@ -18,10 +17,10 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
 import { useConnection, useConnect, useDisconnect, useConnectors } from "wagmi"
-import { Actions, Hooks } from "wagmi/tempo"
+import { Actions } from "wagmi/tempo"
 import { tempoConfig } from "../wallet/wagmi.tempo.config"
 import { formatUnits } from "viem"
-
+import { useSupportedTokensStore } from '@/stores/use-supported-tokens-store'
 interface HeaderProps {
     organizations?: Organization[]
 }
@@ -132,49 +131,40 @@ export function Header({ organizations = [] }: HeaderProps) {
     const [orgOpen, setOrgOpen] = useState(false)
     const [passkeyOpen, setPasskeyOpen] = useState(false)
     const [accountOpen, setAccountOpen] = useState(false)
-    const [supportedTokens, setSupportedTokens] = useState<SupportedToken[]>([])
-    const [loadingTokens, setLoadingTokens] = useState(false)
+    const { supportedTokens, loading: loadingTokens, } = useSupportedTokensStore()
+
     // Token balances state
     const [tokenBalances, setTokenBalances] = useState<Record<string, string | null>>({})
     const [loadingBalances, setLoadingBalances] = useState<Record<string, boolean>>({})
     const currentOrg = organizations.find(org => org.id === currentOrgId)
-
     useEffect(() => {
-        if (isConnected === true && passkeyOpen === true) {
-            setLoadingTokens(true)
-            listSupportedTokens()
-                .then(tokens => {
-                    setSupportedTokens(tokens)
-                    // After tokens loaded, fetch balances for each token asynchronously
-                    tokens.forEach(token => {
-                        setLoadingBalances(prev => ({ ...prev, [token.id]: true }))
-                        Actions.token.getBalance(tempoConfig, {
-                            account: address!,
-                            token: token.address,
-                        })
-                            .then(balance => {
-                                setTokenBalances(prev => ({ ...prev, [token.id]: balance.toString() }))
-                            })
-                            .catch(() => {
-                                setTokenBalances(prev => ({ ...prev, [token.id]: null }))
-                            })
-                            .finally(() => {
-                                setLoadingBalances(prev => ({ ...prev, [token.id]: false }))
-                            })
+        if (
+            isConnected === true &&
+            passkeyOpen === true &&
+            supportedTokens.length > 0
+        ) {
+            supportedTokens.forEach(token => {
+                setLoadingBalances(prev => ({ ...prev, [token.id]: true }))
+
+                Actions.token.getBalance(tempoConfig, {
+                    account: address!,
+                    token: token.address,
+                })
+                    .then(balance => {
+                        setTokenBalances(prev => ({
+                            ...prev,
+                            [token.id]: balance.toString(),
+                        }))
                     })
-                })
-                .catch(e => {
-                    console.error(e)
-                })
-                .finally(() => {
-                    setLoadingTokens(false)
-                })
+                    .catch(() => {
+                        setTokenBalances(prev => ({ ...prev, [token.id]: null }))
+                    })
+                    .finally(() => {
+                        setLoadingBalances(prev => ({ ...prev, [token.id]: false }))
+                    })
+            })
         }
-        // const balance = await Actions.token.getBalance(config, {
-        //     account: '0x742d35Cc6634C0532925a3b844Bc9e7595f0bEbb',
-        //     token: '0x20c0000000000000000000000000000000000000',
-        // })
-    }, [address, isConnected, passkeyOpen])
+    }, [address, isConnected, passkeyOpen, supportedTokens])
 
     return (
         <>
@@ -301,9 +291,10 @@ export function Header({ organizations = [] }: HeaderProps) {
                                 </Button>
                             )}
                         </PopoverTrigger>
-                        <PopoverContent className="w-72 p-0 tempo-popover shadow-none" align="end">
-                            <div className="p-4 tempo-divider bg-background">
-                                <div className="flex items-center gap-3 mb-1">
+                        <PopoverContent className="w-72 p-0 tempo-border tempo-popover shadow-none rounded-xl " align="end">
+                            {/* Header Section */}
+                            <div className="p-4 bg-background">
+                                <div className="flex items-center gap-3">
                                     <div className="h-10 w-10 rounded-full tempo-border bg-background flex items-center justify-center">
                                         <Fingerprint className="h-6 w-6 text-foreground" />
                                     </div>
@@ -314,16 +305,18 @@ export function Header({ organizations = [] }: HeaderProps) {
                                 </div>
                             </div>
 
-                            <div className="p-2 space-y-1">
+                            {/* Body Section */}
+                            <div className="p-4 bg-background tempo-t-border rounded-t-xl">
                                 {isConnected ? (
-                                    <>
-                                        <div className="p-3 rounded-md tempo-border space-y-2 mb-2">
+                                    <div className="space-y-4">
+                                        {/* Address Section */}
+                                        <div className="space-y-2">
                                             <div className="flex items-center justify-between">
-                                                <span className="text-[10px] tempo-numeric tempo-muted uppercase">Address</span>
+                                                <span className="text-[12px] tempo-numeric tempo-muted">Address</span>
                                                 <Button
                                                     variant="ghost"
                                                     size="icon"
-                                                    className="h-6 w-6"
+                                                    className="h-4 w-4"
                                                     onClick={() => {
                                                         navigator.clipboard.writeText(address || "")
                                                         setPasskeyOpen(false)
@@ -335,26 +328,27 @@ export function Header({ organizations = [] }: HeaderProps) {
                                             <div className="text-[15px] tempo-numeric text-foreground/90 break-all leading-snug">
                                                 {address}
                                             </div>
-                                            {/* --- Balances Section --- */}
-                                            <div className="pt-2 tempo-divider-dashed">
-                                                <span className="text-[10px] tempo-muted uppercase tempo-numeric">
-                                                    Balances
-                                                </span>
-                                            </div>
+                                        </div>
 
-                                            <div className="space-y-1 mt-1">
+                                        {/* Balances Section */}
+                                        <div className="tempo-divider-dashed -mx-4" />
+                                        <div className=" ">
+                                            <div className="flex items-center mb-2">
+                                                <span className="text-[12px] tempo-muted tempo-numeric">Balances</span>
+                                            </div>
+                                            <div className="space-y-1">
                                                 {loadingTokens ? (
-                                                    <span className="text-xs tempo-numeric tempo-muted">Loading…</span>
+                                                    <span className="text-[10px] text-xs tempo-numeric tempo-muted">Loading…</span>
                                                 ) : supportedTokens.length === 0 ? (
-                                                    <span className="text-xs tempo-numeric tempo-muted">No supported tokens</span>
+                                                    <span className="text-[10px] text-xs tempo-numeric tempo-muted">No supported tokens</span>
                                                 ) : (
-                                                    <>
+                                                    <div className=" ">
                                                         {supportedTokens.map(token => (
                                                             <div
                                                                 key={token.id}
                                                                 className="flex items-center justify-between text-xs"
                                                             >
-                                                                <span className="tempo-numeric tempo-muted">
+                                                                <span className="text-[10px] tempo-numeric tempo-muted">
                                                                     {token.symbol}
                                                                 </span>
                                                                 {loadingBalances[token.id] ? (
@@ -368,23 +362,24 @@ export function Header({ organizations = [] }: HeaderProps) {
                                                                 )}
                                                             </div>
                                                         ))}
-
-                                                    </>
+                                                    </div>
                                                 )}
                                             </div>
-                                            {/* --- End Balances Section --- */}
-                                            <div className="pt-2 tempo-divider-dashed flex items-center justify-between">
-                                                <span className="text-[10px] tempo-muted uppercase tempo-numeric">Network</span>
-                                                <div className="flex items-center gap-1.5">
-                                                    <div className="w-1.5 h-1.5 rounded-full tempo-status-success" />
-                                                    <span className="text-xs font-bold text-foreground">Tempo</span>
-                                                </div>
+                                        </div>
+                                        <div className="tempo-divider-dashed -mx-4">
+                                        </div>
+                                        {/* Network Section */}
+                                        <div className="flex items-center justify-between">
+                                            <span className="text-[12px] tempo-muted tempo-numeric">Network</span>
+                                            <div className="flex items-center gap-1.5">
+                                                <div className="w-1.5 h-1.5 rounded-full tempo-status-success" />
+                                                <span className="text-xs font-bold text-foreground">Tempo</span>
                                             </div>
                                         </div>
-
+                                        <div className="tempo-divider-dashed -mx-4" />
                                         <Button
                                             variant="ghost"
-                                            className="w-full justify-start text-destructive hover:text-destructive hover:bg-destructive/10 h-10 font-medium"
+                                            className="w-full justify-start h-9 px-2 tempo-muted hover:text-foreground hover:bg-muted/60"
                                             onClick={() => {
                                                 handlePasskeySignOut()
                                                 setPasskeyOpen(false)
@@ -393,42 +388,44 @@ export function Header({ organizations = [] }: HeaderProps) {
                                             <LogOut className="mr-2 h-4 w-4" />
                                             Disconnect Passkey
                                         </Button>
-                                    </>
+                                    </div>
                                 ) : (
-                                    <div className="space-y-1">
-                                        <div className="px-3 py-2 text-xs tempo-muted leading-snug mb-2">
+                                    <div className="space-y-3">
+                                        <div className="px-1 text-xs tempo-muted leading-snug">
                                             Passkeys are used to securely sign transactions on the Tempo network.
                                         </div>
-                                        <Button
-                                            variant="ghost"
-                                            className="w-full justify-start h-11 hover:bg-transparent transition-colors group"
-                                            onClick={() => {
-                                                handlePasskeySignUp()
-                                                setPasskeyOpen(false)
-                                            }}
-                                            disabled={connect.isPending}
-                                        >
-                                            <PlusCircle className="mr-2 h-4 w-4 opacity-50 group-hover:opacity-100" />
-                                            <div className="flex flex-col items-start leading-tight">
-                                                <span className="font-semibold text-foreground">Create Passkey</span>
-                                                <span className="text-[9px] tempo-muted">Register a new identity</span>
-                                            </div>
-                                        </Button>
-                                        <Button
-                                            variant="ghost"
-                                            className="w-full justify-start h-11 hover:bg-transparent transition-colors group"
-                                            onClick={() => {
-                                                handlePasskeySignIn()
-                                                setPasskeyOpen(false)
-                                            }}
-                                            disabled={connect.isPending}
-                                        >
-                                            <Fingerprint className="mr-2 h-4 w-4 opacity-50 group-hover:opacity-100" />
-                                            <div className="flex flex-col items-start leading-tight">
-                                                <span className="font-semibold text-foreground">Sign in with Passkey</span>
-                                                <span className="text-[9px] tempo-muted">Use existing credential</span>
-                                            </div>
-                                        </Button>
+                                        <div className="space-y-1">
+                                            <Button
+                                                variant="ghost"
+                                                className="w-full justify-start h-11 hover:bg-transparent transition-colors group px-2"
+                                                onClick={() => {
+                                                    handlePasskeySignUp()
+                                                    setPasskeyOpen(false)
+                                                }}
+                                                disabled={connect.isPending}
+                                            >
+                                                <PlusCircle className="mr-2 h-4 w-4 opacity-50 group-hover:opacity-100" />
+                                                <div className="flex flex-col items-start leading-tight">
+                                                    <span className="font-semibold text-foreground">Create Passkey</span>
+                                                    <span className="text-[9px] tempo-muted">Register a new identity</span>
+                                                </div>
+                                            </Button>
+                                            <Button
+                                                variant="ghost"
+                                                className="w-full justify-start h-11 hover:bg-transparent transition-colors group px-2"
+                                                onClick={() => {
+                                                    handlePasskeySignIn()
+                                                    setPasskeyOpen(false)
+                                                }}
+                                                disabled={connect.isPending}
+                                            >
+                                                <Fingerprint className="mr-2 h-4 w-4 opacity-50 group-hover:opacity-100" />
+                                                <div className="flex flex-col items-start leading-tight">
+                                                    <span className="font-semibold text-foreground">Sign in with Passkey</span>
+                                                    <span className="text-[9px] tempo-muted">Use existing credential</span>
+                                                </div>
+                                            </Button>
+                                        </div>
                                     </div>
                                 )}
                             </div>

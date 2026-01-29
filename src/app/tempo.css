@@ -72,6 +72,8 @@ body {
   --tempo-radius-sm: 4px;
   --tempo-radius-md: 6px;
   --tempo-radius-lg: 8px;
+  --tempo-radius-xl: 12px;  /* 新增：对应 rounded-xl */
+  --tempo-radius-2xl: 16px; /* 新增：对应 rounded-2xl */
 }
 
 /* -------------------------
@@ -89,6 +91,23 @@ body {
 .tempo-border {
   border: 1px solid var(--tempo-border);
 }
+
+.tempo-t-border {
+  border-top: 1px solid var(--tempo-border);
+}
+
+.tempo-b-border {
+  border-bottom: 1px solid var(--tempo-border);
+}
+
+.tempo-l-border {
+  border-left: 1px solid var(--tempo-border);
+}
+
+.tempo-r-border {
+  border-right: 1px solid var(--tempo-border);
+}
+
 
 .tempo-divider {
   border-bottom: 1px solid var(--tempo-border);
@@ -181,7 +200,7 @@ body {
 .tempo-popover {
   background: var(--tempo-surface);
   border: 1px solid var(--tempo-border);
-  border-radius: var(--tempo-radius-lg);
+  border-radius: var(--tempo-radius-xl);
 }
 
 /* -------------------------
