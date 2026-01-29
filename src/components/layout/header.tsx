@@ -4,10 +4,9 @@
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
-import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandSeparator } from "@/components/ui/command"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Separator } from "@/components/ui/separator"
-import { ChevronsUpDown, Check, PlusCircle, Fingerprint, LogOut, User, Copy, Settings, ChevronRight } from "lucide-react"
+import { ChevronsUpDown, Check, PlusCircle, Fingerprint, LogOut, Copy, ChevronRight, Link } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { createClient } from "@/lib/supabase/client"
 import { Organization } from "@/lib/api/org"
@@ -148,7 +147,8 @@ export function Header({ organizations = [] }: HeaderProps) {
 
                 Actions.token.getBalance(tempoConfig, {
                     account: address!,
-                    token: token.address,
+                    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                    token: token.address as any,
                 })
                     .then(balance => {
                         setTokenBalances(prev => ({
@@ -178,7 +178,7 @@ export function Header({ organizations = [] }: HeaderProps) {
                     </div>
 
                     <Separator orientation="vertical" className="h-5 tempo-divider" />
-
+                    {/* Organization Identity UI */}
                     <Popover open={orgOpen} onOpenChange={setOrgOpen}>
                         <PopoverTrigger asChild>
                             <Button
@@ -207,27 +207,39 @@ export function Header({ organizations = [] }: HeaderProps) {
                                 <ChevronsUpDown className="ml-1 h-4 w-4 shrink-0 opacity-50" />
                             </Button>
                         </PopoverTrigger>
-                        <PopoverContent className="w-[280px] p-0 tempo-popover shadow-none" align="start">
-                            <Command className="rounded-md">
-                                <CommandInput placeholder="Search organization..." className="h-10" />
-                                <CommandList>
-                                    <CommandEmpty>No organization found.</CommandEmpty>
-                                    <CommandGroup heading="Organizations">
+                        <PopoverContent className="w-[280px] p-0 tempo-popover shadow-none rounded-xl" align="start">
+                            {/* Header Section */}
+                            <div className="p-4 bg-background">
+                                <div className="flex items-center gap-3">
+                                    <div className="h-10 w-10 rounded-md tempo-border bg-background flex items-center justify-center">
+                                        <div className="tempo-mono tempo-muted text-[10px] font-medium">
+                                            {currentOrg?.name.slice(0, 2).toUpperCase() || "OR"}
+                                        </div>
+                                    </div>
+                                    <div className="flex flex-col">
+                                        <span className="text-sm font-bold truncate">{currentOrg?.name || "No Organization"}</span>
+                                        {currentOrg?.slug && (
+                                            <span className="text-[10px] tempo-mono tempo-muted truncate">{currentOrg.slug}</span>
+                                        )}
+                                        <span className="text-[10px] tempo-mono tempo-muted uppercase">Current organization</span>
+                                    </div>
+                                </div>
+                            </div>
+
+                            {/* Body Section */}
+                            <div className="p-4 bg-background space-y-4 tempo-t-border rounded-t-xl">
+                                {/* Organizations Section */}
+                                <div className="space-y-2">
+                                    <div className="space-y-1">
                                         {organizations.map((org) => (
-                                            <CommandItem
+                                            <div
                                                 key={org.id}
-                                                onSelect={() => {
+                                                onClick={() => {
                                                     handleOrgChange(org.id)
                                                     setOrgOpen(false)
                                                 }}
-                                                className="flex items-center gap-3 py-2 cursor-pointer"
+                                                className="flex items-center gap-3 py-1.5 cursor-pointer group"
                                             >
-
-                                                <Avatar className="h-7 w-7 rounded-md tempo-border shrink-0">
-                                                    <AvatarFallback className="bg-background tempo-mono tempo-muted text-[10px] font-medium rounded-md tempo-border">
-                                                        {org.name.slice(0, 2).toUpperCase()}
-                                                    </AvatarFallback>
-                                                </Avatar>
                                                 <div className="flex flex-col flex-1 overflow-hidden">
                                                     <span className="text-sm font-medium truncate">{org.name}</span>
                                                     <span className="text-[10px] tempo-muted truncate tempo-mono">{org.slug}</span>
@@ -238,25 +250,38 @@ export function Header({ organizations = [] }: HeaderProps) {
                                                         currentOrgId === org.id ? "opacity-100" : "opacity-0"
                                                     )}
                                                 />
-                                            </CommandItem>
+                                            </div>
                                         ))}
-                                    </CommandGroup>
-                                </CommandList>
-                                <CommandSeparator />
-                                <CommandList>
-                                    <CommandGroup>
-                                        <CommandItem
-                                            onSelect={() => {
-                                                setShowCreateForm(true)
-                                                setOrgOpen(false)
-                                            }}
-                                            className="cursor-pointer py-2 tempo-muted hover:text-foreground hover:bg-transparent"
-                                        >
-                                            <span className="text-sm font-medium">Create New Organization</span>
-                                        </CommandItem>
-                                    </CommandGroup>
-                                </CommandList>
-                            </Command>
+                                    </div>
+                                </div>
+
+                                {/* Actions Section */}
+                                <div className="tempo-divider-dashed -mx-4" />
+                                <div className="space-y-1">
+                                    <Button
+                                        variant="ghost"
+                                        className="w-full justify-start h-9 px-2 text-foreground hover:text-foreground hover:bg-muted/60"
+                                        onClick={() => {
+                                            setShowCreateForm(true)
+                                            setOrgOpen(false)
+                                        }}
+                                    >
+                                        <PlusCircle className="mr-2 h-4 w-4 opacity-50 group-hover:opacity-100" />
+                                        <span className="font-semibold">Create New Organization</span>
+                                    </Button>
+                                    <Button
+                                        variant="ghost"
+                                        className="w-full justify-start h-9 px-2 text-foreground hover:text-foreground hover:bg-muted/60"
+                                        onClick={() => {
+                                            // TODO: Implement join organization logic
+                                            setOrgOpen(false)
+                                        }}
+                                    >
+                                        <Link className="mr-2 h-4 w-4 opacity-50 group-hover:opacity-100" />
+                                        <span className="font-semibold">Join Organization</span>
+                                    </Button>
+                                </div>
+                            </div>
                         </PopoverContent>
                     </Popover>
                 </div>
@@ -426,14 +451,14 @@ export function Header({ organizations = [] }: HeaderProps) {
                                         </div>
 
                                         {/* Network Section */}
-                                        <div className="tempo-divider-dashed -mx-4" />
+                                        {/* <div className="tempo-divider-dashed -mx-4" />
                                         <div className="flex items-center justify-between">
                                             <span className="text-[12px] tempo-muted tempo-numeric">Network</span>
                                             <div className="flex items-center gap-1.5">
                                                 <div className="w-1.5 h-1.5 rounded-full tempo-status-success" />
                                                 <span className="text-xs font-bold text-foreground">Tempo</span>
                                             </div>
-                                        </div>
+                                        </div> */}
                                     </div>
                                 )}
                             </div>
