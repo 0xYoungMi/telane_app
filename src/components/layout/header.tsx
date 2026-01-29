@@ -1,12 +1,14 @@
+// eslint-disable-next-line
 "use client"
 
 import { useCallback, useEffect, useMemo, useState } from "react"
+import { listSupportedTokens, SupportedToken } from "@/lib/api/runs"
 import { Button } from "@/components/ui/button"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandSeparator } from "@/components/ui/command"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Separator } from "@/components/ui/separator"
-import { ChevronsUpDown, Check, PlusCircle, Building2, Fingerprint, LogOut, User, Copy, Settings } from "lucide-react"
+import { ChevronsUpDown, Check, PlusCircle, Fingerprint, LogOut, User, Copy, Settings } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { createClient } from "@/lib/supabase/client"
 import { Organization } from "@/lib/api/org"
@@ -16,6 +18,9 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
 import { useConnection, useConnect, useDisconnect, useConnectors } from "wagmi"
+import { Actions, Hooks } from "wagmi/tempo"
+import { tempoConfig } from "../wallet/wagmi.tempo.config"
+import { formatUnits } from "viem"
 
 interface HeaderProps {
     organizations?: Organization[]
@@ -127,7 +132,49 @@ export function Header({ organizations = [] }: HeaderProps) {
     const [orgOpen, setOrgOpen] = useState(false)
     const [passkeyOpen, setPasskeyOpen] = useState(false)
     const [accountOpen, setAccountOpen] = useState(false)
+    const [supportedTokens, setSupportedTokens] = useState<SupportedToken[]>([])
+    const [loadingTokens, setLoadingTokens] = useState(false)
+    // Token balances state
+    const [tokenBalances, setTokenBalances] = useState<Record<string, string | null>>({})
+    const [loadingBalances, setLoadingBalances] = useState<Record<string, boolean>>({})
     const currentOrg = organizations.find(org => org.id === currentOrgId)
+
+    useEffect(() => {
+        if (isConnected === true && passkeyOpen === true) {
+            setLoadingTokens(true)
+            listSupportedTokens()
+                .then(tokens => {
+                    setSupportedTokens(tokens)
+                    // After tokens loaded, fetch balances for each token asynchronously
+                    tokens.forEach(token => {
+                        setLoadingBalances(prev => ({ ...prev, [token.id]: true }))
+                        Actions.token.getBalance(tempoConfig, {
+                            account: address!,
+                            token: token.address,
+                        })
+                            .then(balance => {
+                                setTokenBalances(prev => ({ ...prev, [token.id]: balance.toString() }))
+                            })
+                            .catch(() => {
+                                setTokenBalances(prev => ({ ...prev, [token.id]: null }))
+                            })
+                            .finally(() => {
+                                setLoadingBalances(prev => ({ ...prev, [token.id]: false }))
+                            })
+                    })
+                })
+                .catch(e => {
+                    console.error(e)
+                })
+                .finally(() => {
+                    setLoadingTokens(false)
+                })
+        }
+        // const balance = await Actions.token.getBalance(config, {
+        //     account: '0x742d35Cc6634C0532925a3b844Bc9e7595f0bEbb',
+        //     token: '0x20c0000000000000000000000000000000000000',
+        // })
+    }, [address, isConnected, passkeyOpen])
 
     return (
         <>
@@ -187,8 +234,8 @@ export function Header({ organizations = [] }: HeaderProps) {
                                             >
 
                                                 <Avatar className="h-7 w-7 rounded-md tempo-border shrink-0">
-                                                <AvatarFallback className="bg-background tempo-mono tempo-muted text-[10px] font-medium rounded-md tempo-border">
-                                                        {org.name.slice(0, 2).toUpperCase() || <Building2 className="h-4 w-4" />}
+                                                    <AvatarFallback className="bg-background tempo-mono tempo-muted text-[10px] font-medium rounded-md tempo-border">
+                                                        {org.name.slice(0, 2).toUpperCase()}
                                                     </AvatarFallback>
                                                 </Avatar>
                                                 <div className="flex flex-col flex-1 overflow-hidden">
@@ -233,8 +280,8 @@ export function Header({ organizations = [] }: HeaderProps) {
                                     size="sm"
                                     className="h-8 px-3 flex items-center gap-2 rounded-md tempo-border bg-background hover:bg-transparent group"
                                 >
-                                    <Fingerprint className="h-4 w-4 text-primary" />
-                                    <span className="text-sm tempo-mono font-medium">
+                                    <Fingerprint className="h-4 w-4 text-foreground" />
+                                    <span className="text-sm tempo-numeric font-medium">
                                         {formatAddress(address)}
                                     </span>
                                     <div className="px-1.5 py-0.5 rounded-sm tempo-border text-[10px] tempo-mono tempo-muted uppercase">
@@ -258,7 +305,7 @@ export function Header({ organizations = [] }: HeaderProps) {
                             <div className="p-4 tempo-divider bg-background">
                                 <div className="flex items-center gap-3 mb-1">
                                     <div className="h-10 w-10 rounded-full tempo-border bg-background flex items-center justify-center">
-                                        <Fingerprint className="h-6 w-6 text-primary" />
+                                        <Fingerprint className="h-6 w-6 text-foreground" />
                                     </div>
                                     <div className="flex flex-col">
                                         <span className="text-sm font-bold">Execution Identity</span>
@@ -272,7 +319,7 @@ export function Header({ organizations = [] }: HeaderProps) {
                                     <>
                                         <div className="p-3 rounded-md tempo-border space-y-2 mb-2">
                                             <div className="flex items-center justify-between">
-                                                <span className="text-[10px] tempo-mono tempo-muted uppercase">Address</span>
+                                                <span className="text-[10px] tempo-numeric tempo-muted uppercase">Address</span>
                                                 <Button
                                                     variant="ghost"
                                                     size="icon"
@@ -285,11 +332,49 @@ export function Header({ organizations = [] }: HeaderProps) {
                                                     <Copy className="h-3 w-3" />
                                                 </Button>
                                             </div>
-                                            <div className="text-xs tempo-mono break-all tempo-muted leading-relaxed">
+                                            <div className="text-[15px] tempo-numeric text-foreground/90 break-all leading-snug">
                                                 {address}
                                             </div>
-                                            <div className="pt-2 tempo-divider flex items-center justify-between">
-                                                <span className="text-[10px] tempo-mono tempo-muted uppercase">Network</span>
+                                            {/* --- Balances Section --- */}
+                                            <div className="pt-2 tempo-divider-dashed">
+                                                <span className="text-[10px] tempo-muted uppercase tempo-numeric">
+                                                    Balances
+                                                </span>
+                                            </div>
+
+                                            <div className="space-y-1 mt-1">
+                                                {loadingTokens ? (
+                                                    <span className="text-xs tempo-numeric tempo-muted">Loading…</span>
+                                                ) : supportedTokens.length === 0 ? (
+                                                    <span className="text-xs tempo-numeric tempo-muted">No supported tokens</span>
+                                                ) : (
+                                                    <>
+                                                        {supportedTokens.map(token => (
+                                                            <div
+                                                                key={token.id}
+                                                                className="flex items-center justify-between text-xs"
+                                                            >
+                                                                <span className="tempo-numeric tempo-muted">
+                                                                    {token.symbol}
+                                                                </span>
+                                                                {loadingBalances[token.id] ? (
+                                                                    <span className="tempo-numeric tempo-muted">…</span>
+                                                                ) : tokenBalances[token.id] != null ? (
+                                                                    <span className="tempo-numeric font-medium text-foreground">
+                                                                        {formatUnits(BigInt(tokenBalances[token.id] ?? 0), token.decimals)}
+                                                                    </span>
+                                                                ) : (
+                                                                    <span className="tempo-numeric tempo-muted">--</span>
+                                                                )}
+                                                            </div>
+                                                        ))}
+
+                                                    </>
+                                                )}
+                                            </div>
+                                            {/* --- End Balances Section --- */}
+                                            <div className="pt-2 tempo-divider-dashed flex items-center justify-between">
+                                                <span className="text-[10px] tempo-muted uppercase tempo-numeric">Network</span>
                                                 <div className="flex items-center gap-1.5">
                                                     <div className="w-1.5 h-1.5 rounded-full tempo-status-success" />
                                                     <span className="text-xs font-bold text-foreground">Tempo</span>
@@ -325,8 +410,8 @@ export function Header({ organizations = [] }: HeaderProps) {
                                         >
                                             <PlusCircle className="mr-2 h-4 w-4 opacity-50 group-hover:opacity-100" />
                                             <div className="flex flex-col items-start leading-tight">
-                                                <span className="font-semibold">Create Passkey</span>
-                                                <span className="text-[9px] text-muted-foreground group-hover:text-primary/70">Register a new identity</span>
+                                                <span className="font-semibold text-foreground">Create Passkey</span>
+                                                <span className="text-[9px] tempo-muted">Register a new identity</span>
                                             </div>
                                         </Button>
                                         <Button
@@ -340,8 +425,8 @@ export function Header({ organizations = [] }: HeaderProps) {
                                         >
                                             <Fingerprint className="mr-2 h-4 w-4 opacity-50 group-hover:opacity-100" />
                                             <div className="flex flex-col items-start leading-tight">
-                                                <span className="font-semibold">Sign in with Passkey</span>
-                                                <span className="text-[9px] text-muted-foreground group-hover:text-primary/70">Use existing credential</span>
+                                                <span className="font-semibold text-foreground">Sign in with Passkey</span>
+                                                <span className="text-[9px] tempo-muted">Use existing credential</span>
                                             </div>
                                         </Button>
                                     </div>
@@ -389,7 +474,7 @@ export function Header({ organizations = [] }: HeaderProps) {
                                         <div className="flex flex-col">
                                             <span className="text-sm font-medium truncate" title={displayName}>{displayName}</span>
                                             {user?.email && (
-                                                <span className="text-xs tempo-muted truncate" title={user.email}>
+                                                <span className="text-xs tempo-mono tempo-numeric tempo-muted truncate" title={user.email}>
                                                     {user.email}
                                                 </span>
                                             )}
