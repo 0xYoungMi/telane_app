@@ -12,6 +12,7 @@ import {
     DialogHeader,
     DialogTitle
 } from "@/components/ui/dialog"
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Separator } from "@/components/ui/separator"
 import { ExecuteWizardModal } from "@/components/execute/execute-wizard-modal"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
@@ -20,7 +21,7 @@ import { getRun, getRunTimeline, listItems, createItems, cancelExecute, submitRe
 import { useAuth } from "@/components/auth/auth-provider"
 import { useOrgStore } from "@/stores/use-org-store"
 import { ImportModal } from "@/components/items/import-modal"
-import { RefreshCw, Download, Plus, Trash2, FileUp, Eraser, Pencil, Save, X, Loader2 } from "lucide-react"
+import { RefreshCw, Download, Plus, Trash2, FileUp, Eraser, Pencil, Save, X, Loader2, Copy } from "lucide-react"
 import { Address, formatUnits } from "viem"
 import { chainLabelById } from "@/constants/chains"
 
@@ -29,7 +30,7 @@ export default function RunDetailPage() {
     const params = useParams()
     const runId = params.runId as string
     const { currentOrgId, organizations } = useOrgStore()
-    const { user } = useAuth()
+    useAuth()
     const formatMemo = (memo?: string | null) => {
         if (!memo) return null
         return `${memo.slice(0, 8)}…`
@@ -463,100 +464,159 @@ export default function RunDetailPage() {
                     <Separator />
                 </div>
 
-                {/* Run Overview & Details */}
-                <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-                    {/* Column 1: Overview */}
-                    <div className="space-y-3">
-                        <h3 className="text-sm font-semibold text-foreground tracking-tight">Overview</h3>
-                        <div className="grid grid-cols-2 gap-y-4 gap-x-2">
-                            <div>
-                                <div className="text-xs font-medium text-muted-foreground mb-1">Period</div>
-                                <div className="text-sm font-medium">{run.period}</div>
-                            </div>
-                            <div>
-                                <div className="text-xs font-medium text-muted-foreground mb-1">Purpose</div>
-                                <div className="text-sm font-medium">{run.purpose}</div>
-                            </div>
-                            <div>
-                                <div className="text-xs font-medium text-muted-foreground mb-1">Org Name</div>
-                                <div className="text-sm font-mono text-muted-foreground">{organizations?.find(org => org.id === run.orgId)?.name}</div>
-                            </div>
-                            <div>
-                                <div className="text-xs font-medium text-muted-foreground mb-1">Created By</div>
-                                <div className="text-sm">
-                                    {((): string => {
-                                        const metadata = run.metadata as Record<string, unknown> | undefined
-                                        const createdBy = metadata?.createdBy ?? metadata?.created_by
-                                        if (typeof createdBy === 'string' && createdBy.length > 0) {
-                                            return createdBy === user?.id ? 'You' : `${createdBy.slice(0, 8)}…`
-                                        }
-                                        return '—'
-                                    })()}
+                {/* Run Info Cards */}
+                <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-stretch">
+                    {/* Left 2/3: Context Card */}
+                    <Card className="lg:col-span-2 shadow-sm border-muted/60">
+                        <CardHeader className="border-muted/40 bg-muted/5">
+                            <CardTitle className="text-sm font-medium text-muted-foreground uppercase tracking-wider">Context Details</CardTitle>
+                        </CardHeader>
+                        <CardContent className="px-6 py-2">
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-x-12 gap-y-4">
+                                {/* Overview Section */}
+                                <div className="space-y-3">
+                                    <h4 className="text-[10px] font-bold text-foreground/50 uppercase flex items-center gap-1.5 tracking-widest">
+                                        <div className="w-1 h-2.5 bg-primary/60 rounded-full" />
+                                        Overview
+                                    </h4>
+                                    <div className="grid grid-cols-2 gap-x-4 gap-y-2.5">
+                                        <div className="col-span-1">
+                                            <div className="text-[10px] font-medium text-muted-foreground mb-0.5">Period</div>
+                                            <div className="text-sm font-semibold truncate" title={run.period}>{run.period}</div>
+                                        </div>
+                                        <div className="col-span-1">
+                                            <div className="text-[10px] font-medium text-muted-foreground mb-0.5">Purpose</div>
+                                            <div className="text-sm font-semibold truncate uppercase" title={run.purpose}>{run.purpose}</div>
+                                        </div>
+                                        <div className="col-span-2">
+                                            <div className="text-[10px] font-medium text-muted-foreground mb-0.5">Org Name</div>
+                                            <div className="text-sm font-semibold truncate" title={organizations?.find(org => org.id === run.orgId)?.name || ''}>
+                                                {organizations?.find(org => org.id === run.orgId)?.name || '—'}
+                                            </div>
+                                        </div>
+                                        <div className="col-span-2 flex gap-3 pt-1">
+                                            <div className="bg-muted/30 px-3 py-2 rounded-lg border border-border/40 flex-1">
+                                                <div className="text-[9px] font-bold text-muted-foreground uppercase leading-none mb-1.5">Items</div>
+                                                <div className="text-xl font-bold text-primary leading-none">{run.itemCount}</div>
+                                            </div>
+                                            <div className="bg-muted/30 px-3 py-2 rounded-lg border border-border/40 flex-2">
+                                                <div className="text-[9px] font-bold text-muted-foreground uppercase leading-none mb-1.5">Total Amount</div>
+                                                <div className="text-xl font-bold text-primary leading-none truncate" title={`${formatUnits(BigInt(run.totalAmount ?? 0), run.tokenDecimals)} ${run.tokenSymbol}`}>
+                                                    {run.totalAmount ? formatUnits(BigInt(run.totalAmount), run.tokenDecimals) : '0'}
+                                                    <span className="text-[10px] ml-1 font-medium text-muted-foreground/70">{run.tokenSymbol}</span>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
                                 </div>
-                            </div>
-                        </div>
-                    </div>
 
-                    {/* Column 2: Payment Details */}
-                    <div className="space-y-3">
-                        <h3 className="text-sm font-semibold text-foreground tracking-tight">Payment Details</h3>
-                        <div className="grid grid-cols-2 gap-y-4 gap-x-2">
-                            <div>
-                                <div className="text-xs font-medium text-muted-foreground mb-1">Chain</div>
-                                <div className="text-sm font-medium">
-                                    {chainLabelById[run.chainId] ?? `Chain ${run.chainId}`}
+                                {/* Payment Details Section */}
+                                <div className="space-y-3 border-l border-muted/20 pl-0 md:pl-12">
+                                    <h4 className="text-[10px] font-bold text-foreground/50 uppercase flex items-center gap-1.5 tracking-widest">
+                                        <div className="w-1 h-2.5 bg-primary/60 rounded-full" />
+                                        Payment Details
+                                    </h4>
+                                    <div className="grid grid-cols-1 gap-2.5">
+                                        <div className="grid grid-cols-2 gap-4">
+                                            <div>
+                                                <div className="text-[10px] font-medium text-muted-foreground mb-0.5">Chain</div>
+                                                <div className="text-sm font-semibold truncate">
+                                                    {chainLabelById[run.chainId] ?? `Chain ${run.chainId}`}
+                                                </div>
+                                            </div>
+                                            <div>
+                                                <div className="text-[10px] font-medium text-muted-foreground mb-0.5">Token</div>
+                                                <div className="flex items-center gap-1">
+                                                    <div className="text-sm font-semibold">{run.tokenSymbol}</div>
+                                                    <Button
+                                                        variant="ghost"
+                                                        size="icon"
+                                                        className="h-4 w-4 text-muted-foreground hover:text-primary transition-colors"
+                                                        onClick={() => navigator.clipboard.writeText(run.tokenAddress)}
+                                                        title="Copy token address"
+                                                    >
+                                                        <Copy className="h-2.5 w-2.5" />
+                                                    </Button>
+                                                </div>
+                                            </div>
+                                        </div>
+                                        <div>
+                                            <div className="text-[10px] font-medium text-muted-foreground mb-0.5">Funding Wallet</div>
+                                            <div className="flex items-center gap-1.5 w-full">
+                                                <div className="text-[10px] font-mono text-muted-foreground bg-muted/50 px-2 py-1.5 rounded border border-border/40 flex-1 truncate">
+                                                    {run.walletAddress}
+                                                </div>
+                                                <Button
+                                                    variant="ghost"
+                                                    size="icon"
+                                                    className="h-6 w-6 text-muted-foreground"
+                                                    onClick={() => navigator.clipboard.writeText(run.walletAddress)}
+                                                >
+                                                    <Copy className="h-3 w-3" />
+                                                </Button>
+                                            </div>
+                                        </div>
+                                        <div className="pt-1 flex items-center justify-between">
+                                            <div>
+                                                <div className="text-[9px] font-medium text-muted-foreground uppercase">Last Updated</div>
+                                                <div className="text-[11px] text-foreground/60 font-mono">
+                                                    {new Date(run.updatedAt).toLocaleString()}
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
                                 </div>
                             </div>
-                            <div>
-                                <div className="text-xs font-medium text-muted-foreground mb-1">Token</div>
-                                <div className="text-sm font-medium">{run.tokenSymbol}</div>
-                            </div>
-                            <div className="col-span-2">
-                                <div className="text-xs font-medium text-muted-foreground mb-1">Token Address</div>
-                                <div className="text-sm font-mono text-muted-foreground bg-muted/30 px-2 py-1 rounded inline-block">
-                                    {run.tokenAddress}
-                                </div>
-                            </div>
-                        </div>
-                    </div>
+                        </CardContent>
+                    </Card>
 
-                    {/* Column 3: Status & Lifecycle */}
-                    <div className="space-y-3">
-                        <h3 className="text-sm font-semibold text-foreground tracking-tight">Status</h3>
-                        <div className="space-y-4">
-                            <div className="flex items-center justify-between">
-                                <div>
-                                    <div className="text-2xl font-bold tracking-tight">
+                    {/* Right 1/3: Status Card */}
+                    <Card className="shadow-sm border-muted/60 flex flex-col">
+                        <CardHeader className="border-muted/40 bg-muted/5">
+                            <CardTitle className="text-sm font-medium text-muted-foreground uppercase tracking-wider">Run Status</CardTitle>
+                        </CardHeader>
+                        <CardContent className="px-6 py-2 flex flex-col justify-between flex-1 gap-4">
+                            <div className="space-y-4">
+                                <div className="space-y-0.5">
+                                    <div className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider">Current State</div>
+                                    <div className="text-2xl font-black tracking-tighter text-foreground uppercase italic leading-none">
                                         {run.status}
                                     </div>
-                                    <div className="text-xs text-muted-foreground mt-1">
-                                        Last updated: {new Date(run.updatedAt).toLocaleString()}
-                                    </div>
                                 </div>
+
+                                {/* Lifecycle Alerts */}
+                                {(run.status === PayrollRunStatus.SUBMITTED || canReexecute || canReinspect) && (
+                                    <div className="rounded-lg bg-primary/5 p-3 text-[11px] text-muted-foreground border border-primary/10 animate-in fade-in duration-500">
+                                        {run.status === PayrollRunStatus.SUBMITTED && (
+                                            <p className="leading-snug">
+                                                <span className="font-bold text-primary block mb-0.5">SUBMITTED</span>
+                                                Pending network finality.
+                                            </p>
+                                        )}
+                                        {canReexecute && (
+                                            <p className="leading-snug">
+                                                <span className="font-bold text-primary block mb-0.5">INCOMPLETE</span>
+                                                Execution interrupted. You can retry.
+                                            </p>
+                                        )}
+                                        {canReinspect && (
+                                            <p className="leading-snug">
+                                                <span className="font-bold text-primary block mb-0.5">REINSPECT</span>
+                                                Settlement failed. Check status.
+                                            </p>
+                                        )}
+                                    </div>
+                                )}
                             </div>
 
-                            {/* Lifecycle Alerts */}
-                            {(run.status === PayrollRunStatus.SUBMITTED || canReexecute || canReinspect) && (
-                                <div className="rounded-md bg-muted/50 p-3 text-sm text-muted-foreground border border-border/50">
-                                    {run.status === PayrollRunStatus.SUBMITTED && (
-                                        <p>
-                                            Transaction submitted. Settlement depends on network finality.
-                                        </p>
-                                    )}
-                                    {canReexecute && (
-                                        <p>
-                                            Execution incomplete. You can retry execution.
-                                        </p>
-                                    )}
-                                    {canReinspect && (
-                                        <p>
-                                            Submission successful but settlement failed. Please reinspect.
-                                        </p>
-                                    )}
+                            <div className="pt-2 mt-auto border-t border-muted/20 flex items-center justify-between">
+                                <div className="flex items-center gap-2 text-[9px] text-muted-foreground font-medium uppercase tracking-widest">
+                                    <div className={`w-1.5 h-1.5 rounded-full ${run.status === 'draft' ? 'bg-yellow-400' : run.status === 'failed' ? 'bg-red-500' : 'bg-green-500 animate-pulse'}`} />
+                                    Live Sync
                                 </div>
-                            )}
-                        </div>
-                    </div>
+                            </div>
+                        </CardContent>
+                    </Card>
                 </div>
 
                 {/* Timeline */}
