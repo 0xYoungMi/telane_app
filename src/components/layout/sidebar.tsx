@@ -19,7 +19,7 @@ export function Sidebar() {
         <div className="w-64 h-full bg-background tempo-border rounded-xl flex flex-col overflow-hidden">
             {/* Sidebar Header Section */}
             <div className="h-10 px-4 bg-background  flex items-center ">
-                <div className="text-[13px] tempo-muted tempo-mono">
+                <div className="text-[13px] font-semibold text-foreground tempo-mono">
                     Navigation
                 </div>
             </div>
@@ -32,7 +32,7 @@ export function Sidebar() {
                             <Link
                                 href={item.href}
                                 className={cn(
-                                    "flex items-center pl-2 tempo-mono h-9 text-[13px] rounded-md transition-colors font-medium",
+                                    "flex items-center pl-2 tempo-mono h-9 tempo-text-action rounded-md transition-colors",
                                     pathname === item.href
                                         ? "bg-muted/60 text-foreground"
                                         : "text-muted-foreground hover:tempo-blue hover:bg-muted/40"

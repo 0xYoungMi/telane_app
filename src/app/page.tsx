@@ -108,7 +108,7 @@ export default function HomePage() {
                     <div className="flex-1">
                         <div className="h-10 flex items-center justify-between px-4 bg-background">
                             <div className="flex items-center gap-2">
-                                <span className="text-[13px] tempo-muted tempo-mono">
+                                <span className="text-[13px] tempo-muted font-medium">
                                     Name:
                                 </span>
                                 <span className="text-[13px] font-semibold tempo-mono">
@@ -129,10 +129,10 @@ export default function HomePage() {
                             </div>
                             {currentOrg && (
                                 <div className="flex items-center gap-2">
-                                    <span className="text-[13px] tempo-muted tempo-mono">
+                                    <span className="text-[13px] tempo-muted font-medium">
                                         Slug:
                                     </span>
-                                    <span className="text-[13px] tracking-wider font-semibold py-0.5 rounded-sm bg-muted/40">
+                                    <span className="text-[13px] font-semibold tempo-mono">
                                         {currentOrg.slug}
                                     </span>
                                     <Button
@@ -152,41 +152,41 @@ export default function HomePage() {
 
 
                     {/* Summary Metrics */}
-                    <div className="h-10 grid grid-cols-4 gap-10 px-4 bg-background tempo-t-border items-center">
+                    <div className="h-10 grid grid-cols-4 gap-10 px-4 bg-background tempo-t-border items-center rounded-t-xl">
                         <div className="bg-background flex items-center justify-between">
-                            <div className="text-[10px] uppercase tracking-wider tempo-muted font-medium ">Total Runs</div>
-                            <div className="text-[11px] font-bold tempo-numeric">0</div>
+                            <div className="tempo-text-field-label">Total Runs</div>
+                            <div className="text-[13px] font-medium tempo-numeric">0</div>
                         </div>
                         <div className="bg-background flex items-center justify-between">
-                            <div className="text-[10px] uppercase tracking-wider tempo-muted font-medium ">Total Items</div>
-                            <div className="text-[11px] font-bold tempo-numeric">0</div>
+                            <div className="tempo-text-field-label">Total Items</div>
+                            <div className="text-[13px] font-medium tempo-numeric">0</div>
                         </div>
                         <div className="bg-background flex items-center justify-between">
-                            <div className="text-[10px] uppercase tracking-wider tempo-muted font-medium ">Total Amount</div>
-                            <div className="text-[11px] font-bold tempo-numeric">$0</div>
+                            <div className="tempo-text-field-label">Total Amount</div>
+                            <div className="text-[13px] font-medium tempo-numeric">$0</div>
                         </div>
                         <div className="bg-background flex items-center justify-between">
-                            <div className="text-[10px] uppercase tracking-wider tempo-muted font-medium ">Last Activity</div>
-                            <div className="text-[11px] tempo-muted tempo-numeric">Never</div>
+                            <div className="tempo-text-field-label">Last Activity</div>
+                            <div className="text-[13px] font-medium tempo-numeric tempo-muted">Never</div>
                         </div>
                     </div>
 
                     {/* Recent Runs Ledger */}
                     <div >
                         {/* Title Block */}
-                        <div className="h-10 px-4 bg-background flex items-center tempo-t-border">
-                            <h2 className="text-[13px] tempo-mono font-semibold">Recent Runs</h2>
+                        <div className="h-10 px-4 bg-background flex items-center tempo-t-border rounded-t-xl">
+                            <h2 className="text-[13px] font-semibold text-foreground tempo-mono">Recent Runs</h2>
                         </div>
 
                         {/* Table Block */}
                         <Table className="border-separate border-spacing-0 text-sm">
                             <TableHeader className="[&_tr]:border-none">
-                                <TableRow className="hover:bg-transparent border-none">
-                                    <TableHead className="px-4 h-10 tracking-wider tempo-muted text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)]">Period</TableHead>
-                                    <TableHead className="px-4 h-10 tracking-wider tempo-muted text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)]">Status</TableHead>
-                                    <TableHead className="px-4 h-10 tracking-wider tempo-muted text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)]">Total Items</TableHead>
-                                    <TableHead className="px-4 h-10 tracking-wider tempo-muted text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)]">Total Amount</TableHead>
-                                    <TableHead className="px-4 h-10 tracking-wider tempo-muted text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)]">Last Updated</TableHead>
+                                <TableRow className="hover:bg-transparent border-none rounded-t-xl">
+                                    <TableHead className="px-4 h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)] first:rounded-tl-xl last:rounded-tr-xl">Period</TableHead>
+                                    <TableHead className="px-4 h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)]">Status</TableHead>
+                                    <TableHead className="px-4 h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)]">Total Items</TableHead>
+                                    <TableHead className="px-4 h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)]">Total Amount</TableHead>
+                                    <TableHead className="px-4 h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)] first:rounded-tl-xl last:rounded-tr-xl">Last Updated</TableHead>
                                 </TableRow>
                             </TableHeader>
                             <TableBody className="[&_tr]:border-none">
@@ -208,8 +208,8 @@ export default function HomePage() {
 
                                         return (
                                             <React.Fragment key={run.id}>
-                                                <TableRow className="h-12 hover:bg-muted/80 border-none group cursor-pointer">
-                                                    <TableCell className={`px-4 text-[13px] font-medium tempo-numeric ${borderClass}`}>
+                                                <TableRow className={`h-12 hover:bg-muted/80 border-none group cursor-pointer ${isFirstRow ? "rounded-t-xl" : ""}`}>
+                                                    <TableCell className={`px-4 text-[13px] font-medium tempo-numeric ${borderClass} ${isFirstRow ? "first:rounded-tl-xl last:rounded-tr-xl" : ""}`}>
                                                         {run.period}
                                                     </TableCell>
                                                     <TableCell className={`px-4 ${borderClass}`}>
@@ -221,13 +221,13 @@ export default function HomePage() {
                                                             {run.status}
                                                         </span>
                                                     </TableCell>
-                                                    <TableCell className={`px-4 tempo-numeric text-muted-foreground ${borderClass}`}>
+                                                    <TableCell className={`px-4 tempo-numeric tempo-muted ${borderClass}`}>
                                                         -
                                                     </TableCell>
-                                                    <TableCell className={`px-4 tempo-numeric text-muted-foreground ${borderClass}`}>
+                                                    <TableCell className={`px-4 tempo-numeric tempo-muted ${borderClass}`}>
                                                         -
                                                     </TableCell>
-                                                    <TableCell className={`px-4 tempo-numeric text-muted-foreground text-[13px] font-medium ${borderClass}`}>
+                                                    <TableCell className={`px-4 tempo-numeric text-foreground text-[13px] font-medium ${borderClass} ${isFirstRow ? "first:rounded-tl-xl last:rounded-tr-xl" : ""}`}>
                                                         {new Date(run.updatedAt).toLocaleDateString()}
                                                     </TableCell>
                                                 </TableRow>

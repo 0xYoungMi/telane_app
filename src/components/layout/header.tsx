@@ -179,11 +179,11 @@ export function Header({ organizations = [] }: HeaderProps) {
                             >
                                 <div className="flex items-center gap-3 overflow-hidden">
 
-                                    <div className="px-1.5 py-0.5 rounded-sm tempo-border text-[10px] tempo-mono tempo-muted uppercase">
+                                    <div className="px-1.5 py-0.5 rounded-sm tempo-border text-[10px] uppercase tracking-wide font-medium tempo-muted">
                                         {currentOrg?.name?.slice(0, 2).toUpperCase()}
                                     </div>
                                     <div className="flex flex-col items-start leading-none gap-1 overflow-hidden">
-                                        <span className="text-sm tempo-mono font-medium truncate">
+                                        <span className="tempo-text-action truncate">
                                             {currentOrg?.name || "Select Organization"}
                                         </span>
                                         {/* {currentOrg && (
@@ -201,16 +201,16 @@ export function Header({ organizations = [] }: HeaderProps) {
                             <div className="p-4 bg-background">
                                 <div className="flex items-center gap-3">
                                     <div className="h-10 w-10 rounded-md tempo-border bg-background flex items-center justify-center">
-                                        <div className="tempo-mono tempo-muted text-[10px] font-medium">
+                                        <div className="text-[10px] uppercase tracking-wide font-medium tempo-muted">
                                             {currentOrg?.name.slice(0, 2).toUpperCase() || "OR"}
                                         </div>
                                     </div>
                                     <div className="flex flex-col">
-                                        <span className="text-sm font-bold truncate">{currentOrg?.name || "No Organization"}</span>
+                                        <span className="text-[13px] font-semibold truncate">{currentOrg?.name || "No Organization"}</span>
                                         {currentOrg?.slug && (
-                                            <span className="text-[10px] tempo-mono tempo-muted truncate">{currentOrg.slug}</span>
+                                            <span className="text-[11px] tempo-mono tempo-muted truncate">{currentOrg.slug}</span>
                                         )}
-                                        <span className="text-[10px] tempo-mono tempo-muted uppercase">Current organization</span>
+                                        <span className="tempo-text-field-label">Current organization</span>
                                     </div>
                                 </div>
                             </div>
@@ -230,8 +230,8 @@ export function Header({ organizations = [] }: HeaderProps) {
                                                 className="flex items-center gap-3 py-1.5 cursor-pointer group"
                                             >
                                                 <div className="flex flex-col flex-1 overflow-hidden">
-                                                    <span className="text-sm font-medium truncate">{org.name}</span>
-                                                    <span className="text-[10px] tempo-muted truncate tempo-mono">{org.slug}</span>
+                                                    <span className="tempo-text-action truncate">{org.name}</span>
+                                                    <span className="text-[11px] tempo-muted truncate tempo-mono">{org.slug}</span>
                                                 </div>
                                                 <Check
                                                     className={cn(
@@ -256,7 +256,7 @@ export function Header({ organizations = [] }: HeaderProps) {
                                         }}
                                     >
                                         <PlusCircle className="mr-2 h-4 w-4 opacity-50 group-hover:opacity-100" />
-                                        <span className="font-medium">Create New Organization</span>
+                                        <span className="tempo-text-action">Create New Organization</span>
                                     </Button>
                                     <Button
                                         variant="ghost"
@@ -267,7 +267,7 @@ export function Header({ organizations = [] }: HeaderProps) {
                                         }}
                                     >
                                         <Link className="mr-2 h-4 w-4 opacity-50 group-hover:opacity-100" />
-                                        <span className="font-medium">Join Organization</span>
+                                        <span className="tempo-text-action">Join Organization</span>
                                     </Button>
                                 </div>
                             </div>
@@ -285,10 +285,10 @@ export function Header({ organizations = [] }: HeaderProps) {
                                     className="h-8 px-3 flex items-center gap-2 rounded-md tempo-border bg-background hover:bg-transparent group"
                                 >
                                     <Fingerprint className="h-4 w-4 text-foreground" />
-                                    <span className="text-sm tempo-mono tempo-numeric font-medium">
+                                    <span className="text-[13px] tempo-numeric font-medium">
                                         {formatAddress(address)}
                                     </span>
-                                    <div className="px-1.5 py-0.5 rounded-sm tempo-border text-[10px] tempo-mono tempo-muted uppercase">
+                                    <div className="px-1.5 py-0.5 rounded-sm tempo-border text-[10px] uppercase tracking-wide font-medium">
                                         Tempo
                                     </div>
                                     <ChevronsUpDown className="h-3 w-3 opacity-30 group-hover:opacity-100 transition-opacity" />
@@ -300,7 +300,7 @@ export function Header({ organizations = [] }: HeaderProps) {
                                     className="h-8 px-3 flex items-center gap-2 rounded-md hover:bg-transparent"
                                 >
                                     <Fingerprint className="h-4 w-4 text-muted-foreground" />
-                                    <span className="text-sm tempo-mono font-medium">Passkey</span>
+                                    <span className="tempo-text-action">Passkey</span>
                                     <ChevronsUpDown className="h-3 w-3 opacity-30" />
                                 </Button>
                             )}
@@ -313,8 +313,8 @@ export function Header({ organizations = [] }: HeaderProps) {
                                         <Fingerprint className="h-6 w-6 text-foreground" />
                                     </div>
                                     <div className="flex flex-col">
-                                        <span className="text-sm font-bold">Execution Identity</span>
-                                        <span className="text-[10px] text-muted-foreground font-medium uppercase tracking-widest">WebAuthn / Passkey</span>
+                                        <span className="text-[13px] font-semibold text-foreground">Execution Identity</span>
+                                        <span className="tempo-text-field-label">WebAuthn / Passkey</span>
                                     </div>
                                 </div>
                             </div>
@@ -326,7 +326,7 @@ export function Header({ organizations = [] }: HeaderProps) {
                                         {/* Address Section */}
                                         <div className="space-y-2">
                                             <div className="flex items-center justify-between">
-                                                <span className="text-[12px] tempo-numeric tempo-muted">Address</span>
+                                                <span className="tempo-text-field-label">Address</span>
                                                 <Button
                                                     variant="ghost"
                                                     size="icon"
@@ -339,7 +339,7 @@ export function Header({ organizations = [] }: HeaderProps) {
                                                     <Copy className="h-3 w-3" />
                                                 </Button>
                                             </div>
-                                            <div className="text-[15px] tempo-numeric text-foreground/90 break-all leading-snug">
+                                            <div className="text-[13px] tempo-numeric text-foreground break-all leading-snug">
                                                 {address}
                                             </div>
                                         </div>
@@ -348,13 +348,13 @@ export function Header({ organizations = [] }: HeaderProps) {
                                         <div className="tempo-divider-dashed -mx-4" />
                                         <div className=" ">
                                             <div className="flex items-center mb-2">
-                                                <span className="text-[12px] tempo-muted tempo-numeric">Balances</span>
+                                                <span className="tempo-text-field-label">Balances</span>
                                             </div>
                                             <div className="space-y-1">
                                                 {loadingTokens ? (
-                                                    <span className="text-[10px] text-xs tempo-numeric tempo-muted">Loading…</span>
+                                                    <span className="tempo-text-body">Loading…</span>
                                                 ) : supportedTokens.length === 0 ? (
-                                                    <span className="text-[10px] text-xs tempo-numeric tempo-muted">No supported tokens</span>
+                                                    <span className="tempo-text-body">No supported tokens</span>
                                                 ) : (
                                                     <div className=" ">
                                                         {supportedTokens.map(token => (
@@ -384,10 +384,10 @@ export function Header({ organizations = [] }: HeaderProps) {
                                         </div>
                                         {/* Network Section */}
                                         <div className="flex items-center justify-between">
-                                            <span className="text-[12px] tempo-muted tempo-numeric">Network</span>
+                                            <span className="tempo-text-field-label">Network</span>
                                             <div className="flex items-center gap-1.5">
                                                 <div className="w-1.5 h-1.5 rounded-full tempo-status-success" />
-                                                <span className="text-xs font-bold text-foreground">Tempo</span>
+                                                <span className="text-[13px] font-medium text-foreground">Tempo</span>
                                             </div>
                                         </div>
                                         <div className="tempo-divider-dashed -mx-4" />
@@ -406,7 +406,7 @@ export function Header({ organizations = [] }: HeaderProps) {
                                 ) : (
                                     <div className="space-y-4">
                                         {/* Description Section */}
-                                        <div className="px-1 text-xs tempo-muted leading-snug">
+                                        <div className="px-1 tempo-text-body">
                                             Passkeys are used to securely sign transactions on the Tempo network.
                                         </div>
 
@@ -423,7 +423,7 @@ export function Header({ organizations = [] }: HeaderProps) {
                                                 disabled={connect.isPending}
                                             >
                                                 <PlusCircle className="mr-2 h-4 w-4 opacity-50 group-hover:opacity-100" />
-                                                <span className="font-medium">Create Passkey</span>
+                                                <span className="tempo-text-action">Create Passkey</span>
                                             </Button>
                                             <Button
                                                 variant="ghost"
@@ -435,7 +435,7 @@ export function Header({ organizations = [] }: HeaderProps) {
                                                 disabled={connect.isPending}
                                             >
                                                 <Fingerprint className="mr-2 h-4 w-4 opacity-50 group-hover:opacity-100" />
-                                                <span className="font-medium">Sign in with Passkey</span>
+                                                <span className="tempo-text-action">Sign in with Passkey</span>
                                             </Button>
                                         </div>
 
@@ -468,12 +468,12 @@ export function Header({ organizations = [] }: HeaderProps) {
                                         {avatarUrl ? (
                                             <AvatarImage src={avatarUrl} alt={displayName} />
                                         ) : (
-                                            <AvatarFallback className="bg-background tempo-mono tempo-muted tempo-mono tempo-border">
+                                            <AvatarFallback className="bg-background text-[10px] uppercase tracking-wide font-medium tempo-muted tempo-border">
                                                 {avatarFallback}
                                             </AvatarFallback>
                                         )}
                                     </Avatar>
-                                    <span className="text-sm tempo-mono font-medium truncate max-w-[120px] hidden lg:block" title={displayName}>
+                                    <span className="tempo-text-action truncate max-w-[120px] hidden lg:block" title={displayName}>
                                         {displayName}
                                     </span>
                                     <ChevronsUpDown className="h-3 w-3 opacity-30" />
@@ -487,15 +487,15 @@ export function Header({ organizations = [] }: HeaderProps) {
                                             {avatarUrl ? (
                                                 <AvatarImage src={avatarUrl} alt={displayName} />
                                             ) : (
-                                                <AvatarFallback className="bg-background tempo-mono tempo-muted text-sm font-medium tempo-border">
+                                                <AvatarFallback className="bg-background text-[10px] uppercase tracking-wide font-medium tempo-muted tempo-border">
                                                     {avatarFallback}
                                                 </AvatarFallback>
                                             )}
                                         </Avatar>
                                         <div className="flex flex-col">
-                                            <span className="text-sm tempo-mono tempo-numeric font-bold truncate" title={displayName}>{displayName}</span>
+                                            <span className="text-[13px] font-semibold truncate" title={displayName}>{displayName}</span>
                                             {user?.email && (
-                                                <span className="text-[10px] tempo-mono tempo-numeric tempo-muted truncate" title={user.email}>
+                                                <span className="text-[11px] tempo-mono tempo-muted truncate" title={user.email}>
                                                     {user.email}
                                                 </span>
                                             )}
@@ -508,7 +508,7 @@ export function Header({ organizations = [] }: HeaderProps) {
                                     {/* Profile Section */}
                                     <div className="space-y-2 cursor-pointer group">
                                         <div className="flex items-center justify-between">
-                                            <span className="text-[12px] tempo-numeric tempo-muted group-hover:tempo-blue">Profile</span>
+                                            <span className="tempo-text-action tempo-muted group-hover:tempo-blue">Profile</span>
                                             <ChevronRight className="h-3 w-3 opacity-0 group-hover:opacity-100 transition-opacity tempo-blue" />
                                         </div>
                                     </div>
@@ -517,7 +517,7 @@ export function Header({ organizations = [] }: HeaderProps) {
                                     <div className="tempo-divider-dashed -mx-4" />
                                     <div className="space-y-2 cursor-pointer group">
                                         <div className="flex items-center justify-between">
-                                            <span className="text-[12px] tempo-numeric tempo-muted group-hover:tempo-blue">Settings</span>
+                                            <span className="tempo-text-action tempo-muted group-hover:tempo-blue">Settings</span>
                                             <ChevronRight className="h-3 w-3 opacity-0 group-hover:opacity-100 transition-opacity tempo-blue" />
                                         </div>
                                     </div>
@@ -533,7 +533,7 @@ export function Header({ organizations = [] }: HeaderProps) {
                                         }}
                                     >
                                         <LogOut className="mr-2 h-4 w-4" />
-                                        <span className="font-medium">Log out</span>
+                                        <span className="tempo-text-action">Log out</span>
                                     </Button>
                                 </div>
                             </PopoverContent>
