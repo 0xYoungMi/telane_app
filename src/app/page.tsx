@@ -152,7 +152,7 @@ export default function HomePage() {
 
 
                     {/* Summary Metrics */}
-                    <div className="h-10 grid grid-cols-4 gap-10 px-4 bg-background tempo-t-border rounded-t-xl items-center">
+                    <div className="h-10 grid grid-cols-4 gap-10 px-4 bg-background tempo-t-border items-center">
                         <div className="bg-background flex items-center justify-between">
                             <div className="text-[10px] uppercase tracking-wider tempo-muted font-medium ">Total Runs</div>
                             <div className="text-[11px] font-bold tempo-numeric">0</div>
@@ -174,7 +174,7 @@ export default function HomePage() {
                     {/* Recent Runs Ledger */}
                     <div >
                         {/* Title Block */}
-                        <div className="h-10 px-4 bg-background flex items-center    tempo-t-border rounded-t-xl">
+                        <div className="h-10 px-4 bg-background flex items-center tempo-t-border">
                             <h2 className="text-[13px] tempo-mono font-semibold">Recent Runs</h2>
                         </div>
 
@@ -182,11 +182,11 @@ export default function HomePage() {
                         <Table className="border-separate border-spacing-0 text-sm">
                             <TableHeader className="[&_tr]:border-none">
                                 <TableRow className="hover:bg-transparent border-none">
-                                    <TableHead className="px-4 h-10 tracking-wider tempo-muted text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)] rounded-tl-xl">Period</TableHead>
+                                    <TableHead className="px-4 h-10 tracking-wider tempo-muted text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)]">Period</TableHead>
                                     <TableHead className="px-4 h-10 tracking-wider tempo-muted text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)]">Status</TableHead>
                                     <TableHead className="px-4 h-10 tracking-wider tempo-muted text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)]">Total Items</TableHead>
                                     <TableHead className="px-4 h-10 tracking-wider tempo-muted text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)]">Total Amount</TableHead>
-                                    <TableHead className="px-4 h-10 tracking-wider tempo-muted text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)] rounded-tr-xl">Last Updated</TableHead>
+                                    <TableHead className="px-4 h-10 tracking-wider tempo-muted text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)]">Last Updated</TableHead>
                                 </TableRow>
                             </TableHeader>
                             <TableBody className="[&_tr]:border-none">
@@ -197,7 +197,7 @@ export default function HomePage() {
 
                                 {recentRuns.length === 0 ? (
                                     <TableRow className="hover:bg-transparent border-none">
-                                        <TableCell colSpan={5} className="py-12 text-center text-xs tempo-muted bg-background border-t border-[var(--tempo-border)] rounded-t-xl">
+                                        <TableCell colSpan={5} className="py-12 text-center text-xs tempo-muted bg-background border-t border-[var(--tempo-border)]">
                                             No runs found
                                         </TableCell>
                                     </TableRow>
@@ -205,13 +205,11 @@ export default function HomePage() {
                                     recentRuns.map((run, index) => {
                                         const isFirstRow = index === 0
                                         const borderClass = isFirstRow ? "border-t border-[var(--tempo-border)]" : ""
-                                        const firstCellClass = isFirstRow ? "rounded-tl-xl" : ""
-                                        const lastCellClass = isFirstRow ? "rounded-tr-xl" : ""
 
                                         return (
                                             <React.Fragment key={run.id}>
                                                 <TableRow className="h-12 hover:bg-muted/80 border-none group cursor-pointer">
-                                                    <TableCell className={`px-4 text-[13px] font-medium tempo-numeric ${borderClass} ${firstCellClass}`}>
+                                                    <TableCell className={`px-4 text-[13px] font-medium tempo-numeric ${borderClass}`}>
                                                         {run.period}
                                                     </TableCell>
                                                     <TableCell className={`px-4 ${borderClass}`}>
@@ -229,7 +227,7 @@ export default function HomePage() {
                                                     <TableCell className={`px-4 tempo-numeric text-muted-foreground ${borderClass}`}>
                                                         -
                                                     </TableCell>
-                                                    <TableCell className={`px-4 tempo-numeric text-muted-foreground text-[13px] font-medium ${borderClass} ${lastCellClass}`}>
+                                                    <TableCell className={`px-4 tempo-numeric text-muted-foreground text-[13px] font-medium ${borderClass}`}>
                                                         {new Date(run.updatedAt).toLocaleDateString()}
                                                     </TableCell>
                                                 </TableRow>

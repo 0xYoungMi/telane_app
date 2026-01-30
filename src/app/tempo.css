@@ -1,30 +1,8 @@
 
-@font-face {
-  font-family: "InterVariable";
-  src: url("fonts/InterVariable.woff2") format("woff2-variations");
-  font-weight: 100 900;
-  font-style: normal;
-  font-display: swap;
-}
-
-@font-face {
-  font-family: "InterVariable";
-  src: url("fonts/InterVariable-Italic.woff2") format("woff2-variations");
-  font-weight: 100 900;
-  font-style: italic;
-  font-display: swap;
-}
-
 :root {
   --font-sans: ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
-  --font-mono: ui-monospace, monospace;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
 }
-
-body {
-  font-family: var(--font-sans);
-}
-
-
 
 /* -------------------------
    Color system (Tempo-like)
@@ -122,7 +100,7 @@ body {
    Typography utilities
    ------------------------- */
 .tempo-mono {
-  font-family: var(--font-sans);
+  font-family: var(--font-mono);
   letter-spacing: normal;
 }
 
@@ -138,6 +116,37 @@ body {
 .tempo-final {
   font-weight: 600;
   color: var(--tempo-fg);
+}
+
+/* -------------------------
+   Semantic Text Styles (Unified Spec)
+   ------------------------- */
+.tempo-text-card-title {
+  font-size: 1.125rem; /* text-lg */
+  line-height: 1.75rem;
+  font-weight: 600; /* font-semibold */
+  letter-spacing: -0.025em; /* tracking-tight */
+  color: var(--tempo-fg);
+}
+
+.tempo-text-body {
+  font-size: 0.875rem; /* text-sm */
+  line-height: 1.25rem;
+  color: var(--tempo-fg-muted);
+}
+
+.tempo-text-field-label {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em; /* tracking-wider */
+  font-weight: 500; /* font-medium */
+  color: var(--tempo-fg-muted);
+}
+
+.tempo-text-action {
+  font-size: 13px;
+  font-weight: 500;
+  /* Color is usually determined by button variant */
 }
 
 /* -------------------------
@@ -228,7 +237,7 @@ body {
 }
 
 .tempo-numeric {
-  font-family: "InterVariable", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  font-family: var(--font-mono);
   font-variant-numeric: tabular-nums slashed-zero !important;
   font-feature-settings: "tnum" 1, "zero" 1 !important;
 }

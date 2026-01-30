@@ -12,14 +12,13 @@ import { createClient } from "@/lib/supabase/client"
 import { Organization } from "@/lib/api/org"
 import { useOrgStore } from "@/stores/use-org-store"
 import { useAuth } from "@/components/auth/auth-provider"
-import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
 import { useConnection, useConnect, useDisconnect, useConnectors } from "wagmi"
 import { Actions } from "wagmi/tempo"
 import { tempoConfig } from "../wallet/wagmi.tempo.config"
 import { formatUnits } from "viem"
 import { useSupportedTokensStore } from '@/stores/use-supported-tokens-store'
+import { CreateOrgModal } from "@/components/orgs/create-org-modal"
+
 interface HeaderProps {
     organizations?: Organization[]
 }
@@ -80,10 +79,6 @@ export function Header({ organizations = [] }: HeaderProps) {
     // 创建组织相关状态
     const [showCreateForm, setShowCreateForm] = useState(false)
     const [isCreating, setIsCreating] = useState(false)
-    const [formData, setFormData] = useState({
-        name: '',
-        slug: ''
-    })
 
     const handleLogout = async () => {
         const supabase = createClient()
@@ -98,28 +93,22 @@ export function Header({ organizations = [] }: HeaderProps) {
         setCurrentOrgId(orgId)
     }, [setCurrentOrgId])
 
-    // 处理创建组织表单输入
-    const handleInputChange = (field: 'name' | 'slug', value: string) => {
-        setFormData(prev => ({
-            ...prev,
-            [field]: value
-        }))
-    }
-
     // 处理创建组织表单提交
-    const handleCreateSubmit = async (e: React.FormEvent) => {
-        e.preventDefault()
+    const handleCreateSubmit = async (e: React.FormEvent, data: { name: string; slug: string }) => {
+        // e is handled in modal, but we keep signature for consistency if needed
+        // data comes from the modal
 
-        if (!formData.name.trim() || !formData.slug.trim()) {
+        if (!data.name.trim() || !data.slug.trim()) {
             return
         }
 
         setIsCreating(true)
         try {
+            // TODO: Implement actual create organization logic here
+            // const newOrg = await createOrganization(data) 
 
             // 重置表单并关闭
             setShowCreateForm(false)
-            setFormData({ name: '', slug: '' })
         } catch (error) {
             console.error('Failed to create organization:', error)
         } finally {
@@ -553,62 +542,13 @@ export function Header({ organizations = [] }: HeaderProps) {
                 </div>
             </header>
 
-            {/* 创建组织弹窗 */}
-            {showCreateForm && (
-                <div className="fixed inset-0 bg-background/80 backdrop-blur-sm flex items-center justify-center z-50">
-                    <Card className="w-full max-w-md tempo-popover shadow-none">
-                        <CardHeader className="p-4 tempo-divider">
-                            <CardTitle className="text-base font-bold">Create Organization</CardTitle>
-                            <CardDescription className="text-xs tempo-muted">Enter your organization details</CardDescription>
-                        </CardHeader>
-                        <CardContent className="p-4">
-                            <form onSubmit={handleCreateSubmit} className="space-y-4">
-                                <div className="space-y-1.5">
-                                    <Label htmlFor="name" className="text-xs tempo-muted uppercase tempo-mono">Organization Name</Label>
-                                    <Input
-                                        id="name"
-                                        value={formData.name}
-                                        onChange={(e) => handleInputChange('name', e.target.value)}
-                                        placeholder="Enter organization name"
-                                        disabled={isCreating}
-                                        required
-                                        className="h-8 rounded-sm tempo-border bg-background text-sm"
-                                    />
-                                </div>
-                                <div className="space-y-1.5">
-                                    <Label htmlFor="slug" className="text-xs tempo-muted uppercase tempo-mono">Organization Slug</Label>
-                                    <Input
-                                        id="slug"
-                                        value={formData.slug}
-                                        onChange={(e) => handleInputChange('slug', e.target.value)}
-                                        placeholder="acme-labs"
-                                        disabled={isCreating}
-                                        required
-                                        className="h-8 rounded-sm tempo-border bg-background text-sm font-mono"
-                                    />
-                                    <p className="text-[10px] tempo-muted leading-tight">
-                                        Lowercase, numbers and hyphens only (min 3 characters)
-                                    </p>
-                                </div>
-                                <div className="flex space-x-2 pt-2">
-                                    <Button type="submit" disabled={isCreating} className="flex-1 h-8 rounded-sm bg-foreground text-background hover:bg-foreground/90 text-xs font-bold">
-                                        {isCreating ? 'CREATING...' : 'CREATE'}
-                                    </Button>
-                                    <Button
-                                        type="button"
-                                        variant="ghost"
-                                        onClick={() => setShowCreateForm(false)}
-                                        disabled={isCreating}
-                                        className="flex-1 h-8 rounded-sm tempo-border text-xs font-bold"
-                                    >
-                                        CANCEL
-                                    </Button>
-                                </div>
-                            </form>
-                        </CardContent>
-                    </Card>
-                </div>
-            )}
+            {/* Create Org Modal */}
+            <CreateOrgModal
+                open={showCreateForm}
+                onOpenChange={setShowCreateForm}
+                onSubmit={handleCreateSubmit}
+                isCreating={isCreating}
+            />
         </>
     )
 }

@@ -162,3 +162,89 @@
 
 **本文件为 Payrun UI 的长期约束文档。  
 任何新页面 / 大改动，必须先对照本 Contract 自检。**
+
+---
+
+## 10. 统一文本样式规范表 (Single Source of Truth)
+
+基于对 Header, Sidebar, Homepage, Layout, CreateOrgModal 的扫描，以下是文本样式现状分析与规范建议。
+
+### 10.1 统一文本样式规范表 (Recommended Text Style Specification)
+
+| 语义角色 (Semantic Role) | 推荐 Class 组合 | 允许 tempo-mono? | 备注 |
+| :--- | :--- | :--- | :--- |
+| **App Title** | `text-base font-bold tracking-tight text-foreground` | No | 如 Header 中的 "Payrun" |
+| **Modal / Card Title** | `tempo-text-card-title` | No | 如 CreateOrgModal 标题 |
+| **Section Title** | `text-[13px] font-semibold text-foreground` | **Yes** | 侧边栏、表格上方的标题 |
+| **Field Label (Small)** | `tempo-text-field-label` | **Yes** | 表单标签、Metrics 标签 |
+| **Field Label (Inline)** | `text-[13px] tempo-muted` | **Yes** | 如首页顶部的 "Name:", "Slug:" |
+| **Body / Description** | `tempo-text-body` | No | 解释性文本 |
+| **Data Value / Numeric** | `text-[13px] font-medium tempo-numeric` | **Yes** (Numeric) | 表格数据、金额、统计数字 |
+| **Address / Hash** | `text-[13px] tempo-numeric` | **Yes** (Numeric) | 钱包地址、哈希值 |
+| **Nav Link / Action** | `tempo-text-action` | **Yes** (Nav) | 侧边栏链接、按钮文字 |
+| **Status Tag** | `text-[10px] uppercase tracking-wide font-medium` | No | 状态胶囊或文本 |
+| **Table Header** | `text-[13px] tempo-muted tracking-wider` | **Yes** | 表格列头 |
+
+### 10.2 样式不一致清单 (Inconsistency List)
+
+以下列出代码中偏离上述“推荐规范”或同一语义使用了不同样式的地方。
+
+#### A. 标签 (Label) 样式混乱
+存在 **10px, 11px, 12px, 13px** 多种尺寸，以及是否 **Uppercase/Mono** 的不一致。
+
+*   **CreateOrgModal.tsx:48**
+    *   使用: `text-[11px] uppercase tracking-wider tempo-muted tempo-mono font-medium`
+    *   *差异*: 使用了 11px 和 tempo-mono。
+*   **page.tsx:157 (Summary Metrics)**
+    *   使用: `text-[10px] uppercase tracking-wider tempo-muted font-medium`
+    *   *差异*: 使用了 10px，**未**使用 tempo-mono。
+*   **header.tsx:182 (Org Select Trigger)**
+    *   使用: `text-[10px] tempo-mono tempo-muted uppercase`
+    *   *差异*: 顺序不同，无 tracking-wider。
+*   **header.tsx:317 (Passkey Label)**
+    *   使用: `text-[10px] text-muted-foreground font-medium uppercase tracking-widest`
+    *   *差异*: 使用了 `text-muted-foreground` 而非 `tempo-muted`，tracking 为 `widest`。
+*   **header.tsx:329 (Address Label)**
+    *   使用: `text-[12px] tempo-numeric tempo-muted`
+    *   *差异*: 使用了 12px 和 `tempo-numeric`（通常用于数字而非标签），未大写。
+
+#### B. 区域标题 (Section Title) 不一致
+*   **sidebar.tsx:22 ("Navigation")**
+    *   使用: `text-[13px] tempo-muted tempo-mono`
+    *   *差异*: 颜色为 Muted。
+*   **page.tsx:178 ("Recent Runs")**
+    *   使用: `text-[13px] tempo-mono font-semibold`
+    *   *差异*: 颜色为默认 (Foreground)，字重为 Semibold。
+*   **header.tsx:316 ("Execution Identity")**
+    *   使用: `text-sm font-bold`
+    *   *差异*: 使用了 text-sm 和 Bold，非 Mono。
+
+#### C. 数据值 (Values) 与 数字 (Numeric) 不一致
+*   **page.tsx:158 (Metrics Value)**
+    *   使用: `text-[11px] font-bold tempo-numeric`
+    *   *差异*: 尺寸较小 (11px)，字重 Bold。
+*   **page.tsx:212 (Table Period)**
+    *   使用: `text-[13px] font-medium tempo-numeric`
+    *   *现状*: 符合推荐。
+*   **header.tsx:342 (Address Display)**
+    *   使用: `text-[15px] tempo-numeric text-foreground/90`
+    *   *差异*: 尺寸较大 (15px)。
+*   **page.tsx:114 (Org Name Value)**
+    *   使用: `text-[13px] font-semibold tempo-mono`
+    *   *差异*: 使用了 `tempo-mono` 而非 `tempo-numeric`（虽类似但语义不同），字重 Semibold。
+
+#### D. 导航与按钮 (Nav & Action)
+*   **sidebar.tsx:35 (Nav Link)**
+    *   使用: `tempo-mono h-9 text-[13px] ... font-medium`
+    *   *现状*: 使用了 Mono 字体。
+*   **header.tsx:259 (Create New Org)**
+    *   使用: `font-medium` (继承 text-sm)
+    *   *差异*: 未使用 `text-[13px]` 或 Mono，与侧边栏不一致。
+
+#### E. 状态文本 (Status)
+*   **page.tsx:216 (Run Status)**
+    *   使用: `text-[10px] font-medium uppercase tracking-wide`
+    *   *现状*: 规范。
+*   **header.tsx:390 (Network Status)**
+    *   使用: `text-xs font-bold text-foreground`
+    *   *差异*: 使用了 text-xs (12px) 和 Bold，未大写。
