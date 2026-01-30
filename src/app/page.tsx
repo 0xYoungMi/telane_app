@@ -22,6 +22,7 @@ export default function HomePage() {
         organizationsLoaded,
         refreshOrganizations
     } = useOrgStore()
+    
     const [onboardingDismissed, setOnboardingDismissed] = useState(false)
 
     const shouldShowOnboarding =
@@ -93,6 +94,7 @@ export default function HomePage() {
 
 
     const currentOrg = organizations?.find(org => org.id === currentOrgId)
+
     return (
         authLoading
             ? <Layout>

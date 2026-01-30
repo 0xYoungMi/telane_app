@@ -171,7 +171,7 @@ export function Header({ organizations = [] }: HeaderProps) {
             <header className="h-14 bg-background border-b tempo-border flex items-center justify-between px-6 sticky top-0 z-50">
                 <div className="flex items-center gap-4">
                     <div className="flex items-center gap-2 mr-2">
-                        <div className="h-7 w-7 rounded-sm bg-foreground flex items-center justify-center">
+                        <div className="h-8 w-8 rounded-sm bg-foreground flex items-center justify-center">
                             <span className="text-background font-bold text-sm leading-none">P</span>
                         </div>
                         <h1 className="text-base font-bold tracking-tight text-foreground hidden sm:block">Payrun</h1>
@@ -267,7 +267,7 @@ export function Header({ organizations = [] }: HeaderProps) {
                                         }}
                                     >
                                         <PlusCircle className="mr-2 h-4 w-4 opacity-50 group-hover:opacity-100" />
-                                        <span className="font-semibold">Create New Organization</span>
+                                        <span className="font-medium">Create New Organization</span>
                                     </Button>
                                     <Button
                                         variant="ghost"
@@ -278,7 +278,7 @@ export function Header({ organizations = [] }: HeaderProps) {
                                         }}
                                     >
                                         <Link className="mr-2 h-4 w-4 opacity-50 group-hover:opacity-100" />
-                                        <span className="font-semibold">Join Organization</span>
+                                        <span className="font-medium">Join Organization</span>
                                     </Button>
                                 </div>
                             </div>
@@ -291,7 +291,7 @@ export function Header({ organizations = [] }: HeaderProps) {
                         <PopoverTrigger asChild>
                             {isConnected ? (
                                 <Button
-                                    variant="outline"
+                                    variant="ghost"
                                     size="sm"
                                     className="h-8 px-3 flex items-center gap-2 rounded-md tempo-border bg-background hover:bg-transparent group"
                                 >
@@ -306,7 +306,7 @@ export function Header({ organizations = [] }: HeaderProps) {
                                 </Button>
                             ) : (
                                 <Button
-                                    variant="outline"
+                                    variant="ghost"
                                     size="sm"
                                     className="h-8 px-3 flex items-center gap-2 rounded-md hover:bg-transparent"
                                 >
@@ -316,7 +316,7 @@ export function Header({ organizations = [] }: HeaderProps) {
                                 </Button>
                             )}
                         </PopoverTrigger>
-                        <PopoverContent className="w-72 p-0 tempo-border tempo-popover shadow-none rounded-xl " align="end">
+                        <PopoverContent className="w-72 p-0 tempo-popover shadow-none rounded-xl " align="end">
                             {/* Header Section */}
                             <div className="p-4 bg-background">
                                 <div className="flex items-center gap-3">
@@ -434,7 +434,7 @@ export function Header({ organizations = [] }: HeaderProps) {
                                                 disabled={connect.isPending}
                                             >
                                                 <PlusCircle className="mr-2 h-4 w-4 opacity-50 group-hover:opacity-100" />
-                                                <span className="font-semibold">Create Passkey</span>
+                                                <span className="font-medium">Create Passkey</span>
                                             </Button>
                                             <Button
                                                 variant="ghost"
@@ -446,7 +446,7 @@ export function Header({ organizations = [] }: HeaderProps) {
                                                 disabled={connect.isPending}
                                             >
                                                 <Fingerprint className="mr-2 h-4 w-4 opacity-50 group-hover:opacity-100" />
-                                                <span className="font-semibold">Sign in with Passkey</span>
+                                                <span className="font-medium">Sign in with Passkey</span>
                                             </Button>
                                         </div>
 
@@ -475,11 +475,11 @@ export function Header({ organizations = [] }: HeaderProps) {
                                     size="sm"
                                     className="flex items-center gap-2 px-3 hover:bg-transparent rounded-md h-8 group"
                                 >
-                                    <Avatar className="h-7 w-7 rounded-full tempo-border">
+                                    <Avatar className="h-5 w-5 rounded-full tempo-border">
                                         {avatarUrl ? (
                                             <AvatarImage src={avatarUrl} alt={displayName} />
                                         ) : (
-                                            <AvatarFallback className="bg-background tempo-mono tempo-muted text-sm font-medium tempo-border">
+                                            <AvatarFallback className="bg-background tempo-mono tempo-muted tempo-mono tempo-border">
                                                 {avatarFallback}
                                             </AvatarFallback>
                                         )}
@@ -487,6 +487,7 @@ export function Header({ organizations = [] }: HeaderProps) {
                                     <span className="text-sm font-medium truncate max-w-[120px] hidden lg:block" title={displayName}>
                                         {displayName}
                                     </span>
+                                    <ChevronsUpDown className="h-3 w-3 opacity-30" />
                                 </Button>
                             </PopoverTrigger>
                             <PopoverContent className="w-56 p-0 tempo-popover shadow-none rounded-xl" align="end">
@@ -543,7 +544,7 @@ export function Header({ organizations = [] }: HeaderProps) {
                                         }}
                                     >
                                         <LogOut className="mr-2 h-4 w-4" />
-                                        <span className="font-semibold">Log out</span>
+                                        <span className="font-medium">Log out</span>
                                     </Button>
                                 </div>
                             </PopoverContent>

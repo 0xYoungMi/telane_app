@@ -5,7 +5,6 @@ import "./tempo.css"
 import { AuthProvider } from "@/components/auth/auth-provider"
 import { AppGuard } from "@/components/auth/app-guard"
 import { WalletProvider } from "@/components/wallet/wallet-provider"
-import { BindWalletModal } from "@/components/wallet/bind-wallet-modal"
 
 
 export const metadata: Metadata = {
@@ -25,7 +24,6 @@ export default function RootLayout({
           <WalletProvider>
             <AppGuard>
               {children}
-              <BindWalletModal />
             </AppGuard>
           </WalletProvider>
         </AuthProvider>
