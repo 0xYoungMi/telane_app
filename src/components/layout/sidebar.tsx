@@ -1,7 +1,9 @@
 "use client"
 
+import React from "react"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
+import { cn } from "@/lib/utils"
 
 const navigation = [
     { name: "Runs", href: "/runs" },
@@ -14,21 +16,37 @@ export function Sidebar() {
     const pathname = usePathname()
 
     return (
-        <div className="w-64 h-full bg-background border-r border-border flex flex-col">
-            <nav className="flex-1 px-4 py-6 space-y-1">
-                {navigation.map((item) => (
-                    <Link
-                        key={item.name}
-                        href={item.href}
-                        className={`block px-3 py-2 text-sm font-medium rounded-md transition-colors ${pathname === item.href
-                            ? "bg-primary text-primary-foreground"
-                            : "text-muted-foreground hover:text-foreground hover:bg-accent"
-                            }`}
-                    >
-                        {item.name}
-                    </Link>
-                ))}
-            </nav>
+        <div className="w-64 h-full bg-background tempo-border rounded-xl flex flex-col overflow-hidden">
+            {/* Sidebar Header Section */}
+            <div className="p-4 bg-background">
+                <div className="text-[13px] tempo-muted tempo-mono">
+                    Navigation
+                </div>
+            </div>
+
+            {/* Sidebar Body Section */}
+            <div className="flex-1 bg-background tempo-t-border rounded-t-xl">
+                <nav className="py-4 px-2 space-y-1">
+                    {navigation.map((item, index) => (
+                        <React.Fragment key={item.name}>
+                            <Link
+                                href={item.href}
+                                className={cn(
+                                    "flex items-center pl-2 tempo-mono h-9 text-[13px] rounded-md transition-colors font-medium",
+                                    pathname === item.href
+                                        ? "bg-muted/60 text-foreground"
+                                        : "text-muted-foreground hover:tempo-blue hover:bg-muted/40"
+                                )}
+                            >
+                                {item.name}
+                            </Link>
+                            {index < navigation.length - 1 && (
+                                <div className="tempo-divider-dashed -mx-4" />
+                            )}
+                        </React.Fragment>
+                    ))}
+                </nav>
+            </div>
         </div>
     )
 }

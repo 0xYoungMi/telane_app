@@ -168,7 +168,7 @@ export function Header({ organizations = [] }: HeaderProps) {
 
     return (
         <>
-            <header className="h-14 bg-background border-b tempo-border flex items-center justify-between px-6 sticky top-0 z-50">
+            <header className="sticky top-0 bg-background flex items-center justify-between px-[24px] min-[1240px]:px-[84px] pt-[36px] min-[1240px]:pt-[48px] min-h-16 select-none relative z-[1]">
                 <div className="flex items-center gap-4">
                     <div className="flex items-center gap-2 mr-2">
                         <div className="h-8 w-8 rounded-sm bg-foreground flex items-center justify-center">
@@ -296,7 +296,7 @@ export function Header({ organizations = [] }: HeaderProps) {
                                     className="h-8 px-3 flex items-center gap-2 rounded-md tempo-border bg-background hover:bg-transparent group"
                                 >
                                     <Fingerprint className="h-4 w-4 text-foreground" />
-                                    <span className="text-sm tempo-numeric font-medium">
+                                    <span className="text-sm tempo-mono tempo-numeric font-medium">
                                         {formatAddress(address)}
                                     </span>
                                     <div className="px-1.5 py-0.5 rounded-sm tempo-border text-[10px] tempo-mono tempo-muted uppercase">
@@ -311,7 +311,7 @@ export function Header({ organizations = [] }: HeaderProps) {
                                     className="h-8 px-3 flex items-center gap-2 rounded-md hover:bg-transparent"
                                 >
                                     <Fingerprint className="h-4 w-4 text-muted-foreground" />
-                                    <span className="text-sm font-medium">Passkey</span>
+                                    <span className="text-sm tempo-mono font-medium">Passkey</span>
                                     <ChevronsUpDown className="h-3 w-3 opacity-30" />
                                 </Button>
                             )}
@@ -484,7 +484,7 @@ export function Header({ organizations = [] }: HeaderProps) {
                                             </AvatarFallback>
                                         )}
                                     </Avatar>
-                                    <span className="text-sm font-medium truncate max-w-[120px] hidden lg:block" title={displayName}>
+                                    <span className="text-sm tempo-mono font-medium truncate max-w-[120px] hidden lg:block" title={displayName}>
                                         {displayName}
                                     </span>
                                     <ChevronsUpDown className="h-3 w-3 opacity-30" />
@@ -504,7 +504,7 @@ export function Header({ organizations = [] }: HeaderProps) {
                                             )}
                                         </Avatar>
                                         <div className="flex flex-col">
-                                            <span className="text-sm font-bold truncate" title={displayName}>{displayName}</span>
+                                            <span className="text-sm tempo-mono tempo-numeric font-bold truncate" title={displayName}>{displayName}</span>
                                             {user?.email && (
                                                 <span className="text-[10px] tempo-mono tempo-numeric tempo-muted truncate" title={user.email}>
                                                     {user.email}
