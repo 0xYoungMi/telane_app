@@ -1,13 +1,14 @@
 "use client"
 
+import React from "react"
 import { useEffect, useState } from "react"
 import { useAuth } from "@/components/auth/auth-provider"
 import { Layout } from "@/components/layout/layout"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { Copy } from "lucide-react"
 
-import { listRuns, Run } from "@/lib/api/runs"
+import { listRuns, Run, PayrollRunStatus } from "@/lib/api/runs"
 import { useOrgStore } from "@/stores/use-org-store"
 import { OnboardingModal } from "@/components/onboarding/onboarding-modal"
 
@@ -102,109 +103,150 @@ export default function HomePage() {
             </Layout>
             : <Layout>
                 {/* Dashboard Content */}
-                <div className="space-y-6">
-                    <div className="flex justify-between items-center">
-                        <div>
-                            <h1 className="text-xl font-bold text-foreground">
-                                {currentOrg ? currentOrg.name : 'Organization'}
-                            </h1>
+                <div className=" ">
+
+                    <div className="flex-1">
+                        <div className="h-10 flex items-center justify-between px-4 bg-background">
+                            <div className="flex items-center gap-2">
+                                <span className="text-[13px] tempo-muted tempo-mono">
+                                    Name:
+                                </span>
+                                <span className="text-[13px] font-semibold tempo-mono">
+                                    {currentOrg ? currentOrg.name : 'Organization'}
+                                </span>
+                                {currentOrg && (
+                                    <Button
+                                        variant="ghost"
+                                        size="icon"
+                                        className="h-4 w-4 cursor-pointer"
+                                        onClick={() => {
+                                            navigator.clipboard.writeText(currentOrg.name || "")
+                                        }}
+                                    >
+                                        <Copy className="h-3 w-3" />
+                                    </Button>
+                                )}
+                            </div>
                             {currentOrg && (
-                                <div className="flex items-center gap-2 mt-1">
-                                    <span className="text-[10px] tempo-mono tempo-muted">
-                                        {currentOrg.id}
+                                <div className="flex items-center gap-2">
+                                    <span className="text-[13px] tempo-muted tempo-mono">
+                                        Slug:
                                     </span>
-                                    <span className="text-[10px] uppercase tracking-wider tempo-muted px-1.5 py-0.5 rounded-sm bg-muted/40">
+                                    <span className="text-[13px] tracking-wider font-semibold py-0.5 rounded-sm bg-muted/40">
                                         {currentOrg.slug}
                                     </span>
+                                    <Button
+                                        variant="ghost"
+                                        size="icon"
+                                        className="h-4 w-4 cursor-pointer"
+                                        onClick={() => {
+                                            navigator.clipboard.writeText(currentOrg.slug || "")
+                                        }}
+                                    >
+                                        <Copy className="h-3 w-3" />
+                                    </Button>
                                 </div>
                             )}
                         </div>
                     </div>
 
-                    {/* Summary Cards */}
-                    <div className="grid grid-cols-4 gap-6">
-                        <Card className="shadow-none rounded-xl tempo-border bg-background">
-                            <CardHeader className="pb-2">
-                                <CardTitle className="text-[10px] uppercase tracking-wider tempo-muted font-medium">Total Runs</CardTitle>
-                            </CardHeader>
-                            <CardContent>
-                                <div className="text-2xl font-bold tempo-numeric">0</div>
-                            </CardContent>
-                        </Card>
-                        <Card className="shadow-none rounded-xl tempo-border bg-background">
-                            <CardHeader className="pb-2">
-                                <CardTitle className="text-[10px] uppercase tracking-wider tempo-muted font-medium">Total Items</CardTitle>
-                            </CardHeader>
-                            <CardContent>
-                                <div className="text-2xl font-bold tempo-numeric">0</div>
-                            </CardContent>
-                        </Card>
-                        <Card className="shadow-none rounded-xl tempo-border bg-background">
-                            <CardHeader className="pb-2">
-                                <CardTitle className="text-[10px] uppercase tracking-wider tempo-muted font-medium">Total Amount</CardTitle>
-                            </CardHeader>
-                            <CardContent>
-                                <div className="text-2xl font-bold tempo-numeric">$0</div>
-                            </CardContent>
-                        </Card>
-                        <Card className="shadow-none rounded-xl tempo-border bg-background">
-                            <CardHeader className="pb-2">
-                                <CardTitle className="text-[10px] uppercase tracking-wider tempo-muted font-medium">Last Activity</CardTitle>
-                            </CardHeader>
-                            <CardContent>
-                                <div className="text-sm tempo-muted tempo-numeric">Never</div>
-                            </CardContent>
-                        </Card>
+
+                    {/* Summary Metrics */}
+                    <div className="h-10 grid grid-cols-4 gap-10 px-4 bg-background tempo-t-border rounded-t-xl items-center">
+                        <div className="bg-background flex items-center justify-between">
+                            <div className="text-[10px] uppercase tracking-wider tempo-muted font-medium ">Total Runs</div>
+                            <div className="text-[11px] font-bold tempo-numeric">0</div>
+                        </div>
+                        <div className="bg-background flex items-center justify-between">
+                            <div className="text-[10px] uppercase tracking-wider tempo-muted font-medium ">Total Items</div>
+                            <div className="text-[11px] font-bold tempo-numeric">0</div>
+                        </div>
+                        <div className="bg-background flex items-center justify-between">
+                            <div className="text-[10px] uppercase tracking-wider tempo-muted font-medium ">Total Amount</div>
+                            <div className="text-[11px] font-bold tempo-numeric">$0</div>
+                        </div>
+                        <div className="bg-background flex items-center justify-between">
+                            <div className="text-[10px] uppercase tracking-wider tempo-muted font-medium ">Last Activity</div>
+                            <div className="text-[11px] tempo-muted tempo-numeric">Never</div>
+                        </div>
                     </div>
 
-                    {/* Recent Runs Table */}
-                    <Card className="shadow-none rounded-xl tempo-border bg-background">
-                        <CardHeader className="border-b tempo-border pb-4">
-                            <CardTitle className="text-sm font-bold">Recent Runs</CardTitle>
-                        </CardHeader>
-                        <CardContent className="p-0">
-                            <Table>
-                                <TableHeader>
-                                    <TableRow className="hover:bg-transparent border-b tempo-border">
-                                        <TableHead className="h-10 text-[10px] uppercase tracking-wider tempo-muted pl-6">Period</TableHead>
-                                        <TableHead className="h-10 text-[10px] uppercase tracking-wider tempo-muted">Status</TableHead>
-                                        <TableHead className="h-10 text-[10px] uppercase tracking-wider tempo-muted">Total Items</TableHead>
-                                        <TableHead className="h-10 text-[10px] uppercase tracking-wider tempo-muted">Total Amount</TableHead>
-                                        <TableHead className="h-10 text-[10px] uppercase tracking-wider tempo-muted">Last Updated</TableHead>
-                                        <TableHead className="h-10 text-[10px] uppercase tracking-wider tempo-muted text-right pr-6">Actions</TableHead>
+                    {/* Recent Runs Ledger */}
+                    <div >
+                        {/* Title Block */}
+                        <div className="h-10 px-4 bg-background flex items-center    tempo-t-border rounded-t-xl">
+                            <h2 className="text-[13px] tempo-mono font-semibold">Recent Runs</h2>
+                        </div>
+
+                        {/* Table Block */}
+                        <Table className="border-separate border-spacing-0 text-sm">
+                            <TableHeader className="[&_tr]:border-none">
+                                <TableRow className="hover:bg-transparent border-none">
+                                    <TableHead className="px-4 h-10 tracking-wider tempo-muted text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)] rounded-tl-xl">Period</TableHead>
+                                    <TableHead className="px-4 h-10 tracking-wider tempo-muted text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)]">Status</TableHead>
+                                    <TableHead className="px-4 h-10 tracking-wider tempo-muted text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)]">Total Items</TableHead>
+                                    <TableHead className="px-4 h-10 tracking-wider tempo-muted text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)]">Total Amount</TableHead>
+                                    <TableHead className="px-4 h-10 tracking-wider tempo-muted text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)] rounded-tr-xl">Last Updated</TableHead>
+                                </TableRow>
+                            </TableHeader>
+                            <TableBody className="[&_tr]:border-none">
+                                {/* Spacer Row */}
+                                {/* <TableRow className="h-3 hover:bg-transparent border-none">
+                                    <TableCell colSpan={6} className="p-0 border-none bg-transparent" />
+                                </TableRow> */}
+
+                                {recentRuns.length === 0 ? (
+                                    <TableRow className="hover:bg-transparent border-none">
+                                        <TableCell colSpan={5} className="py-12 text-center text-xs tempo-muted bg-background border-t border-[var(--tempo-border)] rounded-t-xl">
+                                            No runs found
+                                        </TableCell>
                                     </TableRow>
-                                </TableHeader>
-                                <TableBody>
-                                    {recentRuns.length === 0 ? (
-                                        <TableRow className="hover:bg-transparent">
-                                            <TableCell colSpan={6} className="text-center text-xs tempo-muted py-12">
-                                                No runs found
-                                            </TableCell>
-                                        </TableRow>
-                                    ) : (
-                                        recentRuns.map((run) => (
-                                            <TableRow key={run.id} className="hover:bg-muted/40 border-b tempo-border text-sm">
-                                                <TableCell className="pl-6 font-medium tempo-numeric">{run.period}</TableCell>
-                                                <TableCell>
-                                                    <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-medium bg-muted text-muted-foreground uppercase tracking-wide">
-                                                        {run.status}
-                                                    </span>
-                                                </TableCell>
-                                                <TableCell className="tempo-numeric text-muted-foreground">-</TableCell>
-                                                <TableCell className="tempo-numeric text-muted-foreground">-</TableCell>
-                                                <TableCell className="tempo-numeric text-muted-foreground">{new Date(run.updatedAt).toLocaleDateString()}</TableCell>
-                                                <TableCell className="text-right pr-6">
-                                                    <Button variant="ghost" size="sm" className="h-7 text-xs px-2 hover:bg-muted">
-                                                        View
-                                                    </Button>
-                                                </TableCell>
-                                            </TableRow>
-                                        ))
-                                    )}
-                                </TableBody>
-                            </Table>
-                        </CardContent>
-                    </Card>
+                                ) : (
+                                    recentRuns.map((run, index) => {
+                                        const isFirstRow = index === 0
+                                        const borderClass = isFirstRow ? "border-t border-[var(--tempo-border)]" : ""
+                                        const firstCellClass = isFirstRow ? "rounded-tl-xl" : ""
+                                        const lastCellClass = isFirstRow ? "rounded-tr-xl" : ""
+
+                                        return (
+                                            <React.Fragment key={run.id}>
+                                                <TableRow className="h-12 hover:bg-muted/80 border-none group cursor-pointer">
+                                                    <TableCell className={`px-4 text-[13px] font-medium tempo-numeric ${borderClass} ${firstCellClass}`}>
+                                                        {run.period}
+                                                    </TableCell>
+                                                    <TableCell className={`px-4 ${borderClass}`}>
+                                                        <span className={`inline-flex items-center text-[10px] font-medium uppercase tracking-wide ${run.status === PayrollRunStatus.SETTLED ? 'tempo-status-success' :
+                                                            run.status === PayrollRunStatus.FAILED ? 'tempo-status-error' :
+                                                                (run.status === PayrollRunStatus.EXECUTING || run.status === PayrollRunStatus.SUBMITTED) ? 'tempo-status-warning' :
+                                                                    'tempo-status-neutral'
+                                                            }`}>
+                                                            {run.status}
+                                                        </span>
+                                                    </TableCell>
+                                                    <TableCell className={`px-4 tempo-numeric text-muted-foreground ${borderClass}`}>
+                                                        -
+                                                    </TableCell>
+                                                    <TableCell className={`px-4 tempo-numeric text-muted-foreground ${borderClass}`}>
+                                                        -
+                                                    </TableCell>
+                                                    <TableCell className={`px-4 tempo-numeric text-muted-foreground text-[13px] font-medium ${borderClass} ${lastCellClass}`}>
+                                                        {new Date(run.updatedAt).toLocaleDateString()}
+                                                    </TableCell>
+                                                </TableRow>
+                                                {index < recentRuns.length - 1 && (
+                                                    <tr>
+                                                        <td colSpan={5} className="p-0">
+                                                            <div className="tempo-divider-dashed" />
+                                                        </td>
+                                                    </tr>
+                                                )}
+                                            </React.Fragment>
+                                        )
+                                    })
+                                )}
+                            </TableBody>
+                        </Table>
+                    </div>
 
 
                     <OnboardingModal

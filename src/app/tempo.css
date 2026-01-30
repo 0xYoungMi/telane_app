@@ -42,10 +42,13 @@ body {
   --tempo-border-strong: oklch(0.82 0 0);
 
   /* Semantic accents (text only) */
-  --tempo-success: oklch(0.62 0.11 150);
+  /* --tempo-success: oklch(0.62 0.11 150); */
+  --tempo-success: rgb(48, 164, 108);
   --tempo-warning: oklch(0.72 0.16 85);
   --tempo-error: oklch(0.577 0.245 27.325);
+  
   --tempo-blue: rgb(59, 130, 246);
+  --tempo-green: rgb(48, 164, 108);
 
   /* Focus / ring */
   --tempo-ring: oklch(0.708 0 0);
@@ -232,4 +235,25 @@ body {
 
 .tempo-divider-dashed {
   border-bottom: 1px dashed var(--tempo-border);
+}
+
+/* Status text helpers */
+.tempo-status-neutral {
+  color: var(--tempo-fg-muted);
+}
+
+.tempo-status-success {
+  color: var(--tempo-success);
+}
+
+.tempo-status-warning {
+  color: var(--tempo-warning);
+}
+
+.tempo-status-error {
+  color: var(--tempo-error);
+}
+
+.tempo-status-error-soft {
+  color: oklch(0.62 0.18 30);
 }

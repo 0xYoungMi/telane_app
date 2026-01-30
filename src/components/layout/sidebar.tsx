@@ -18,7 +18,7 @@ export function Sidebar() {
     return (
         <div className="w-64 h-full bg-background tempo-border rounded-xl flex flex-col overflow-hidden">
             {/* Sidebar Header Section */}
-            <div className="p-4 bg-background">
+            <div className="h-10 px-4 bg-background  flex items-center ">
                 <div className="text-[13px] tempo-muted tempo-mono">
                     Navigation
                 </div>
@@ -26,7 +26,7 @@ export function Sidebar() {
 
             {/* Sidebar Body Section */}
             <div className="flex-1 bg-background tempo-t-border rounded-t-xl">
-                <nav className="py-4 px-2 space-y-1">
+                <nav className="p-2 space-y-1">
                     {navigation.map((item, index) => (
                         <React.Fragment key={item.name}>
                             <Link

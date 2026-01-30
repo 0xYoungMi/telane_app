@@ -21,11 +21,11 @@ export function Layout({ children }: LayoutProps) {
                     <Sidebar />
                     <main className="flex-1 overflow-hidden bg-background tempo-border rounded-xl">
                         <div className="h-full overflow-y-auto">
-                            <div className="p-6">
-                                <div className="max-w-7xl mx-auto">
-                                    {children}
-                                </div>
+
+                            <div className="max-w-7xl mx-auto">
+                                {children}
                             </div>
+
                         </div>
                     </main>
                 </div>
