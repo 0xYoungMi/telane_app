@@ -3,6 +3,7 @@ import { createUserOrgStore } from './org-store'
 import { registerStoreForReset } from './reset-stores'
 import { useAuth } from '@/components/auth/auth-provider'
 import { fetchOrganizations, ensureOrganizations, Organization } from '@/lib/api/org'
+import dayjs from 'dayjs'
 
 // 模块级单例
 let globalOrgStore: ReturnType<typeof createUserOrgStore> | null = null
@@ -125,7 +126,8 @@ export const useOrgStore = () => {
         refreshInFlight = (async () => {
             try {
                 const orgs = await fetchOrganizations()
-                setOrganizations(orgs)
+                const sortedOrgs = orgs.sort((a, b) => dayjs(a.created_at).isBefore(dayjs(b.created_at)) ? 1 : -1)
+                setOrganizations(sortedOrgs)
                 setOrganizationsLoaded(true)
             } catch (error) {
                 console.error('Failed to refresh organizations:', error)

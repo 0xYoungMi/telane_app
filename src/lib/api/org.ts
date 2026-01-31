@@ -6,7 +6,6 @@ export interface Organization {
     name: string
     slug: string
     created_at: string
-    updated_at: string
 }
 
 export interface CreateOrganizationPayload {
@@ -15,6 +14,10 @@ export interface CreateOrganizationPayload {
 
 export interface JoinOrganizationPayload {
     slugOrName: string
+}
+
+export interface SubmitJoinRequestPayload {
+    message?: string
 }
 
 export async function fetchOrganizations(): Promise<Organization[]> {
@@ -33,7 +36,21 @@ export async function createOrganization(payload: CreateOrganizationPayload): Pr
 }
 
 export async function joinOrganization(payload: JoinOrganizationPayload): Promise<Organization> {
-    return apiClient.post<Organization>('/organizations/join', payload)
+    const org = await fetchOrganizationBySlug(payload.slugOrName)
+    await submitJoinRequest(org.id, {})
+    // TODO: return the organization after the join request is approved
+    return org
+}
+
+export async function submitJoinRequest(orgId: string, payload: SubmitJoinRequestPayload): Promise<{ id: string }> {
+    return apiClient.post<{ id: string }>(`/orgs/${orgId}/join-requests`, payload)
+}
+
+export async function fetchOrganizationBySlug(slug: string): Promise<Organization> {
+    return requestOnce(
+        `fetchOrganizationBySlug:${slug}`,
+        () => apiClient.get<Organization>(`/organizations/slug/${slug}`),
+    )
 }
 
 

@@ -18,6 +18,7 @@ import { tempoConfig } from "../wallet/wagmi.tempo.config"
 import { formatUnits } from "viem"
 import { useSupportedTokensStore } from '@/stores/use-supported-tokens-store'
 import { CreateOrgModal } from "@/components/orgs/create-org-modal"
+import { JoinOrgModal } from "@/components/orgs/join-org-modal"
 
 interface HeaderProps {
     organizations?: Organization[]
@@ -78,7 +79,7 @@ export function Header({ organizations = [] }: HeaderProps) {
 
     // 创建组织相关状态
     const [showCreateForm, setShowCreateForm] = useState(false)
-    const [isCreating, setIsCreating] = useState(false)
+    const [showJoinOrgForm, setShowJoinOrgForm] = useState(false)
 
     const handleLogout = async () => {
         const supabase = createClient()
@@ -93,28 +94,6 @@ export function Header({ organizations = [] }: HeaderProps) {
         setCurrentOrgId(orgId)
     }, [setCurrentOrgId])
 
-    // 处理创建组织表单提交
-    const handleCreateSubmit = async (e: React.FormEvent, data: { name: string; slug: string }) => {
-        // e is handled in modal, but we keep signature for consistency if needed
-        // data comes from the modal
-
-        if (!data.name.trim() || !data.slug.trim()) {
-            return
-        }
-
-        setIsCreating(true)
-        try {
-            // TODO: Implement actual create organization logic here
-            // const newOrg = await createOrganization(data) 
-
-            // 重置表单并关闭
-            setShowCreateForm(false)
-        } catch (error) {
-            console.error('Failed to create organization:', error)
-        } finally {
-            setIsCreating(false)
-        }
-    }
 
     const [orgOpen, setOrgOpen] = useState(false)
     const [passkeyOpen, setPasskeyOpen] = useState(false)
@@ -262,7 +241,7 @@ export function Header({ organizations = [] }: HeaderProps) {
                                         variant="ghost"
                                         className="w-full justify-start h-9 px-2 text-foreground hover:text-foreground hover:bg-muted/60"
                                         onClick={() => {
-                                            // TODO: Implement join organization logic
+                                            setShowJoinOrgForm(true)
                                             setOrgOpen(false)
                                         }}
                                     >
@@ -546,8 +525,11 @@ export function Header({ organizations = [] }: HeaderProps) {
             <CreateOrgModal
                 open={showCreateForm}
                 onOpenChange={setShowCreateForm}
-                onSubmit={handleCreateSubmit}
-                isCreating={isCreating}
+            />
+            {/* Join Org Modal */}
+            <JoinOrgModal
+                open={showJoinOrgForm}
+                onOpenChange={setShowJoinOrgForm}
             />
         </>
     )
