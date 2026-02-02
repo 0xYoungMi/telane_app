@@ -7,7 +7,8 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Button } from "@/components/ui/button"
 import { Loader2 } from "lucide-react"
-import { fetchOrganizationBySlug, submitJoinRequest, Organization } from "@/lib/api/org"
+import { fetchOrganizationBySlug, submitJoinRequest, listMyJoinRequests, Organization } from "@/lib/api/org"
+import { useOrgStore } from "@/stores/use-org-store"
 
 interface JoinOrgModalProps {
     open: boolean
@@ -27,9 +28,11 @@ export type LookupStatus =
     typeof LookupStatus[keyof typeof LookupStatus]
 
 export function JoinOrgModal({ open, onOpenChange, onSuccess }: JoinOrgModalProps) {
+    const { organizations, organizationsLoaded } = useOrgStore()
     const [slug, setSlug] = React.useState('')
     const [lookupStatus, setLookupStatus] = React.useState<LookupStatus>(LookupStatus.Idle)
     const [orgPreview, setOrgPreview] = React.useState<Omit<Organization, 'role'> | null>(null)
+    const [relationStatus, setRelationStatus] = React.useState<'none' | 'member' | 'pending'>('none')
     const [message, setMessage] = React.useState('')
     const [isSubmitting, setIsSubmitting] = React.useState(false)
 
@@ -40,17 +43,43 @@ export function JoinOrgModal({ open, onOpenChange, onSuccess }: JoinOrgModalProp
             setMessage('')
             setLookupStatus(LookupStatus.Idle)
             setOrgPreview(null)
+            setRelationStatus('none')
             setIsSubmitting(false)
         }
     }, [open])
 
     const performLookup = async (targetSlug: string) => {
         setLookupStatus(LookupStatus.Loading)
+        setRelationStatus('none')
         try {
             const org = await fetchOrganizationBySlug(targetSlug)
             if (org) {
                 setOrgPreview(org)
-                setLookupStatus(LookupStatus.Found)
+
+                // 1. Check Membership (Local)
+                // Use fail-close logic: Only trust 'not member' if organizations are loaded.
+                // If loaded and found in list -> Member.
+                if (organizationsLoaded && organizations?.some(o => o.id === org.id)) {
+                    setRelationStatus('member')
+                    setLookupStatus(LookupStatus.Found)
+                    return
+                }
+
+                // 2. Check Pending Request (Remote)
+                try {
+                    const { items } = await listMyJoinRequests()
+                    const pendingReq = items.find(r => r.orgId === org.id && r.status === 'pending')
+                    if (pendingReq) {
+                        setRelationStatus('pending')
+                    } else {
+                        setRelationStatus('none')
+                    }
+                    setLookupStatus(LookupStatus.Found)
+                } catch (err) {
+                    console.error('Failed to check join requests:', err)
+                    // If we can't check requests, we shouldn't allow join to proceed blindly
+                    setLookupStatus(LookupStatus.Error)
+                }
             } else {
                 setLookupStatus(LookupStatus.NotFound)
             }
@@ -84,6 +113,7 @@ export function JoinOrgModal({ open, onOpenChange, onSuccess }: JoinOrgModalProp
 
     const handleJoin = async () => {
         if (lookupStatus !== LookupStatus.Found || !orgPreview) return
+        if (relationStatus !== 'none') return // Should be blocked by UI, but double check
         if (message.length > 200) return
 
         setIsSubmitting(true)
@@ -101,9 +131,9 @@ export function JoinOrgModal({ open, onOpenChange, onSuccess }: JoinOrgModalProp
         }
     }
 
-    const isInputDisabled = lookupStatus === LookupStatus.Loading || isSubmitting
+    const isInputDisabled = lookupStatus === LookupStatus.Loading || isSubmitting || !organizationsLoaded
     const isMessageInvalid = message.length > 200
-    const isSubmitDisabled = lookupStatus !== LookupStatus.Found || isSubmitting || isMessageInvalid
+    const isSubmitDisabled = lookupStatus !== LookupStatus.Found || isSubmitting || isMessageInvalid || relationStatus !== 'none' || !organizationsLoaded
 
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
@@ -137,8 +167,23 @@ export function JoinOrgModal({ open, onOpenChange, onSuccess }: JoinOrgModalProp
                                 {/* Preview Area */}
                                 {lookupStatus === 'found' && orgPreview && (
                                     <div className="rounded-md border border-dashed p-3 bg-muted/30">
-                                        <div className="text-sm font-medium">{orgPreview.name}</div>
-                                        <div className="text-xs text-muted-foreground mt-1 font-mono">{orgPreview.slug}</div>
+                                        <div className="flex justify-between items-start gap-2">
+                                            <div>
+                                                <div className="text-sm font-medium">{orgPreview.name}</div>
+                                                <div className="text-xs text-muted-foreground mt-1 font-mono">{orgPreview.slug}</div>
+                                            </div>
+
+                                            {relationStatus === 'member' && (
+                                                <div className="text-[11px] font-medium text-[var(--tempo-success)] bg-[var(--tempo-success)]/10 px-2 py-1 rounded-2xl">
+                                                    Already a member
+                                                </div>
+                                            )}
+                                            {relationStatus === 'pending' && (
+                                                <div className="text-[11px] font-medium text-[var(--tempo-warning)] bg-[var(--tempo-warning)]/10 px-2 py-1 rounded-2xl">
+                                                    Request pending
+                                                </div>
+                                            )}
+                                        </div>
                                     </div>
                                 )}
 
@@ -150,26 +195,28 @@ export function JoinOrgModal({ open, onOpenChange, onSuccess }: JoinOrgModalProp
                                     <p className="text-[11px] text-muted-foreground">Something went wrong. Please try again.</p>
                                 )}
 
-                                {/* Message Input */}
-                                <div className="space-y-2">
-                                    <Label htmlFor="message" className="tempo-text-field-label">Request Message (Optional)</Label>
-                                    <textarea
-                                        id="message"
-                                        value={message}
-                                        onChange={(e) => setMessage(e.target.value)}
-                                        disabled={isSubmitting}
-                                        placeholder="Add a message to your request..."
-                                        className="flex min-h-[80px] w-full rounded-md border tempo-border bg-background px-3 py-2 text-sm focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
-                                    />
-                                    <div className="flex justify-between items-center text-[11px] text-muted-foreground">
-                                        <span>
-                                            {message.length > 200 ? 'Message too long' : ''}
-                                        </span>
-                                        <span>
-                                            {message.length} / 200
-                                        </span>
+                                {/* Message Input - Only show if joinable */}
+                                {relationStatus === 'none' && (
+                                    <div className="space-y-2">
+                                        <Label htmlFor="message" className="tempo-text-field-label">Request Message (Optional)</Label>
+                                        <textarea
+                                            id="message"
+                                            value={message}
+                                            onChange={(e) => setMessage(e.target.value)}
+                                            disabled={isSubmitting}
+                                            placeholder="Add a message to your request..."
+                                            className="flex min-h-[80px] w-full rounded-md border tempo-border bg-background px-3 py-2 text-sm focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
+                                        />
+                                        <div className="flex justify-between items-center text-[11px] text-muted-foreground">
+                                            <span>
+                                                {message.length > 200 ? 'Message too long' : ''}
+                                            </span>
+                                            <span>
+                                                {message.length} / 200
+                                            </span>
+                                        </div>
                                     </div>
-                                </div>
+                                )}
                             </div>
 
                             <div className="flex justify-end gap-3 pt-2">

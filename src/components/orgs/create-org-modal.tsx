@@ -62,7 +62,7 @@ export function CreateOrgModal({ open, onOpenChange }: CreateOrgModalProps) {
         }
 
         if (isMaxOrgsReached) {
-            setError('Maximum organizations exceeded')
+            setError('Maximum organizations reached')
             return
         }
 
@@ -105,7 +105,7 @@ export function CreateOrgModal({ open, onOpenChange }: CreateOrgModalProps) {
                                     value={name}
                                     onChange={handleNameChange}
                                     placeholder="e.g. Payrun Corp"
-                                    disabled={isCreating}
+                                    disabled={isCreating || isMaxOrgsReached}
                                     autoFocus
                                     className="h-10 rounded-md border tempo-border bg-background text-sm focus-visible:ring-1 focus-visible:ring-ring"
                                 />
@@ -113,7 +113,7 @@ export function CreateOrgModal({ open, onOpenChange }: CreateOrgModalProps) {
                                     <p className="text-[11px] tempo-status-error">{error}</p>
                                 )}
                                 {!error && isMaxOrgsReached && (
-                                    <p className="text-[11px] tempo-status-error">Maximum organizations exceeded</p>
+                                    <p className="text-[11px] tempo-status-error">Maximum organizations reached</p>
                                 )}
                             </div>
                             <div className="flex justify-end gap-3 pt-2">
