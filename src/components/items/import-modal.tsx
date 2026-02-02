@@ -45,7 +45,7 @@ export function ImportModal({ runId, isOpen, onClose, onSuccess }: ImportModalPr
         }
     }
 
-    const handleCancel = () => {
+    const handleClose = () => {
         setFile(null)
         onClose()
     }
@@ -60,13 +60,13 @@ export function ImportModal({ runId, isOpen, onClose, onSuccess }: ImportModalPr
     return (
         <Dialog open={isOpen} onOpenChange={(open: boolean) => {
             if (!open) {
-                handleCancel()
+                handleClose()
             }
         }}>
             <DialogContent className="sm:max-w-md">
                 <DialogHeader>
-                    <DialogTitle>Import Items from CSV</DialogTitle>
-                    <DialogDescription>
+                    <DialogTitle className="text-lg font-semibold tempo-mono tracking-tight">Import Items from CSV</DialogTitle>
+                    <DialogDescription className="text-[13px] tempo-muted">
                         Advanced Import: CSV must include columns payeeAddress, amount, purpose (required enum), and optional note. purpose must be a valid enum value. memo and metadata columns are not supported.
                     </DialogDescription>
                 </DialogHeader>
@@ -77,25 +77,25 @@ export function ImportModal({ runId, isOpen, onClose, onSuccess }: ImportModalPr
                             type="file"
                             accept=".csv"
                             onChange={handleFileChange}
-                            className="flex-1 text-sm file:mr-4 file:py-2 file:px-4 file:rounded-md file:border-0 file:text-sm file:font-medium file:bg-primary file:text-primary-foreground hover:file:bg-primary/90"
+                            className="flex-1 text-[13px] font-mono file:mr-4 file:py-2 file:px-4 file:rounded-md file:border-0 file:text-[13px] file:font-medium file:bg-muted file:text-foreground hover:file:bg-muted/80 file:cursor-pointer cursor-pointer"
                         />
                         {file && (
-                            <Button variant="ghost" size="sm" onClick={resetFileInput}>
+                            <Button variant="ghost" size="sm" onClick={resetFileInput} className="text-[13px] text-muted-foreground hover:text-destructive cursor-pointer">
                                 Clear
                             </Button>
                         )}
                     </div>
                     {file && (
-                        <div className="text-sm text-muted-foreground">
-                            Selected file: {file.name} ({Math.round(file.size / 1024)} KB)
+                        <div className="text-[13px] font-mono tempo-muted">
+                            Selected file: {file.name} ({(file.size / 1024).toFixed(2)} KB)
                         </div>
                     )}
                 </div>
                 <DialogFooter>
-                    <Button variant="outline" onClick={handleCancel} disabled={isImporting}>
+                    <Button variant="outline" onClick={handleClose} disabled={isImporting} className="tempo-btn-secondary cursor-pointer">
                         Cancel
                     </Button>
-                    <Button onClick={handleImport} disabled={!file || isImporting}>
+                    <Button onClick={handleImport} disabled={!file || isImporting} className="tempo-btn-primary cursor-pointer">
                         {isImporting ? "Importing..." : "Import"}
                     </Button>
                 </DialogFooter>

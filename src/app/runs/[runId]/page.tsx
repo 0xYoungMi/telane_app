@@ -12,8 +12,6 @@ import {
     DialogHeader,
     DialogTitle
 } from "@/components/ui/dialog"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
-import { Separator } from "@/components/ui/separator"
 import { ExecuteWizardModal } from "@/components/execute/execute-wizard-modal"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Input } from "@/components/ui/input"
@@ -359,13 +357,13 @@ export default function RunDetailPage() {
 
     return (
         <Layout>
-            <div className="space-y-8">
+            <div className="p-6">
                 {/* Header & Actions */}
-                <div className="flex flex-col gap-6">
+                <div className="flex flex-col gap-6 mb-6">
                     <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
                         <div className="space-y-1">
-                            <h1 className="text-2xl font-bold tracking-tight">Run Detail</h1>
-                            <div className="text-sm text-muted-foreground font-mono">{run.id}</div>
+                            <h1 className="tempo-text-card-title">Run Detail</h1>
+                            <div className="text-[13px] text-muted-foreground font-mono">{run.id}</div>
                         </div>
 
                         <div className="flex items-center gap-3">
@@ -381,14 +379,14 @@ export default function RunDetailPage() {
                                             size="icon"
                                             onClick={handleRefresh}
                                             disabled={isRefreshing}
-                                            className="h-9 w-9"
+                                            className="h-9 w-9 cursor-pointer"
                                             title="Refresh status"
                                         >
                                             <RefreshCw className={`h-4 w-4 ${isRefreshing ? 'animate-spin' : ''}`} />
                                         </Button>
                                     </div>
                                 )}
-                                <Button variant="outline" size="icon" disabled title="Export report">
+                                <Button variant="outline" size="icon" disabled title="Export report" className="cursor-pointer">
                                     <Download className="h-4 w-4" />
                                 </Button>
                             </div>
@@ -400,6 +398,7 @@ export default function RunDetailPage() {
                                         variant="outline"
                                         onClick={handleReinspectRun}
                                         disabled={isPageLocked || isReinspecting}
+                                        className="tempo-btn-secondary cursor-pointer"
                                     >
                                         {isReinspecting ? "Reinspecting..." : "Reinspect"}
                                     </Button>
@@ -414,8 +413,9 @@ export default function RunDetailPage() {
                                         }}
                                         disabled={!canOpenWizard}
                                         title={!canOpenWizard ? "Resolve pending items or exit edit mode to proceed" : "Re-run this payroll"}
+                                        className="tempo-btn-primary cursor-pointer"
                                     >
-                                        Re-execute
+                                        Execute Again
                                     </Button>
                                 )}
 
@@ -428,8 +428,9 @@ export default function RunDetailPage() {
                                         }}
                                         disabled={!canOpenWizard}
                                         title={!canOpenWizard ? "Add items and save changes to execute" : "Start payroll execution"}
+                                        className="tempo-btn-primary cursor-pointer"
                                     >
-                                        Execute Run
+                                        Execute
                                     </Button>
                                 )}
 
@@ -441,8 +442,9 @@ export default function RunDetailPage() {
                                                 onClick={handleCancelExecution}
                                                 disabled={isPageLocked}
                                                 title="Stop the current execution process"
+                                                className="cursor-pointer"
                                             >
-                                                {isCancelingExecution ? "Canceling..." : "Cancel Execution"}
+                                                {isCancelingExecution ? "Stoping..." : "Stop Execution"}
                                             </Button>
                                         )}
                                         <Button
@@ -453,6 +455,7 @@ export default function RunDetailPage() {
                                             }}
                                             disabled={!canOpenWizard}
                                             title={!canOpenWizard ? "Resolve pending states to continue" : "Resume execution"}
+                                            className="tempo-btn-primary cursor-pointer"
                                         >
                                             Continue
                                         </Button>
@@ -461,167 +464,122 @@ export default function RunDetailPage() {
                             </div>
                         </div>
                     </div>
-                    <Separator />
                 </div>
 
-                {/* Run Info Cards */}
-                <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-stretch">
-                    {/* Left 2/3: Context Card */}
-                    <Card className="lg:col-span-2 shadow-sm border-muted/60">
-                        <CardHeader className="border-muted/40 bg-muted/5">
-                            <CardTitle className="text-sm font-medium text-muted-foreground uppercase tracking-wider">Context Details</CardTitle>
-                        </CardHeader>
-                        <CardContent className="px-6 py-2">
-                            <div className="grid grid-cols-1 md:grid-cols-2 gap-x-12 gap-y-4">
-                                {/* Overview Section */}
-                                <div className="space-y-3">
-                                    <h4 className="text-[10px] font-bold text-foreground/50 uppercase flex items-center gap-1.5 tracking-widest">
-                                        <div className="w-1 h-2.5 bg-primary/60 rounded-full" />
-                                        Overview
-                                    </h4>
-                                    <div className="grid grid-cols-2 gap-x-4 gap-y-2.5">
-                                        <div className="col-span-1">
-                                            <div className="text-[10px] font-medium text-muted-foreground mb-0.5">Period</div>
-                                            <div className="text-sm font-semibold truncate" title={run.period}>{run.period}</div>
-                                        </div>
-                                        <div className="col-span-1">
-                                            <div className="text-[10px] font-medium text-muted-foreground mb-0.5">Purpose</div>
-                                            <div className="text-sm font-semibold truncate uppercase" title={run.purpose}>{run.purpose}</div>
-                                        </div>
-                                        <div className="col-span-2">
-                                            <div className="text-[10px] font-medium text-muted-foreground mb-0.5">Org Name</div>
-                                            <div className="text-sm font-semibold truncate" title={organizations?.find(org => org.id === run.orgId)?.name || ''}>
-                                                {organizations?.find(org => org.id === run.orgId)?.name || '—'}
-                                            </div>
-                                        </div>
-                                        <div className="col-span-2 flex gap-3 pt-1">
-                                            <div className="bg-muted/30 px-3 py-2 rounded-lg border border-border/40 flex-1">
-                                                <div className="text-[9px] font-bold text-muted-foreground uppercase leading-none mb-1.5">Items</div>
-                                                <div className="text-xl font-bold text-primary leading-none">{run.itemCount}</div>
-                                            </div>
-                                            <div className="bg-muted/30 px-3 py-2 rounded-lg border border-border/40 flex-2">
-                                                <div className="text-[9px] font-bold text-muted-foreground uppercase leading-none mb-1.5">Total Amount</div>
-                                                <div className="text-xl font-bold text-primary leading-none truncate" title={`${formatUnits(BigInt(run.totalAmount ?? 0), run.tokenDecimals)} ${run.tokenSymbol}`}>
-                                                    {run.totalAmount ? formatUnits(BigInt(run.totalAmount), run.tokenDecimals) : '0'}
-                                                    <span className="text-[10px] ml-1 font-medium text-muted-foreground/70">{run.tokenSymbol}</span>
-                                                </div>
-                                            </div>
-                                        </div>
-                                    </div>
-                                </div>
+                {/* Flat Grid Layout - De-containerized */}
+                <div className="grid grid-cols-1 md:grid-cols-4 gap-8 -mx-6 p-6 tempo-t-border rounded-t-xl">
+                    {/* Col 1: Overview */}
+                    <div className="space-y-5">
+                        <h3 className="text-[13px] font-semibold text-foreground tempo-mono select-none">Overview</h3>
+                        <div className="space-y-4">
+                            <div>
+                                <div className="text-[11px] tempo-muted uppercase tracking-wider mb-1">Period</div>
+                                <div className="text-[13px] font-medium">{run.period}</div>
+                            </div>
+                            <div>
+                                <div className="text-[11px] tempo-muted uppercase tracking-wider mb-1">Purpose</div>
+                                <div className="text-[13px] font-medium uppercase">{run.purpose}</div>
+                            </div>
+                            <div>
+                                <div className="text-[11px] tempo-muted uppercase tracking-wider mb-1">Organization</div>
+                                <div className="text-[13px] font-medium">{organizations?.find(org => org.id === run.orgId)?.name || '—'}</div>
+                            </div>
+                        </div>
+                    </div>
 
-                                {/* Payment Details Section */}
-                                <div className="space-y-3 border-l border-muted/20 pl-0 md:pl-12">
-                                    <h4 className="text-[10px] font-bold text-foreground/50 uppercase flex items-center gap-1.5 tracking-widest">
-                                        <div className="w-1 h-2.5 bg-primary/60 rounded-full" />
-                                        Payment Details
-                                    </h4>
-                                    <div className="grid grid-cols-1 gap-2.5">
-                                        <div className="grid grid-cols-2 gap-4">
-                                            <div>
-                                                <div className="text-[10px] font-medium text-muted-foreground mb-0.5">Chain</div>
-                                                <div className="text-sm font-semibold truncate">
-                                                    {chainLabelById[run.chainId] ?? `Chain ${run.chainId}`}
-                                                </div>
-                                            </div>
-                                            <div>
-                                                <div className="text-[10px] font-medium text-muted-foreground mb-0.5">Token</div>
-                                                <div className="flex items-center gap-1">
-                                                    <div className="text-sm font-semibold">{run.tokenSymbol}</div>
-                                                    <Button
-                                                        variant="ghost"
-                                                        size="icon"
-                                                        className="h-4 w-4 text-muted-foreground hover:text-primary transition-colors"
-                                                        onClick={() => navigator.clipboard.writeText(run.tokenAddress)}
-                                                        title="Copy token address"
-                                                    >
-                                                        <Copy className="h-2.5 w-2.5" />
-                                                    </Button>
-                                                </div>
-                                            </div>
-                                        </div>
-                                        <div>
-                                            <div className="text-[10px] font-medium text-muted-foreground mb-0.5">Funding Wallet</div>
-                                            <div className="flex items-center gap-1.5 w-full">
-                                                <div className="text-[10px] font-mono text-muted-foreground bg-muted/50 px-2 py-1.5 rounded border border-border/40 flex-1 truncate">
-                                                    {run.walletAddress}
-                                                </div>
-                                                <Button
-                                                    variant="ghost"
-                                                    size="icon"
-                                                    className="h-6 w-6 text-muted-foreground"
-                                                    onClick={() => navigator.clipboard.writeText(run.walletAddress)}
-                                                >
-                                                    <Copy className="h-3 w-3" />
-                                                </Button>
-                                            </div>
-                                        </div>
-                                        <div className="pt-1 flex items-center justify-between">
-                                            <div>
-                                                <div className="text-[9px] font-medium text-muted-foreground uppercase">Last Updated</div>
-                                                <div className="text-[11px] text-foreground/60 font-mono">
-                                                    {new Date(run.updatedAt).toLocaleString()}
-                                                </div>
-                                            </div>
-                                        </div>
-                                    </div>
+                    {/* Col 2: Financials */}
+                    <div className="space-y-5">
+                        <h3 className="text-[13px] font-semibold text-foreground tempo-mono select-none">Financials</h3>
+                        <div className="space-y-4">
+                            <div>
+                                <div className="text-[11px] tempo-muted uppercase tracking-wider mb-1">Total Amount</div>
+                                <div className="text-2xl font-medium tempo-numeric tracking-tight flex items-baseline gap-1.5 text-foreground/90">
+                                    {run.totalAmount ? formatUnits(BigInt(run.totalAmount), run.tokenDecimals) : '0'}
+                                    <span className="text-[13px] tempo-muted font-normal">{run.tokenSymbol}</span>
                                 </div>
                             </div>
-                        </CardContent>
-                    </Card>
-
-                    {/* Right 1/3: Status Card */}
-                    <Card className="shadow-sm border-muted/60 flex flex-col">
-                        <CardHeader className="border-muted/40 bg-muted/5">
-                            <CardTitle className="text-sm font-medium text-muted-foreground uppercase tracking-wider">Run Status</CardTitle>
-                        </CardHeader>
-                        <CardContent className="px-6 py-2 flex flex-col justify-between flex-1 gap-4">
-                            <div className="space-y-4">
-                                <div className="space-y-0.5">
-                                    <div className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider">Current State</div>
-                                    <div className="text-2xl font-black tracking-tighter text-foreground uppercase italic leading-none">
-                                        {run.status}
-                                    </div>
-                                </div>
-
-                                {/* Lifecycle Alerts */}
-                                {(run.status === PayrollRunStatus.SUBMITTED || canReexecute || canReinspect) && (
-                                    <div className="rounded-lg bg-primary/5 p-3 text-[11px] text-muted-foreground border border-primary/10 animate-in fade-in duration-500">
-                                        {run.status === PayrollRunStatus.SUBMITTED && (
-                                            <p className="leading-snug">
-                                                <span className="font-bold text-primary block mb-0.5">SUBMITTED</span>
-                                                Pending network finality.
-                                            </p>
-                                        )}
-                                        {canReexecute && (
-                                            <p className="leading-snug">
-                                                <span className="font-bold text-primary block mb-0.5">INCOMPLETE</span>
-                                                Execution interrupted. You can retry.
-                                            </p>
-                                        )}
-                                        {canReinspect && (
-                                            <p className="leading-snug">
-                                                <span className="font-bold text-primary block mb-0.5">REINSPECT</span>
-                                                Settlement failed. Check status.
-                                            </p>
-                                        )}
-                                    </div>
-                                )}
+                            <div>
+                                <div className="text-[11px] tempo-muted uppercase tracking-wider mb-1">Items</div>
+                                <div className="text-[13px] font-medium">{run.itemCount} <span className="tempo-muted font-normal">Recipient{run.itemCount !== 1 ? 's' : ''}</span></div>
                             </div>
+                        </div>
+                    </div>
 
-                            <div className="pt-2 mt-auto border-t border-muted/20 flex items-center justify-between">
-                                <div className="flex items-center gap-2 text-[9px] text-muted-foreground font-medium uppercase tracking-widest">
-                                    <div className={`w-1.5 h-1.5 rounded-full ${run.status === 'draft' ? 'bg-yellow-400' : run.status === 'failed' ? 'bg-red-500' : 'bg-green-500 animate-pulse'}`} />
-                                    Live Sync
+                    {/* Col 3: Payment Method */}
+                    <div className="space-y-5">
+                        <h3 className="text-[13px] font-semibold text-foreground tempo-mono select-none">Payment Method</h3>
+                        <div className="space-y-4">
+                            <div>
+                                <div className="text-[11px] tempo-muted uppercase tracking-wider mb-1">Chain</div>
+                                <div className="text-[13px] font-medium">{chainLabelById[run.chainId] ?? `Chain ${run.chainId}`}</div>
+                            </div>
+                            <div>
+                                <div className="text-[11px] tempo-muted uppercase tracking-wider mb-1">Token</div>
+                                <div className="flex items-center gap-2">
+                                    <span className="text-[13px] font-medium">{run.tokenSymbol}</span>
+                                    <Button
+                                        variant="ghost"
+                                        size="icon"
+                                        className="h-4 w-4 text-muted-foreground hover:text-foreground transition-colors -ml-1 cursor-pointer"
+                                        onClick={() => navigator.clipboard.writeText(run.tokenAddress)}
+                                        title="Copy token address"
+                                    >
+                                        <Copy className="h-2.5 w-2.5" />
+                                    </Button>
                                 </div>
                             </div>
-                        </CardContent>
-                    </Card>
+                            <div>
+                                <div className="text-[11px] tempo-muted uppercase tracking-wider mb-1">Wallet</div>
+                                <div className="flex items-center gap-2">
+                                    <span className="text-[13px] font-mono tempo-muted">{run.walletAddress.slice(0, 6)}...{run.walletAddress.slice(-4)}</span>
+                                    <Button
+                                        variant="ghost"
+                                        size="icon"
+                                        className="h-4 w-4 text-muted-foreground hover:text-foreground transition-colors -ml-1 cursor-pointer"
+                                        onClick={() => navigator.clipboard.writeText(run.walletAddress)}
+                                    >
+                                        <Copy className="h-2.5 w-2.5" />
+                                    </Button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    {/* Col 4: Status */}
+                    <div className="space-y-5">
+                        <h3 className="text-[13px] font-semibold text-foreground tempo-mono select-none">Status</h3>
+                        <div className="space-y-4">
+                            <div>
+                                <div className="text-2xl font-bold uppercase tracking-tight italic tempo-mono">{run.status}</div>
+                                <div className="flex items-center gap-2 mt-2">
+                                    <div className={`w-2 h-2 rounded-full ${isRefreshing ? 'bg-yellow-400' : 'bg-green-500 animate-pulse'}`} />
+                                    <span className="text-[11px] tempo-muted font-medium uppercase tracking-wider">
+                                        {isRefreshing ? 'Syncing' : 'Live'}
+                                    </span>
+                                </div>
+                            </div>
+
+                            {/* Lifecycle Alerts - Simplified styling */}
+                            {(run.status === PayrollRunStatus.SUBMITTED || canReexecute || canReinspect) && (
+                                <div className="text-xs tempo-muted bg-muted/30 p-3 rounded border border-border/40">
+                                    {run.status === PayrollRunStatus.SUBMITTED && (
+                                        <p><span className="font-semibold text-primary">SUBMITTED</span>: Pending finality.</p>
+                                    )}
+                                    {canReexecute && (
+                                        <p><span className="font-semibold text-destructive">INCOMPLETE</span>: Execution interrupted.</p>
+                                    )}
+                                    {canReinspect && (
+                                        <p><span className="font-semibold text-destructive">REINSPECT</span>: Settlement failed.</p>
+                                    )}
+                                </div>
+                            )}
+                        </div>
+                    </div>
                 </div>
 
                 {/* Timeline */}
-                <div>
-                    <h2 className="text-lg font-semibold mb-6">Timeline</h2>
+                <div className="-mx-6 p-6 tempo-t-border rounded-t-xl">
+                    <h2 className="text-[13px] font-semibold text-foreground tempo-mono">Timeline</h2>
 
                     {(() => {
                         const steps = [
@@ -705,7 +663,7 @@ export default function RunDetailPage() {
                         const progressPercent = Math.max(0, Math.min((progressIndex / totalSegments) * 100, 100))
 
                         return (
-                            <div className="relative mx-4 mb-12 mt-8">
+                            <div className="relative mx-4 mt-8">
                                 {/* Lines */}
                                 <div className="absolute top-[5px] left-[60px] right-[60px] h-0.5 z-0" aria-hidden="true">
                                     <div className="absolute top-0 bottom-0 bg-muted w-full" />
@@ -748,7 +706,7 @@ export default function RunDetailPage() {
                                                 />
 
                                                 {/* Label */}
-                                                <div className={`mt-3 text-sm font-medium transition-colors duration-300 ${isReached ? (isFailedExecution ? 'text-destructive' : 'text-foreground') : 'text-muted-foreground'}`}>
+                                                <div className={`mt-3 text-[13px] font-medium tempo-mono transition-colors duration-300 ${isReached ? (isFailedExecution ? 'text-destructive' : 'text-foreground') : 'text-muted-foreground'}`}>
                                                     {labels[step]}
                                                 </div>
 
@@ -771,11 +729,11 @@ export default function RunDetailPage() {
                 </div>
 
                 {/* Items 列表 */}
-                <div className="space-y-4">
+                <div className="space-y-4 -mx-6 p-6 tempo-t-border rounded-t-xl">
                     <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
                         <div>
-                            <h2 className="text-lg font-semibold tracking-tight">Items</h2>
-                            <p className="text-sm text-muted-foreground">
+                            <h2 className="text-[13px] font-semibold text-foreground tempo-mono">Items</h2>
+                            <p className="text-[13px] tempo-muted">
                                 Manage recipient addresses and amounts for this run.
                             </p>
                         </div>
@@ -790,7 +748,7 @@ export default function RunDetailPage() {
                                         variant="ghost"
                                         size="sm"
                                         disabled={isClearingItems || isPageLocked}
-                                        className="text-muted-foreground hover:text-destructive"
+                                        className="text-muted-foreground hover:text-destructive cursor-pointer"
                                     >
                                         <Eraser className="w-4 h-4 mr-2" />
                                         Clear Items
@@ -807,6 +765,7 @@ export default function RunDetailPage() {
                                                 variant="outline"
                                                 onClick={() => setIsClearItemsDialogOpen(false)}
                                                 disabled={isClearingItems || isPageLocked}
+                                                className="cursor-pointer"
                                             >
                                                 Cancel
                                             </Button>
@@ -814,6 +773,7 @@ export default function RunDetailPage() {
                                                 onClick={handleClearItems}
                                                 disabled={isClearingItems || isPageLocked}
                                                 variant="destructive"
+                                                className="cursor-pointer"
                                             >
                                                 {isClearingItems ? "Clearing..." : "Clear All"}
                                             </Button>
@@ -829,16 +789,18 @@ export default function RunDetailPage() {
                                         disabled={isEditMode || isPageLocked}
                                         variant="outline"
                                         size="sm"
+                                        className="tempo-btn-secondary cursor-pointer"
                                     >
-                                        <FileUp className="w-4 h-4 mr-2" />
+
                                         Import CSV
                                     </Button>
                                     <Button
                                         onClick={() => setIsEditMode(true)}
                                         variant="default"
                                         size="sm"
+                                        className="tempo-btn-primary cursor-pointer"
                                     >
-                                        <Pencil className="w-4 h-4 mr-2" />
+
                                         Edit / Add
                                     </Button>
                                 </>
@@ -851,6 +813,7 @@ export default function RunDetailPage() {
                                         variant="ghost"
                                         size="sm"
                                         disabled={isSaving || isPageLocked}
+                                        className="cursor-pointer"
                                     >
                                         <X className="w-4 h-4 mr-2" />
                                         Cancel
@@ -859,6 +822,7 @@ export default function RunDetailPage() {
                                         onClick={handleSaveItems}
                                         disabled={isSaving || isPageLocked}
                                         size="sm"
+                                        className="cursor-pointer"
                                     >
                                         {isSaving ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Save className="w-4 h-4 mr-2" />}
                                         {isSaving ? "Saving..." : "Save Changes"}
@@ -881,56 +845,56 @@ export default function RunDetailPage() {
                                 <Button
                                     onClick={() => setIsImportModalOpen(true)}
                                     variant="outline"
+                                    className="cursor-pointer"
                                 >
-                                    <FileUp className="w-4 h-4 mr-2" />
                                     Import CSV
                                 </Button>
                                 <Button
                                     onClick={() => setIsEditMode(true)}
+                                    className="cursor-pointer"
                                 >
-                                    <Plus className="w-4 h-4 mr-2" />
                                     Add Manually
                                 </Button>
                             </div>
                         </div>
                     ) : (
-                        <div className="rounded-md border">
-                            <Table>
-                                <TableHeader>
-                                    <TableRow className="bg-muted/50 hover:bg-muted/50">
-                                        <TableHead className="w-[60px]">#</TableHead>
-                                        <TableHead className="flex-1 min-w-[260px]">Payee Address</TableHead>
-                                        <TableHead className="w-[160px]">Purpose</TableHead>
-                                        <TableHead className="w-[140px]">Amount</TableHead>
-                                        <TableHead className="flex-1 min-w-[200px]">Note</TableHead>
-                                        <TableHead className="flex-1 min-w-[180px]">Memo</TableHead>
-                                        <TableHead className="w-[140px]">Status</TableHead>
+                        <div className="">
+                            <Table className="border-separate border-spacing-0">
+                                <TableHeader className="[&_tr]:border-none">
+                                    <TableRow className="hover:bg-transparent border-none">
+                                        <TableHead className="w-[60px] h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-b border-[var(--tempo-border)] first:rounded-tl-xl">#</TableHead>
+                                        <TableHead className="flex-1 min-w-[260px] h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-b border-[var(--tempo-border)]">Payee Address</TableHead>
+                                        <TableHead className="w-[160px] h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-b border-[var(--tempo-border)]">Purpose</TableHead>
+                                        <TableHead className="w-[140px] h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-b border-[var(--tempo-border)]">Amount</TableHead>
+                                        <TableHead className="flex-1 min-w-[200px] h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-b border-[var(--tempo-border)]">Note</TableHead>
+                                        <TableHead className="flex-1 min-w-[180px] h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-b border-[var(--tempo-border)]">Memo</TableHead>
+                                        <TableHead className="w-[140px] h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-b border-[var(--tempo-border)] last:rounded-tr-xl">Status</TableHead>
                                     </TableRow>
                                 </TableHeader>
                                 <TableBody>
                                     {/* Existing items */}
                                     {items.map((item) => (
-                                        <TableRow key={item.id}>
-                                            <TableCell className="w-[60px] font-mono text-muted-foreground">
+                                        <TableRow key={item.id} className="h-12 hover:bg-muted/50">
+                                            <TableCell className="w-[60px] font-mono text-muted-foreground text-[13px] border-b border-[var(--tempo-border)]">
                                                 {item.itemIndex}
                                             </TableCell>
-                                            <TableCell className="flex-1 min-w-[260px]">
-                                                <div className="text-sm font-mono">
+                                            <TableCell className="flex-1 min-w-[260px] border-b border-[var(--tempo-border)]">
+                                                <div className="text-[13px] font-mono text-foreground/80">
                                                     {item.payeeAddress}
                                                 </div>
                                             </TableCell>
-                                            <TableCell className="w-[160px]">
-                                                <div className="text-sm">{item.purpose || "—"}</div>
+                                            <TableCell className="w-[160px] border-b border-[var(--tempo-border)]">
+                                                <div className="text-[13px] uppercase text-muted-foreground font-medium">{item.purpose || "—"}</div>
                                             </TableCell>
-                                            <TableCell className="font-mono w-[140px]">
+                                            <TableCell className="font-mono w-[140px] tempo-numeric text-[13px] text-foreground border-b border-[var(--tempo-border)]">
                                                 {`${formatUnits(BigInt(item.amount ?? 0), run.tokenDecimals)} ${run.tokenSymbol}`}
                                             </TableCell>
-                                            <TableCell className="flex-1 min-w-[200px]">
-                                                <div className="text-sm text-muted-foreground">{item.note || "—"}</div>
+                                            <TableCell className="flex-1 min-w-[200px] border-b border-[var(--tempo-border)]">
+                                                <div className="text-[13px] text-muted-foreground">{item.note || "—"}</div>
                                             </TableCell>
-                                            <TableCell className="flex-1 min-w-[200px]">
+                                            <TableCell className="flex-1 min-w-[200px] border-b border-[var(--tempo-border)]">
                                                 <div className="flex items-center gap-2">
-                                                    <div className="text-sm font-mono text-muted-foreground">
+                                                    <div className="text-[13px] font-mono text-muted-foreground">
                                                         {item.memo ? formatMemo(item.memo) : "—"}
                                                     </div>
                                                     {item.memo && (
@@ -938,17 +902,17 @@ export default function RunDetailPage() {
                                                             variant="ghost"
                                                             size="icon"
                                                             onClick={() => navigator.clipboard.writeText(item.memo!)}
-                                                            className="h-6 w-6"
+                                                            className="h-6 w-6 opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
                                                             title="Copy Memo"
                                                         >
                                                             <span className="sr-only">Copy</span>
-                                                            <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="lucide lucide-copy"><rect width="14" height="14" x="8" y="8" rx="2" ry="2" /><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" /></svg>
+                                                            <Copy className="w-3 h-3" />
                                                         </Button>
                                                     )}
                                                 </div>
                                             </TableCell>
-                                            <TableCell className="w-[120px]">
-                                                <span className={`inline-flex items-center px-2 py-0.5 rounded text-xs font-medium 
+                                            <TableCell className="w-[120px] border-b border-[var(--tempo-border)]">
+                                                <span className={`inline-flex items-center px-2 py-0.5 rounded text-[10px] font-medium uppercase tracking-wide
                                                     ${item.status === 'pending' ? 'bg-secondary text-secondary-foreground' : ''}
                                                     ${item.status === 'success' ? 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400' : ''}
                                                     ${item.status === 'failed' ? 'bg-destructive/10 text-destructive' : ''}
@@ -961,9 +925,9 @@ export default function RunDetailPage() {
 
                                     {/* Staging items Header */}
                                     {stagingItems.length > 0 && (
-                                        <TableRow className="bg-muted/30 hover:bg-muted/30 border-t-2 border-dashed">
-                                            <TableCell colSpan={7} className="py-2">
-                                                <div className="flex items-center text-xs font-medium text-muted-foreground pl-2">
+                                        <TableRow className="bg-muted/30 hover:bg-muted/30">
+                                            <TableCell colSpan={7} className="py-2 border-t-2 border-dashed border-[var(--tempo-border)]">
+                                                <div className="flex items-center text-[13px] font-medium text-muted-foreground pl-2">
                                                     <Plus className="w-3 h-3 mr-1" />
                                                     New Items (Staging)
                                                 </div>
@@ -974,28 +938,28 @@ export default function RunDetailPage() {
                                     {/* Staging items */}
                                     {stagingItems.map((item, index) => (
                                         <TableRow key={`staging-${index}`} className="bg-muted/30">
-                                            <TableCell className="w-[60px] font-mono text-muted-foreground">
+                                            <TableCell className="w-[60px] font-mono text-muted-foreground border-b border-[var(--tempo-border)]">
                                                 <Plus className="w-3 h-3" />
                                             </TableCell>
-                                            <TableCell className="flex-1 min-w-[260px]">
+                                            <TableCell className="flex-1 min-w-[260px] border-b border-[var(--tempo-border)]">
                                                 <div className="space-y-1">
                                                     <Input
                                                         value={item.payeeAddress}
                                                         onChange={(e) => handleStagingItemChange(index, "payeeAddress", e.target.value)}
                                                         placeholder="0x..."
-                                                        className={`h-8 font-mono text-xs ${validationErrors[`staging_${index}_payeeAddress`] ? "border-destructive focus-visible:ring-destructive" : ""}`}
+                                                        className={`h-8 font-mono text-[13px] ${validationErrors[`staging_${index}_payeeAddress`] ? "border-destructive focus-visible:ring-destructive" : ""}`}
                                                     />
                                                     {validationErrors[`staging_${index}_payeeAddress`] && (
                                                         <p className="text-[10px] text-destructive">{validationErrors[`staging_${index}_payeeAddress`]}</p>
                                                     )}
                                                 </div>
                                             </TableCell>
-                                            <TableCell className="w-[160px]">
+                                            <TableCell className="w-[160px] border-b border-[var(--tempo-border)]">
                                                 <div className="space-y-1">
                                                     <select
                                                         value={item.purpose}
                                                         onChange={(e) => handleStagingItemChange(index, "purpose", e.target.value as ItemPurpose)}
-                                                        className={`flex h-8 w-full rounded-md border border-input bg-background px-2 py-1 text-xs shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 ${validationErrors[`staging_${index}_purpose`] ? "border-destructive" : ""}`}
+                                                        className={`flex h-8 w-full rounded-md border border-input bg-background px-2 py-1 text-[13px] shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 ${validationErrors[`staging_${index}_purpose`] ? "border-destructive" : ""}`}
                                                     >
                                                         {Object.values(ItemPurpose).map((purpose) => (
                                                             <option key={purpose} value={purpose}>
@@ -1005,33 +969,33 @@ export default function RunDetailPage() {
                                                     </select>
                                                 </div>
                                             </TableCell>
-                                            <TableCell className="w-[140px]">
+                                            <TableCell className="w-[140px] border-b border-[var(--tempo-border)]">
                                                 <div className="space-y-1">
                                                     <Input
                                                         value={item.amount}
                                                         onChange={(e) => handleStagingItemChange(index, "amount", e.target.value)}
                                                         placeholder="Amount"
-                                                        className={`h-8 text-xs font-mono ${validationErrors[`staging_${index}_amount`] ? "border-destructive focus-visible:ring-destructive" : ""}`}
+                                                        className={`h-8 text-[13px] font-mono ${validationErrors[`staging_${index}_amount`] ? "border-destructive focus-visible:ring-destructive" : ""}`}
                                                     />
                                                 </div>
                                             </TableCell>
-                                            <TableCell className="flex-1 min-w-[200px]">
+                                            <TableCell className="flex-1 min-w-[200px] border-b border-[var(--tempo-border)]">
                                                 <Input
                                                     value={item.note || ""}
                                                     onChange={(e) => handleStagingItemChange(index, "note", e.target.value)}
                                                     placeholder="Note"
-                                                    className="h-8 text-xs"
+                                                    className="h-8 text-[13px]"
                                                 />
                                             </TableCell>
-                                            <TableCell className="flex-1 min-w-[200px]">
-                                                <div className="text-xs text-muted-foreground">—</div>
+                                            <TableCell className="flex-1 min-w-[200px] border-b border-[var(--tempo-border)]">
+                                                <div className="text-[13px] text-muted-foreground">—</div>
                                             </TableCell>
-                                            <TableCell className="w-[120px]">
+                                            <TableCell className="w-[120px] border-b border-[var(--tempo-border)]">
                                                 <Button
                                                     variant="ghost"
                                                     size="icon"
                                                     onClick={() => handleRemoveStagingItem(index)}
-                                                    className="h-8 w-8 text-muted-foreground hover:text-destructive"
+                                                    className="h-8 w-8 text-muted-foreground hover:text-destructive cursor-pointer"
                                                 >
                                                     <Trash2 className="w-4 h-4" />
                                                 </Button>
@@ -1040,12 +1004,12 @@ export default function RunDetailPage() {
                                     ))}
 
                                     {isEditMode && (
-                                        <TableRow className="bg-muted/50 hover:bg-muted/50 border-t border-dashed">
-                                            <TableCell colSpan={7} className="p-2">
+                                        <TableRow className="bg-muted/50 hover:bg-muted/50">
+                                            <TableCell colSpan={7} className="p-2 border-t border-dashed border-[var(--tempo-border)]">
                                                 <Button
                                                     onClick={handleAddStagingItem}
                                                     variant="ghost"
-                                                    className="w-full h-12 border-2 border-dashed border-muted-foreground/20 hover:border-primary/50 hover:bg-background text-muted-foreground"
+                                                    className="w-full h-12 border-2 border-dashed border-muted-foreground/20 hover:border-primary/50 hover:bg-background text-muted-foreground cursor-pointer"
                                                 >
                                                     <Plus className="w-4 h-4 mr-2" />
                                                     Add Item
