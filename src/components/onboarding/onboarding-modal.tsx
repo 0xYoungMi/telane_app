@@ -3,16 +3,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { CheckIcon, Loader2, XIcon } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent } from "@/components/ui/card"
-import { Input } from "@/components/ui/input"
-import { createOrganization, joinOrganization } from "@/lib/api/org"
+import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
+import { JoinOrgModal } from "@/components/orgs/join-org-modal"
+import { createOrganization } from "@/lib/api/org"
 import { useConnect, useConnectors } from "wagmi"
 import {
     Dialog,
     DialogContent,
-    DialogDescription,
-    DialogHeader,
-    DialogTitle
 } from "@/components/ui/dialog"
 
 enum OnboardingStep {
@@ -79,8 +76,7 @@ export function OnboardingModal({ open, onClose, onFinished }: OnboardingModalPr
     const [onboardingCountdown, setOnboardingCountdown] = useState(60)
     const onboardingTimerRef = useRef<number | null>(null)
     const onboardingCountdownRef = useRef(60)
-    const [joinTarget, setJoinTarget] = useState('')
-    const [isSubmitting, setIsSubmitting] = useState(false)
+    const [showJoinOrgModal, setShowJoinOrgModal] = useState(false)
     const isOnboardingCompleted = useMemo(
         () => (orgSetupState === OrgSetupState.Created || orgSetupState === OrgSetupState.Applyed)
             && passkeyState === PasskeyState.Created,
@@ -126,43 +122,17 @@ export function OnboardingModal({ open, onClose, onFinished }: OnboardingModalPr
         try {
             await createOrganization({})
             setOrgSetupState(OrgSetupState.Created)
-            setJoinTarget('')
         } catch {
             setOrgSetupState(OrgSetupState.CreateFailed)
         }
     }
 
     const handleJoinOrg = () => {
-        setOrgSetupState(OrgSetupState.Applying)
+        setShowJoinOrgModal(true)
     }
 
-    const handleConfirmJoin = async () => {
-        setOrgSetupState(OrgSetupState.Applying)
-        setIsSubmitting(true)
-
-        try {
-            await joinOrganization({ slugOrName: joinTarget })
-            setOrgSetupState(OrgSetupState.Applyed)
-            setJoinTarget('')
-            setIsSubmitting(false)
-        } catch (error) {
-            const errorStatus = (error as { status?: number; code?: number; response?: { status?: number } }).status
-                ?? (error as { code?: number }).code
-                ?? (error as { response?: { status?: number } }).response?.status
-
-            setIsSubmitting(false)
-            if (errorStatus === 404) {
-                setOrgSetupState(OrgSetupState.ApplyNotFound)
-                return
-            }
-            setOrgSetupState(OrgSetupState.ApplyFailed)
-        }
-    }
-
-    const handleRetryOrgSetup = () => {
-        setIsSubmitting(false)
-        setJoinTarget('')
-        setOrgSetupState(OrgSetupState.Idle)
+    const handleJoinSuccess = () => {
+        setOrgSetupState(OrgSetupState.Applyed)
     }
 
     const handlePasskeySignupClick = useCallback(async () => {
@@ -233,15 +203,15 @@ export function OnboardingModal({ open, onClose, onFinished }: OnboardingModalPr
 
     return (
         <Dialog open={open}>
-            <DialogContent showCloseButton={false}>
-                <DialogHeader>
-                    <DialogTitle>Onboarding</DialogTitle>
-                    <DialogDescription>
-                        Complete the onboarding steps below.
-                    </DialogDescription>
-                </DialogHeader>
-                <Card className="border-muted shadow-none">
-                    <CardContent className="py-4">
+            <DialogContent showCloseButton={false} className="p-0 border-none bg-transparent shadow-none max-w-none w-full">
+                <Card className="w-full max-w-none tempo-popover shadow-none">
+                    <CardHeader className="py-1 px-4">
+                        <CardTitle className="tempo-text-card-title">Onboarding</CardTitle>
+                        <CardDescription className="tempo-text-body">
+                            Complete the onboarding steps below.
+                        </CardDescription>
+                    </CardHeader>
+                    <CardContent className="py-4 px-4 tempo-t-border rounded-t-xl">
                         <div className="flex flex-col gap-6 md:flex-row">
                             <div className="space-y-4 flex-1">
                                 {onboardingSteps.map((step, index) => {
@@ -250,24 +220,20 @@ export function OnboardingModal({ open, onClose, onFinished }: OnboardingModalPr
                                     const isCompleted = status === 'completed'
                                     const isFailed = status === 'failed'
                                     const textTone = isFailed
-                                        ? "text-destructive"
-                                        : isActive
-                                            ? "text-primary"
-                                            : isCompleted
-                                                ? "text-foreground"
-                                                : "text-muted-foreground"
+                                        ? "tempo-status-error"
+                                        : isActive || isCompleted
+                                            ? "text-[var(--tempo-fg)]"
+                                            : "tempo-muted"
 
                                     return (
                                         <div key={step.key} className="flex gap-4">
                                             <div className="flex flex-col items-center">
                                                 <div
-                                                    className={`flex h-8 w-8 items-center justify-center rounded-full border ${isFailed
-                                                        ? "border-destructive text-destructive"
-                                                        : isActive
-                                                            ? "border-primary text-primary"
-                                                            : isCompleted
-                                                                ? "border-primary text-primary"
-                                                                : "border-muted text-muted-foreground"
+                                                    className={`flex h-8 w-8 items-center justify-center rounded-full ${isFailed
+                                                        ? "border border-[var(--tempo-error)] tempo-status-error"
+                                                        : isActive || isCompleted
+                                                            ? "border border-[var(--tempo-fg)] text-[var(--tempo-fg)]"
+                                                            : "tempo-border tempo-muted"
                                                         }`}
                                                 >
                                                     {isActive && <Loader2 className="h-4 w-4 animate-spin" />}
@@ -278,7 +244,7 @@ export function OnboardingModal({ open, onClose, onFinished }: OnboardingModalPr
                                                     )}
                                                 </div>
                                                 {index < onboardingSteps.length - 1 && (
-                                                    <div className="mt-2 h-10 w-px bg-border" />
+                                                    <div className="mt-2 h-10 w-px bg-[var(--tempo-border)]" />
                                                 )}
                                             </div>
                                             <div className="flex-1 space-y-1">
@@ -294,50 +260,20 @@ export function OnboardingModal({ open, onClose, onFinished }: OnboardingModalPr
                                                         <div className="mt-3 space-y-4">
                                                             {orgSetupState === OrgSetupState.Idle && (
                                                                 <>
-                                                                    <p>Please choose to create a new organization or join an existing one.</p>
+                                                                    <p className="tempo-text-body">Please choose to create a new organization or join an existing one.</p>
                                                                     <div className="flex flex-col gap-2 sm:flex-row">
-                                                                        <Button onClick={handleCreateOrg}>Create Organization</Button>
-                                                                        <Button variant="outline" onClick={handleJoinOrg}>Join Organization</Button>
+                                                                        <Button onClick={handleCreateOrg} className="h-9 px-4 tempo-btn-primary tempo-text-action cursor-pointer">Create Organization</Button>
+                                                                        <Button variant="outline" onClick={handleJoinOrg} className="h-9 px-4 tempo-btn-secondary tempo-text-action cursor-pointer">Join Organization</Button>
                                                                     </div>
                                                                 </>
                                                             )}
                                                             {orgSetupState === OrgSetupState.Creating && (
-                                                                <p>Creating organization…</p>
-                                                            )}
-                                                            {orgSetupState === OrgSetupState.Applying && (
-                                                                isSubmitting
-                                                                    ? (<p>Placeholder: Applying to join organization...</p>)
-                                                                    : (<div className="space-y-3">
-                                                                        <p>Placeholder: Please enter organization name or slug.</p>
-                                                                        <Input
-                                                                            value={joinTarget}
-                                                                            placeholder="Organization name or slug"
-                                                                            onChange={(event) => setJoinTarget(event.target.value)}
-                                                                        />
-                                                                        <Button onClick={handleConfirmJoin}>Confirm Join</Button>
-                                                                    </div>)
+                                                                <p className="tempo-text-body">Creating organization…</p>
                                                             )}
                                                             {orgSetupState === OrgSetupState.CreateFailed && (
                                                                 <div className="space-y-3">
-                                                                    <p>Organization creation failed</p>
-                                                                    <Button onClick={handleRetryOrgSetup}>Retry</Button>
-                                                                </div>
-                                                            )}
-                                                            {orgSetupState === OrgSetupState.ApplyNotFound && (
-                                                                <div className="space-y-3">
-                                                                    <p>Organization not found, please check the name or slug</p>
-                                                                    <Input
-                                                                        value={joinTarget}
-                                                                        placeholder="Organization name or slug"
-                                                                        onChange={(event) => setJoinTarget(event.target.value)}
-                                                                    />
-                                                                    <Button onClick={handleConfirmJoin}>Rejoin</Button>
-                                                                </div>
-                                                            )}
-                                                            {orgSetupState === OrgSetupState.ApplyFailed && (
-                                                                <div className="space-y-3">
-                                                                    <p>Failed to join organization</p>
-                                                                    <Button onClick={handleRetryOrgSetup}>Retry</Button>
+                                                                    <p className="tempo-text-body">Organization creation failed</p>
+                                                                    <Button variant="outline" onClick={() => setOrgSetupState(OrgSetupState.Idle)} className="h-9 px-4 tempo-btn-secondary tempo-text-action cursor-pointer">Retry</Button>
                                                                 </div>
                                                             )}
                                                         </div>
@@ -348,20 +284,20 @@ export function OnboardingModal({ open, onClose, onFinished }: OnboardingModalPr
                                                         <div className="mt-3 space-y-4">
                                                             {passkeyState === PasskeyState.Idle && (
                                                                 <div className="space-y-3">
-                                                                    <p>Please create a Passkey for future transaction signing.</p>
-                                                                    <Button onClick={handlePasskeySignupClick}>Create Passkey</Button>
+                                                                    <p className="tempo-text-body">Please create a Passkey for future transaction signing.</p>
+                                                                    <Button onClick={handlePasskeySignupClick} className="h-9 px-4 tempo-btn-primary tempo-text-action cursor-pointer">Create Passkey</Button>
                                                                 </div>
                                                             )}
                                                             {passkeyState === PasskeyState.Creating && (
                                                                 <div className="space-y-3">
-                                                                    <p>Please complete Passkey creation in the system dialog…</p>
-                                                                    <Button disabled>Creating…</Button>
+                                                                    <p className="tempo-text-body">Please complete Passkey creation in the system dialog…</p>
+                                                                    <Button disabled className="h-9 px-4 tempo-btn-primary tempo-text-action">Creating…</Button>
                                                                 </div>
                                                             )}
                                                             {passkeyState === PasskeyState.CreateFailed && (
                                                                 <div className="space-y-3">
-                                                                    <p>Passkey creation failed or was cancelled</p>
-                                                                    <Button onClick={handlePasskeySignupClick}>Retry Create Passkey</Button>
+                                                                    <p className="tempo-text-body">Passkey creation failed or was cancelled</p>
+                                                                    <Button variant="outline" onClick={handlePasskeySignupClick} className="h-9 px-4 tempo-btn-secondary tempo-text-action cursor-pointer">Retry Create Passkey</Button>
                                                                 </div>
                                                             )}
                                                         </div>
@@ -370,8 +306,8 @@ export function OnboardingModal({ open, onClose, onFinished }: OnboardingModalPr
                                         </div>
                                     )
                                 })}
-                                <div className="mt-6 space-y-3 rounded-lg border border-muted p-4">
-                                    <p className="text-sm text-muted-foreground">
+                                <div className="mt-6 space-y-3 rounded-lg border tempo-border p-4">
+                                    <p className="tempo-text-body">
                                         {isOnboardingCompleted
                                             ? `Will auto-close in ${onboardingCountdown}s`
                                             : 'Can be closed after completing all steps'}
@@ -379,7 +315,7 @@ export function OnboardingModal({ open, onClose, onFinished }: OnboardingModalPr
                                     <Button
                                         onClick={handleFinish}
                                         disabled={!isOnboardingCompleted}
-                                        className="w-full"
+                                        className="w-full h-9 px-4 tempo-btn-primary tempo-text-action cursor-pointer"
                                     >
                                         Close Now
                                     </Button>
@@ -389,6 +325,7 @@ export function OnboardingModal({ open, onClose, onFinished }: OnboardingModalPr
                     </CardContent>
                 </Card>
             </DialogContent>
+            <JoinOrgModal open={showJoinOrgModal} onOpenChange={setShowJoinOrgModal} onSuccess={handleJoinSuccess} />
         </Dialog>
     )
 }

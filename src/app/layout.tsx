@@ -1,11 +1,10 @@
-import type { Metadata } from "next" 
+import type { Metadata } from "next"
 import "./globals.css"
 import "./tempo.css"
 
 import { AuthProvider } from "@/components/auth/auth-provider"
 import { AppGuard } from "@/components/auth/app-guard"
 import { WalletProvider } from "@/components/wallet/wallet-provider"
-
 
 export const metadata: Metadata = {
   title: "Payrun",
@@ -17,6 +16,7 @@ export default function RootLayout({
 }: Readonly<{
   children: React.ReactNode
 }>) {
+
   return (
     <html lang="en">
       <body className={`font-sans antialiased bg-background text-foreground`}>

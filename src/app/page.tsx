@@ -11,6 +11,7 @@ import { Copy } from "lucide-react"
 import { listRuns, Run, PayrollRunStatus } from "@/lib/api/runs"
 import { useOrgStore } from "@/stores/use-org-store"
 import { OnboardingModal } from "@/components/onboarding/onboarding-modal"
+import { useBillingStore } from "@/stores/use-billing-store"
 
 export default function HomePage() {
     const { loading: authLoading } = useAuth()
@@ -25,6 +26,11 @@ export default function HomePage() {
     } = useOrgStore()
 
     const [onboardingDismissed, setOnboardingDismissed] = useState(false)
+    const { billingSnapshot } = useBillingStore()
+
+    useEffect(() => {
+        console.log('billingSnapshot', billingSnapshot)
+    }, [billingSnapshot])
 
     const shouldShowOnboarding =
         !onboardingDismissed
@@ -248,6 +254,7 @@ export default function HomePage() {
 
 
                     <OnboardingModal
+                        // open={true}
                         open={shouldShowOnboarding ?? false}
                         onClose={() => setOnboardingDismissed(true)}
                         onFinished={async () => { await refreshOrganizations() }}

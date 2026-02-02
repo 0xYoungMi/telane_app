@@ -1,12 +1,14 @@
 "use client"
 
 import React from "react"
+import { Dialog, DialogContent } from "@/components/ui/dialog"
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Button } from "@/components/ui/button"
 import { createOrganization } from "@/lib/api/org"
 import { useOrgStore } from "@/stores/use-org-store"
+import { usePolicyStore } from "@/stores/policyStore"
 
 interface CreateOrgModalProps {
     open: boolean
@@ -26,29 +28,41 @@ function validateOrgName(value: string): string | null {
 
 export function CreateOrgModal({ open, onOpenChange }: CreateOrgModalProps) {
     const [name, setName] = React.useState('')
+    const [error, setError] = React.useState<string | null>(null)
     const [isCreating, setIsCreating] = React.useState(false)
-    const { refreshOrganizations, setCurrentOrgId } = useOrgStore()
+    const { organizations, organizationsLoaded, refreshOrganizations, setCurrentOrgId } = useOrgStore()
+    const { policies, loaded, fetchPolicies } = usePolicyStore()
 
     // Reset form when modal closes
     React.useEffect(() => {
-        if (!open) {
+        if (open) {
+            fetchPolicies()
             setName('')
+            setError(null)
             setIsCreating(false)
         }
-    }, [open])
+    }, [open, fetchPolicies])
 
-    if (!open) return null
-
-    const error = validateOrgName(name)
+    const isMaxOrgsReached = React.useMemo(() => {
+        if (!loaded || !organizationsLoaded || !policies || !organizations) return true
+        return organizations.length >= policies.max_orgs_per_user
+    }, [loaded, organizationsLoaded, organizations, policies])
 
     const handleNameChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-        setName(e.target.value)
+        const val = e.target.value
+        setName(val)
+        setError(validateOrgName(val))
     }
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault()
 
         if (error) {
+            return
+        }
+
+        if (isMaxOrgsReached) {
+            setError('Maximum organizations exceeded')
             return
         }
 
@@ -61,60 +75,69 @@ export function CreateOrgModal({ open, onOpenChange }: CreateOrgModalProps) {
             // On success, close modal and reset form
             onOpenChange(false)
             setName('')
-        } catch (err) {
-            // Optionally: handle error UI
-            // For now, just log
+        } catch (err: unknown) {
+            // Handle error UI
             console.error('Failed to create organization:', err)
+            if (err instanceof Error) {
+                setError(err.message)
+            } else {
+                setError('Failed to create organization')
+            }
         } finally {
             setIsCreating(false)
         }
     }
 
     return (
-        <div className="fixed inset-0 bg-background/80 backdrop-blur-sm flex items-center justify-center z-50">
-            <Card className="w-full max-w-md tempo-popover shadow-none">
-                <CardHeader className="py-1 px-4">
-                    <CardTitle className="tempo-text-card-title">Create Organization</CardTitle>
-                    <CardDescription className="tempo-text-body">Enter your organization name to get started</CardDescription>
-                </CardHeader>
-                <CardContent className="py-4 px-4 tempo-t-border rounded-t-xl">
-                    <form onSubmit={handleSubmit} className="space-y-6">
-                        <div className="space-y-4 pt-2">
-                            <Label htmlFor="name" className="tempo-text-field-label">Organization Name</Label>
-                            <Input
-                                id="name"
-                                value={name}
-                                onChange={handleNameChange}
-                                placeholder="e.g. Payrun Corp"
-                                disabled={isCreating}
-                                autoFocus
-                                className="h-10 rounded-md border tempo-border bg-background text-sm focus-visible:ring-1 focus-visible:ring-ring"
-                            />
-                            {error && (
-                                <p className="text-[11px] tempo-status-error">{error}</p>
-                            )}
-                        </div>
-                        <div className="flex justify-end gap-3 pt-2">
-                            <Button
-                                type="button"
-                                variant="ghost"
-                                onClick={() => onOpenChange(false)}
-                                disabled={isCreating}
-                                className="h-9 px-4 tempo-text-action hover:bg-muted/50"
-                            >
-                                Cancel
-                            </Button>
-                            <Button
-                                type="submit"
-                                disabled={isCreating || !name || !!error}
-                                className="h-9 px-4 tempo-text-action tempo-btn-primary"
-                            >
-                                {isCreating ? 'Creating...' : 'Create'}
-                            </Button>
-                        </div>
-                    </form>
-                </CardContent>
-            </Card>
-        </div>
+        <Dialog open={open} onOpenChange={onOpenChange}>
+            <DialogContent showCloseButton={false} className="p-0 border-none bg-transparent shadow-none max-w-none w-full">
+                <Card className="w-full max-w-none tempo-popover shadow-none">
+                    <CardHeader className="py-1 px-4">
+                        <CardTitle className="tempo-text-card-title">Create Organization</CardTitle>
+                        <CardDescription className="tempo-text-body">Enter your organization name to get started</CardDescription>
+                    </CardHeader>
+                    <CardContent className="py-4 px-4 tempo-t-border rounded-t-xl">
+                        <form onSubmit={handleSubmit} className="space-y-6">
+                            <div className="space-y-4 pt-2">
+                                <Label htmlFor="name" className="tempo-text-field-label">Organization Name</Label>
+                                <Input
+                                    id="name"
+                                    value={name}
+                                    onChange={handleNameChange}
+                                    placeholder="e.g. Payrun Corp"
+                                    disabled={isCreating}
+                                    autoFocus
+                                    className="h-10 rounded-md border tempo-border bg-background text-sm focus-visible:ring-1 focus-visible:ring-ring"
+                                />
+                                {error && (
+                                    <p className="text-[11px] tempo-status-error">{error}</p>
+                                )}
+                                {!error && isMaxOrgsReached && (
+                                    <p className="text-[11px] tempo-status-error">Maximum organizations exceeded</p>
+                                )}
+                            </div>
+                            <div className="flex justify-end gap-3 pt-2">
+                                <Button
+                                    type="button"
+                                    variant="ghost"
+                                    onClick={() => onOpenChange(false)}
+                                    disabled={isCreating}
+                                    className="h-9 px-4 tempo-text-action hover:bg-muted/50"
+                                >
+                                    Cancel
+                                </Button>
+                                <Button
+                                    type="submit"
+                                    disabled={isCreating || !loaded || !name || !!error || isMaxOrgsReached}
+                                    className="h-9 px-4 tempo-text-action tempo-btn-primary"
+                                >
+                                    {isCreating ? 'Creating...' : 'Create'}
+                                </Button>
+                            </div>
+                        </form>
+                    </CardContent>
+                </Card>
+            </DialogContent>
+        </Dialog>
     )
 }

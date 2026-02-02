@@ -1,11 +1,15 @@
 import { apiClient } from "./client"
 import { requestOnce } from "./request-bus"
+import type { BillingSnapshot } from "@/stores/billing-store"
+
+export type Role = 'owner' | 'executor' | 'member'
 
 export interface Organization {
     id: string
     name: string
     slug: string
     created_at: string
+    role: Role
 }
 
 export interface CreateOrganizationPayload {
@@ -18,6 +22,30 @@ export interface JoinOrganizationPayload {
 
 export interface SubmitJoinRequestPayload {
     message?: string
+}
+
+export interface JoinRequestResponse {
+    id: string
+    orgId: string
+    requesterUserId: string
+    status: 'pending' | 'approved' | 'rejected' | 'cancelled'
+    message: string | null
+    decidedAt: string | null
+    decidedBy: string | null
+    createdAt: string
+    updatedAt: string
+}
+
+export interface JoinRequestsPaginatedResponse {
+    items: JoinRequestResponse[]
+    limit: number
+    hasMore: boolean
+    nextCursorCreatedAt?: string
+    nextCursorId?: string
+}
+
+export interface RejectJoinRequestPayload {
+    reason?: string
 }
 
 export async function fetchOrganizations(): Promise<Organization[]> {
@@ -35,18 +63,31 @@ export async function createOrganization(payload: CreateOrganizationPayload): Pr
     return apiClient.post<Organization>('/organizations', payload)
 }
 
-export async function joinOrganization(payload: JoinOrganizationPayload): Promise<Organization> {
-    const org = await fetchOrganizationBySlug(payload.slugOrName)
-    await submitJoinRequest(org.id, {})
-    // TODO: return the organization after the join request is approved
-    return org
-}
-
 export async function submitJoinRequest(orgId: string, payload: SubmitJoinRequestPayload): Promise<{ id: string }> {
     return apiClient.post<{ id: string }>(`/orgs/${orgId}/join-requests`, payload)
 }
 
-export async function fetchOrganizationBySlug(slug: string): Promise<Organization> {
+export async function listMyJoinRequests(): Promise<JoinRequestsPaginatedResponse> {
+    return apiClient.get<JoinRequestsPaginatedResponse>('/join-requests')
+}
+
+export async function listOrgJoinRequests(orgId: string): Promise<JoinRequestsPaginatedResponse> {
+    return apiClient.get<JoinRequestsPaginatedResponse>(`/orgs/${orgId}/join-requests`)
+}
+
+export async function cancelJoinRequest(id: string): Promise<void> {
+    await apiClient.post(`/join-requests/${id}/cancel`)
+}
+
+export async function approveJoinRequest(id: string): Promise<void> {
+    await apiClient.post(`/join-requests/${id}/approve`)
+}
+
+export async function rejectJoinRequest(id: string, payload: RejectJoinRequestPayload = {}): Promise<void> {
+    await apiClient.post(`/join-requests/${id}/reject`, payload)
+}
+
+export async function fetchOrganizationBySlug(slug: string): Promise<Omit<Organization, 'role'>> {
     return requestOnce(
         `fetchOrganizationBySlug:${slug}`,
         () => apiClient.get<Organization>(`/organizations/slug/${slug}`),
@@ -95,4 +136,11 @@ export async function hasBoundWallet(
     )
 
     return response.verified
+}
+
+export async function fetchOrgBillingSnapshot(orgId: string): Promise<BillingSnapshot> {
+    return requestOnce(
+        `fetchOrgBillingSnapshot:${orgId}`,
+        () => apiClient.get<BillingSnapshot>(`/orgs/${orgId}/billing`)
+    )
 }

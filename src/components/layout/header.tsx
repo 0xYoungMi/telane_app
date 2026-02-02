@@ -19,12 +19,15 @@ import { formatUnits } from "viem"
 import { useSupportedTokensStore } from '@/stores/use-supported-tokens-store'
 import { CreateOrgModal } from "@/components/orgs/create-org-modal"
 import { JoinOrgModal } from "@/components/orgs/join-org-modal"
+import { usePublicPolicy } from "@/hooks/usePublicPolicy"
 
 interface HeaderProps {
     organizations?: Organization[]
 }
 
 export function Header({ organizations = [] }: HeaderProps) {
+    usePublicPolicy()
+
     const { currentOrgId, setCurrentOrgId } = useOrgStore()
     const { user } = useAuth()
     const { address, isConnected } = useConnection()
