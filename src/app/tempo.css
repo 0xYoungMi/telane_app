@@ -196,7 +196,7 @@
 .tempo-btn-primary {
   background: var(--tempo-fg);
   color: var(--tempo-bg);
-  border-radius: var(--tempo-radius-md);
+  border-radius: var(--tempo-radius-lg);
   padding: 0.4rem 0.75rem;
 }
 
@@ -204,7 +204,7 @@
   background: transparent;
   color: var(--tempo-fg);
   border: 1px solid var(--tempo-border);
-  border-radius: var(--tempo-radius-md);
+  border-radius: var(--tempo-radius-lg);
   padding: 0.4rem 0.75rem;
 }
 
