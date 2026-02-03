@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import { useParams, useRouter } from "next/navigation"
 import { Layout } from "@/components/layout/layout"
 import { Button } from "@/components/ui/button"
+import { Skeleton } from "@/components/ui/skeleton"
 import {
     Dialog,
     DialogContent,
@@ -335,21 +336,105 @@ export default function RunDetailPage() {
     }
 
     // 边界条件：未准备好
-    if (!runId || !currentOrgId) {
+    if (!runId || !currentOrgId || loading) {
         return (
             <Layout>
-                <div className="p-8 text-sm text-muted-foreground">
-                    Loading...
-                </div>
-            </Layout>
-        )
-    }
+                <div className="p-6">
+                    {/* Header & Actions Skeleton */}
+                    <div className="flex flex-col gap-6 mb-6">
+                        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+                            <div className="space-y-1">
+                                <Skeleton className="h-6 w-32" />
+                                <Skeleton className="h-4 w-48" />
+                            </div>
+                            <div className="flex items-center gap-3">
+                                <Skeleton className="h-9 w-9" />
+                                <Skeleton className="h-9 w-9" />
+                                <Skeleton className="h-9 w-24" />
+                            </div>
+                        </div>
+                    </div>
 
-    if (loading) {
-        return (
-            <Layout>
-                <div className="p-8 text-sm text-muted-foreground">
-                    Loading...
+                    {/* Flat Grid Layout Skeleton */}
+                    <div className="grid grid-cols-1 md:grid-cols-4 gap-8 -mx-6 p-6 tempo-t-border rounded-t-xl">
+                        {[...Array(4)].map((_, i) => (
+                            <div key={i} className="space-y-5">
+                                <Skeleton className="h-4 w-20" />
+                                <div className="space-y-4">
+                                    {[...Array(3)].map((_, j) => (
+                                        <div key={j}>
+                                            <Skeleton className="h-3 w-16 mb-2" />
+                                            <Skeleton className="h-4 w-24" />
+                                        </div>
+                                    ))}
+                                </div>
+                            </div>
+                        ))}
+                    </div>
+
+                    {/* Timeline Skeleton */}
+                    <div className="-mx-6 p-6 tempo-t-border rounded-t-xl">
+                        <Skeleton className="h-4 w-20 mb-8" />
+                        <div className="relative mx-4 mt-8">
+                            <div className="flex justify-between">
+                                {[...Array(4)].map((_, i) => (
+                                    <div key={i} className="flex flex-col items-center w-[120px] gap-2">
+                                        <Skeleton className="h-3 w-3 rounded-full" />
+                                        <Skeleton className="h-3 w-16" />
+                                        <Skeleton className="h-3 w-24" />
+                                    </div>
+                                ))}
+                            </div>
+                        </div>
+                    </div>
+
+                    {/* Items Skeleton */}
+                    <div className="space-y-4 -mx-6 p-6 tempo-t-border rounded-t-xl">
+                        <div className="flex justify-between items-center">
+                            <div className="space-y-1">
+                                <Skeleton className="h-4 w-16" />
+                                <Skeleton className="h-3 w-64" />
+                            </div>
+                            <div className="flex gap-2">
+                                <Skeleton className="h-8 w-24" />
+                                <Skeleton className="h-8 w-24" />
+                            </div>
+                        </div>
+                        <div className="">
+                            <Table className="border-separate border-spacing-0">
+                                <TableHeader className="[&_tr]:border-none">
+                                    <TableRow className="hover:bg-transparent border-none">
+                                        <TableHead className="w-[50px] h-10 bg-background border-t border-b border-[var(--tempo-border)] first:rounded-tl-xl"><Skeleton className="h-3 w-4" /></TableHead>
+                                        <TableHead className="h-10 bg-background border-t border-b border-[var(--tempo-border)] min-w-[300px]"><Skeleton className="h-3 w-24" /></TableHead>
+                                        <TableHead className="w-[140px] h-10 bg-background border-t border-b border-[var(--tempo-border)]"><Skeleton className="h-3 w-16" /></TableHead>
+                                        <TableHead className="w-[140px] h-10 bg-background border-t border-b border-[var(--tempo-border)]"><Skeleton className="h-3 w-16" /></TableHead>
+                                        <TableHead className="h-10 bg-background border-t border-b border-[var(--tempo-border)] min-w-[200px] last:rounded-tr-xl"><Skeleton className="h-3 w-12" /></TableHead>
+                                    </TableRow>
+                                </TableHeader>
+                                <TableBody>
+                                    {[...Array(5)].map((_, i) => (
+                                        <TableRow key={i} className="h-12 hover:bg-transparent">
+                                            <TableCell className="w-[50px] border-b border-[var(--tempo-border)]">
+                                                <Skeleton className="h-3 w-4" />
+                                            </TableCell>
+                                            <TableCell className="min-w-[300px] border-b border-[var(--tempo-border)]">
+                                                <Skeleton className="h-3 w-48" />
+                                            </TableCell>
+                                            <TableCell className="w-[140px] border-b border-[var(--tempo-border)]">
+                                                <Skeleton className="h-3 w-20" />
+                                            </TableCell>
+                                            <TableCell className="w-[140px] border-b border-[var(--tempo-border)]">
+                                                <Skeleton className="h-3 w-24" />
+                                            </TableCell>
+                                            <TableCell className="min-w-[200px] border-b border-[var(--tempo-border)]">
+                                                <Skeleton className="h-3 w-32" />
+                                            </TableCell>
+                                        </TableRow>
+                                    ))}
+                                </TableBody>
+                            </Table>
+                        </div>
+                    </div>
                 </div>
             </Layout>
         )
