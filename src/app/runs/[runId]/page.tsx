@@ -1,7 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useRef, useState } from "react"
-import { useParams } from "next/navigation"
+import { useParams, useRouter } from "next/navigation"
 import { Layout } from "@/components/layout/layout"
 import { Button } from "@/components/ui/button"
 import {
@@ -25,9 +25,12 @@ import { chainLabelById } from "@/constants/chains"
 
 
 export default function RunDetailPage() {
+    const router = useRouter()
     const params = useParams()
     const runId = params.runId as string
     const { currentOrgId, organizations } = useOrgStore()
+
+    const activeOrgIdRef = useRef<string | undefined>(undefined)
     useAuth()
     const [run, setRun] = useState<Run | null>(null)
     const [items, setItems] = useState<Item[]>([])
@@ -73,6 +76,15 @@ export default function RunDetailPage() {
     const canCancel = run?.status === PayrollRunStatus.EXECUTING && !hasEverSubmitted
     const canReinspect = run?.status === PayrollRunStatus.FAILED && hasEverSubmitted
     const canReexecute = run?.status === PayrollRunStatus.FAILED && !hasEverSubmitted && !hasDraftToExecuting
+
+    useEffect(() => {
+        if (activeOrgIdRef.current !== undefined && activeOrgIdRef.current !== currentOrgId) {
+            router.replace("/runs")
+            return
+        }
+        activeOrgIdRef.current = currentOrgId
+    }, [currentOrgId, router])
+
     // 数据加载
     // Reset edit mode when runId or orgId changes
     useEffect(() => {
@@ -97,11 +109,14 @@ export default function RunDetailPage() {
                     listItems(runId),
                     getRunTimeline(runId)
                 ])
+
                 setRun(runData)
                 setItems(itemsData.items)
                 setTimelineLogs(timelineData.logs)
             } catch (error) {
                 console.error('Failed to load run detail:', error)
+                setRun(null)
+                setItems([])
                 setTimelineLogs([])
             } finally {
                 setLoading(false)
@@ -109,7 +124,7 @@ export default function RunDetailPage() {
         }
 
         loadData()
-    }, [runId, currentOrgId])
+    }, [runId, currentOrgId, router])
 
     // Function to refresh items
     const refreshItems = async () => {

@@ -13,6 +13,7 @@ import { listRuns, Run, PayrollRunStatus } from "@/lib/api/runs"
 import { useOrgStore } from "@/stores/use-org-store"
 import { OnboardingModal } from "@/components/onboarding/onboarding-modal"
 import { useBillingStore } from "@/stores/use-billing-store"
+import { formatUnits } from "viem"
 
 export default function HomePage() {
     const router = useRouter()
@@ -307,10 +308,10 @@ export default function HomePage() {
                                                     </span>
                                                 </TableCell>
                                                 <TableCell className={`px-4 tempo-numeric tempo-muted ${borderClass}`}>
-                                                    -
+                                                    {run.itemCount ?? 0}
                                                 </TableCell>
                                                 <TableCell className={`px-4 tempo-numeric tempo-muted ${borderClass}`}>
-                                                    -
+                                                    {`${formatUnits(BigInt(run.totalAmount ?? 0), run.tokenDecimals)} ${run.tokenSymbol}`}
                                                 </TableCell>
                                                 <TableCell className={`px-4 tempo-numeric text-foreground text-[13px] font-medium ${borderClass} ${isFirstRow ? "first:rounded-tl-xl last:rounded-tr-xl" : ""}`}>
                                                     {new Date(run.updatedAt).toLocaleDateString()}

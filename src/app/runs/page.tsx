@@ -101,9 +101,9 @@ export default function RunsPage() {
                 {currentOrgId && (
                     <div>
                         {/* Title Block */}
-                        <div className="h-10 px-4 bg-background flex items-center tempo-t-border rounded-t-xl">
+                        {/* <div className="h-10 px-4 bg-background flex items-center tempo-t-border rounded-t-xl">
                             <h2 className="text-[13px] font-semibold text-foreground tempo-mono">All Runs</h2>
-                        </div>
+                        </div> */}
 
                         {/* Table Block */}
                         <Table className="border-separate border-spacing-0 text-sm">
@@ -237,7 +237,7 @@ export default function RunsPage() {
                                                     </TableCell>
                                                     <TableCell className={`px-4 text-[13px] tempo-numeric tempo-muted ${borderClass}`}>
                                                         {`${formatUnits(BigInt(run.totalAmount ?? 0), run.tokenDecimals)} ${run.tokenSymbol}`}
-                                                    </TableCell>
+                                                    </TableCell> 
                                                     <TableCell className={`px-4 text-[13px] tempo-numeric font-medium text-foreground ${borderClass} ${isFirstRow ? "first:rounded-tl-xl last:rounded-tr-xl" : ""}`}>
                                                         {dayjs(run.updatedAt).format('YYYY/MM/DD HH:mm')}
                                                     </TableCell>
