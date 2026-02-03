@@ -420,10 +420,10 @@ export default function RunDetailPage() {
                                             <TableCell className="min-w-[300px] border-b border-[var(--tempo-border)]">
                                                 <Skeleton className="h-3 w-48" />
                                             </TableCell>
-                                            <TableCell className="w-[140px] border-b border-[var(--tempo-border)]">
+                                            <TableCell className="w-[140px] border-b border-[var(--tempo-border)] tempo-divider-dashed">
                                                 <Skeleton className="h-3 w-20" />
                                             </TableCell>
-                                            <TableCell className="w-[140px] border-b border-[var(--tempo-border)]">
+                                            <TableCell className="w-[140px] border-b border-[var(--tempo-border)] tempo-divider-dashed">
                                                 <Skeleton className="h-3 w-24" />
                                             </TableCell>
                                             <TableCell className="min-w-[200px] border-b border-[var(--tempo-border)]">
@@ -953,38 +953,38 @@ export default function RunDetailPage() {
                             </div>
                         </div>
                     ) : (
-                        <div className="">
+                        <div className="-mx-6">
                             <Table className="border-separate border-spacing-0">
                                 <TableHeader className="[&_tr]:border-none">
                                     <TableRow className="hover:bg-transparent border-none">
-                                        <TableHead className="w-[50px] h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-b border-[var(--tempo-border)] first:rounded-tl-xl">#</TableHead>
-                                        <TableHead className="h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-b border-[var(--tempo-border)] min-w-[300px]">Payee Address</TableHead>
-                                        <TableHead className="w-[140px] h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-b border-[var(--tempo-border)]">Purpose</TableHead>
-                                        <TableHead className="w-[140px] h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-b border-[var(--tempo-border)]">Amount</TableHead>
-                                        <TableHead className="h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-b border-[var(--tempo-border)] min-w-[200px] last:rounded-tr-xl">Note</TableHead>
+                                        <TableHead className="w-[50px] h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)] first:rounded-tl-xl">#</TableHead>
+                                        <TableHead className="h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)] min-w-[300px]">Payee Address</TableHead>
+                                        <TableHead className="w-[140px] h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)]">Purpose</TableHead>
+                                        <TableHead className="w-[140px] h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)]">Amount</TableHead>
+                                        <TableHead className="h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)] min-w-[200px] last:rounded-tr-xl">Note</TableHead>
                                         {/* <TableHead className="flex-1 min-w-[180px] h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-b border-[var(--tempo-border)]">Memo</TableHead>
                                         <TableHead className="w-[140px] h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-b border-[var(--tempo-border)] last:rounded-tr-xl">Status</TableHead> */}
                                     </TableRow>
                                 </TableHeader>
                                 <TableBody>
                                     {/* Existing items */}
-                                    {items.map((item) => (
+                                    {items.map((item, index) => (
                                         <TableRow key={item.id} className="h-12 hover:bg-muted/50">
-                                            <TableCell className="w-[50px] font-mono text-muted-foreground text-[13px] border-b border-[var(--tempo-border)]">
+                                            <TableCell className={`w-[50px] font-mono text-muted-foreground text-[13px] ${index === 0 ? "border-t border-b first:rounded-tl-xl" : "border-b"} border-[var(--tempo-border)] tempo-divider-dashed`}>
                                                 {item.itemIndex}
                                             </TableCell>
-                                            <TableCell className="min-w-[300px] border-b border-[var(--tempo-border)]">
+                                            <TableCell className={`min-w-[300px] ${index === 0 ? "border-t border-b" : "border-b"} border-[var(--tempo-border)] tempo-divider-dashed`}>
                                                 <div className="text-[13px] font-mono text-foreground/80">
                                                     {item.payeeAddress}
                                                 </div>
                                             </TableCell>
-                                            <TableCell className="w-[140px] border-b border-[var(--tempo-border)]">
+                                            <TableCell className={`w-[140px] ${index === 0 ? "border-t border-b" : "border-b"} border-[var(--tempo-border)] tempo-divider-dashed`}>
                                                 <div className="text-[13px] uppercase text-muted-foreground font-medium">{item.purpose || "—"}</div>
                                             </TableCell>
-                                            <TableCell className="font-mono w-[140px] tempo-numeric text-[13px] text-foreground border-b border-[var(--tempo-border)]">
+                                            <TableCell className={`font-mono w-[140px] tempo-numeric text-[13px] text-foreground ${index === 0 ? "border-t border-b" : "border-b"} border-[var(--tempo-border)] tempo-divider-dashed`}>
                                                 {`${formatUnits(BigInt(item.amount ?? 0), run.tokenDecimals)} ${run.tokenSymbol}`}
                                             </TableCell>
-                                            <TableCell className="min-w-[200px] border-b border-[var(--tempo-border)]">
+                                            <TableCell className={`min-w-[200px] ${index === 0 ? "border-t border-b last:rounded-tr-xl" : "border-b"} border-[var(--tempo-border)] tempo-divider-dashed`}>
                                                 <div className="text-[13px] text-muted-foreground">{item.note || "—"}</div>
                                             </TableCell>
                                             {/* <TableCell className="flex-1 min-w-[200px] border-b border-[var(--tempo-border)]">
@@ -1033,10 +1033,10 @@ export default function RunDetailPage() {
                                     {/* Staging items */}
                                     {stagingItems.map((item, index) => (
                                         <TableRow key={`staging-${index}`} className="bg-muted/30">
-                                            <TableCell className="w-[50px] font-mono text-muted-foreground border-b border-[var(--tempo-border)]">
+                                            <TableCell className="w-[50px] font-mono text-muted-foreground border-b border-[var(--tempo-border)] tempo-divider-dashed">
                                                 <Plus className="w-3 h-3" />
                                             </TableCell>
-                                            <TableCell className="min-w-[300px] border-b border-[var(--tempo-border)]">
+                                            <TableCell className="min-w-[300px] border-b border-[var(--tempo-border)] tempo-divider-dashed">
                                                 <div className="space-y-1">
                                                     <Input
                                                         value={item.payeeAddress}
@@ -1049,7 +1049,7 @@ export default function RunDetailPage() {
                                                     )}
                                                 </div>
                                             </TableCell>
-                                            <TableCell className="w-[140px] border-b border-[var(--tempo-border)]">
+                                            <TableCell className="w-[140px] border-b border-[var(--tempo-border)] tempo-divider-dashed">
                                                 <div className="space-y-1">
                                                     <select
                                                         value={item.purpose}
@@ -1064,7 +1064,7 @@ export default function RunDetailPage() {
                                                     </select>
                                                 </div>
                                             </TableCell>
-                                            <TableCell className="w-[140px] border-b border-[var(--tempo-border)]">
+                                            <TableCell className="w-[140px] border-b border-[var(--tempo-border)] tempo-divider-dashed">
                                                 <div className="space-y-1">
                                                     <Input
                                                         value={item.amount}
@@ -1074,7 +1074,7 @@ export default function RunDetailPage() {
                                                     />
                                                 </div>
                                             </TableCell>
-                                            <TableCell className="min-w-[200px] border-b border-[var(--tempo-border)]">
+                                            <TableCell className="min-w-[200px] border-b border-[var(--tempo-border)] tempo-divider-dashed">
                                                 <div className="flex gap-2">
                                                     <Input
                                                         value={item.note || ""}
