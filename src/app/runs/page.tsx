@@ -115,8 +115,8 @@ export default function RunsPage() {
                                     <TableHead className="px-4 h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)]">Paying Wallet</TableHead>
                                     <TableHead className="px-4 h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)]">Chain</TableHead>
                                     <TableHead className="px-4 h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)]">Token</TableHead>
-                                    <TableHead className="px-4 h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)]">Total Items</TableHead>
-                                    <TableHead className="px-4 h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)]">Total Amount</TableHead>
+                                    <TableHead className="px-4 h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)]">Amount</TableHead>
+                                    <TableHead className="px-4 h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)]">Recipients</TableHead>
                                     <TableHead className="px-4 h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)] first:rounded-tl-xl last:rounded-tr-xl">Last Updated</TableHead>
                                 </TableRow>
                             </TableHeader>
@@ -143,10 +143,10 @@ export default function RunsPage() {
                                                 <Skeleton className="h-4 w-[50%]" />
                                             </TableCell>
                                             <TableCell className="px-4 border-t border-[var(--tempo-border)]">
-                                                <Skeleton className="h-4 w-[40%]" />
+                                                <Skeleton className="h-4 w-[75%]" />
                                             </TableCell>
                                             <TableCell className="px-4 border-t border-[var(--tempo-border)]">
-                                                <Skeleton className="h-4 w-[75%]" />
+                                                <Skeleton className="h-4 w-[40%]" />
                                             </TableCell>
                                             <TableCell className="px-4 border-t border-[var(--tempo-border)] first:rounded-tl-xl last:rounded-tr-xl">
                                                 <Skeleton className="h-4 w-[85%]" />
@@ -233,11 +233,11 @@ export default function RunsPage() {
                                                         {run.tokenSymbol}
                                                     </TableCell>
                                                     <TableCell className={`px-4 text-[13px] tempo-numeric tempo-muted ${borderClass}`}>
+                                                        {`${formatUnits(BigInt(run.totalAmount ?? 0), run.tokenDecimals)}`}
+                                                    </TableCell> 
+                                                    <TableCell className={`px-4 text-[13px] tempo-numeric tempo-muted ${borderClass}`}>
                                                         {run.itemCount ?? 0}
                                                     </TableCell>
-                                                    <TableCell className={`px-4 text-[13px] tempo-numeric tempo-muted ${borderClass}`}>
-                                                        {`${formatUnits(BigInt(run.totalAmount ?? 0), run.tokenDecimals)} ${run.tokenSymbol}`}
-                                                    </TableCell> 
                                                     <TableCell className={`px-4 text-[13px] tempo-numeric font-medium text-foreground ${borderClass} ${isFirstRow ? "first:rounded-tl-xl last:rounded-tr-xl" : ""}`}>
                                                         {dayjs(run.updatedAt).format('YYYY/MM/DD HH:mm')}
                                                     </TableCell>

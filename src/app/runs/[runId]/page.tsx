@@ -587,15 +587,17 @@ export default function RunDetailPage() {
                         <h3 className="text-[13px] font-semibold text-foreground tempo-mono select-none">Financials</h3>
                         <div className="space-y-4">
                             <div>
-                                <div className="text-[11px] tempo-muted uppercase tracking-wider mb-1">Total Amount</div>
+                                <div className="text-[11px] tempo-muted uppercase tracking-wider mb-1">Amount</div>
                                 <div className="text-2xl font-medium tempo-numeric tracking-tight flex items-baseline gap-1.5 text-foreground/90">
                                     {run.totalAmount ? formatUnits(BigInt(run.totalAmount), run.tokenDecimals) : '0'}
                                     <span className="text-[13px] tempo-muted font-normal">{run.tokenSymbol}</span>
                                 </div>
                             </div>
                             <div>
-                                <div className="text-[11px] tempo-muted uppercase tracking-wider mb-1">Items</div>
-                                <div className="text-[13px] font-medium">{run.itemCount} <span className="tempo-muted font-normal">Recipient{run.itemCount !== 1 ? 's' : ''}</span></div>
+                                <div className="text-[11px] tempo-muted uppercase tracking-wider mb-1">Recipients</div>
+                                <div className="text-[13px] font-medium">{run.itemCount}
+                                    {/* <span className="tempo-muted font-normal">Recipients{run.itemCount !== 1 ? 's' : ''}</span> */}
+                                </div>
                             </div>
                         </div>
                     </div>
@@ -655,7 +657,7 @@ export default function RunDetailPage() {
                             </div>
 
                             {/* Lifecycle Alerts - Simplified styling */}
-                            {(run.status === PayrollRunStatus.SUBMITTED || canReexecute || canReinspect) && (
+                            {/* {(run.status === PayrollRunStatus.SUBMITTED || canReexecute || canReinspect) && (
                                 <div className="text-xs tempo-muted bg-muted/30 p-3 rounded border border-border/40">
                                     {run.status === PayrollRunStatus.SUBMITTED && (
                                         <p><span className="font-semibold text-primary">SUBMITTED</span>: Pending finality.</p>
@@ -667,7 +669,7 @@ export default function RunDetailPage() {
                                         <p><span className="font-semibold text-destructive">REINSPECT</span>: Settlement failed.</p>
                                     )}
                                 </div>
-                            )}
+                            )} */}
                         </div>
                     </div>
                 </div>
@@ -902,13 +904,13 @@ export default function RunDetailPage() {
                             )}
 
                             {isEditMode && (
-                                <div className="flex items-center gap-2 bg-muted/30 p-1 rounded-lg border border-border/50">
+                                <div className="flex items-center gap-2">
                                     <Button
                                         onClick={handleCancelEdit}
-                                        variant="ghost"
+                                        variant="outline"
                                         size="sm"
                                         disabled={isSaving || isPageLocked}
-                                        className="cursor-pointer"
+                                        className="tempo-btn-secondary cursor-pointer"
                                     >
                                         <X className="w-4 h-4 mr-2" />
                                         Cancel
@@ -916,8 +918,9 @@ export default function RunDetailPage() {
                                     <Button
                                         onClick={handleSaveItems}
                                         disabled={isSaving || isPageLocked}
+                                        variant="default"
                                         size="sm"
-                                        className="cursor-pointer"
+                                        className="tempo-btn-primary cursor-pointer min-w-[140px]"
                                     >
                                         {isSaving ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Save className="w-4 h-4 mr-2" />}
                                         {isSaving ? "Saving..." : "Save Changes"}
@@ -927,67 +930,48 @@ export default function RunDetailPage() {
                         </div>
                     </div>
 
-                    {!isEditMode && items.length === 0 && stagingItems.length === 0 ? (
-                        <div className="flex flex-col items-center justify-center py-12 text-center border rounded-lg bg-muted/5 border-dashed">
-                            <div className="w-12 h-12 rounded-full bg-muted flex items-center justify-center mb-4">
-                                <Plus className="w-6 h-6 text-muted-foreground" />
-                            </div>
-                            <h3 className="text-lg font-medium">No items yet</h3>
-                            <p className="text-sm text-muted-foreground max-w-sm mt-2 mb-6">
-                                Add recipients to this payroll run. You can import from a CSV file or add them manually.
-                            </p>
-                            <div className="flex gap-4">
-                                <Button
-                                    onClick={() => setIsImportModalOpen(true)}
-                                    variant="outline"
-                                    className="cursor-pointer"
-                                >
-                                    Import CSV
-                                </Button>
-                                <Button
-                                    onClick={() => setIsEditMode(true)}
-                                    className="cursor-pointer"
-                                >
-                                    Add Manually
-                                </Button>
-                            </div>
-                        </div>
-                    ) : (
-                        <div className="-mx-6">
-                            <Table className="border-separate border-spacing-0">
-                                <TableHeader className="[&_tr]:border-none">
-                                    <TableRow className="hover:bg-transparent border-none">
-                                        <TableHead className="w-[50px] h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)] first:rounded-tl-xl">#</TableHead>
-                                        <TableHead className="h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)] min-w-[300px]">Payee Address</TableHead>
-                                        <TableHead className="w-[140px] h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)]">Purpose</TableHead>
-                                        <TableHead className="w-[140px] h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)]">Amount</TableHead>
-                                        <TableHead className="h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)] min-w-[200px] last:rounded-tr-xl">Note</TableHead>
-                                        {/* <TableHead className="flex-1 min-w-[180px] h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-b border-[var(--tempo-border)]">Memo</TableHead>
-                                        <TableHead className="w-[140px] h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-b border-[var(--tempo-border)] last:rounded-tr-xl">Status</TableHead> */}
+                    <div className="-mx-6">
+                        <Table className="border-separate border-spacing-0">
+                            <TableHeader className="[&_tr]:border-none">
+                                <TableRow className="hover:bg-transparent border-none">
+                                    <TableHead className="w-[50px] h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background pl-6 border-t border-[var(--tempo-border)] first:rounded-tl-xl">#</TableHead>
+                                    <TableHead className="h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)] min-w-[300px]">Payee Address</TableHead>
+                                    <TableHead className="w-[140px] h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)]">Purpose</TableHead>
+                                    <TableHead className="w-[140px] h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)]">Amount</TableHead>
+                                    <TableHead className="h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)] min-w-[200px] last:rounded-tr-xl">Note</TableHead>
+                                </TableRow>
+                            </TableHeader>
+                            <TableBody>
+                                {/* Empty State Row */}
+                                {!isEditMode && items.length === 0 && stagingItems.length === 0 && (
+                                    <TableRow className="h-12 hover:bg-transparent">
+                                        <TableCell colSpan={5} className="pl-6 text-[13px] text-muted-foreground border-t border-b border-[var(--tempo-border)] first:rounded-tl-xl last:rounded-tr-xl">
+                                            No recipients yet. Import a CSV or add recipients manually.
+                                        </TableCell>
                                     </TableRow>
-                                </TableHeader>
-                                <TableBody>
-                                    {/* Existing items */}
-                                    {items.map((item, index) => (
-                                        <TableRow key={item.id} className="h-12 hover:bg-muted/50">
-                                            <TableCell className={`w-[50px] font-mono text-muted-foreground text-[13px] ${index === 0 ? "border-t border-b first:rounded-tl-xl" : "border-b"} border-[var(--tempo-border)] tempo-divider-dashed`}>
-                                                {item.itemIndex}
-                                            </TableCell>
-                                            <TableCell className={`min-w-[300px] ${index === 0 ? "border-t border-b" : "border-b"} border-[var(--tempo-border)] tempo-divider-dashed`}>
-                                                <div className="text-[13px] font-mono text-foreground/80">
-                                                    {item.payeeAddress}
-                                                </div>
-                                            </TableCell>
-                                            <TableCell className={`w-[140px] ${index === 0 ? "border-t border-b" : "border-b"} border-[var(--tempo-border)] tempo-divider-dashed`}>
-                                                <div className="text-[13px] uppercase text-muted-foreground font-medium">{item.purpose || "—"}</div>
-                                            </TableCell>
-                                            <TableCell className={`font-mono w-[140px] tempo-numeric text-[13px] text-foreground ${index === 0 ? "border-t border-b" : "border-b"} border-[var(--tempo-border)] tempo-divider-dashed`}>
-                                                {`${formatUnits(BigInt(item.amount ?? 0), run.tokenDecimals)} ${run.tokenSymbol}`}
-                                            </TableCell>
-                                            <TableCell className={`min-w-[200px] ${index === 0 ? "border-t border-b last:rounded-tr-xl" : "border-b"} border-[var(--tempo-border)] tempo-divider-dashed`}>
-                                                <div className="text-[13px] text-muted-foreground">{item.note || "—"}</div>
-                                            </TableCell>
-                                            {/* <TableCell className="flex-1 min-w-[200px] border-b border-[var(--tempo-border)]">
+                                )}
+
+                                {/* Existing items */}
+                                {items.map((item, index) => (
+                                    <TableRow key={item.id} className="h-12 hover:bg-muted/50">
+                                        <TableCell className={`w-[50px] font-mono text-muted-foreground text-[13px] pl-6 ${index === 0 ? "border-t border-b first:rounded-tl-xl" : "border-b"} border-[var(--tempo-border)] tempo-divider-dashed`}>
+                                            {item.itemIndex}
+                                        </TableCell>
+                                        <TableCell className={`min-w-[300px] ${index === 0 ? "border-t border-b" : "border-b"} border-[var(--tempo-border)] tempo-divider-dashed`}>
+                                            <div className="text-[13px] font-mono text-foreground/80">
+                                                {item.payeeAddress}
+                                            </div>
+                                        </TableCell>
+                                        <TableCell className={`w-[140px] ${index === 0 ? "border-t border-b" : "border-b"} border-[var(--tempo-border)] tempo-divider-dashed`}>
+                                            <div className="text-[13px] uppercase text-muted-foreground font-medium">{item.purpose || "—"}</div>
+                                        </TableCell>
+                                        <TableCell className={`font-mono w-[140px] tempo-numeric text-[13px] text-foreground ${index === 0 ? "border-t border-b" : "border-b"} border-[var(--tempo-border)] tempo-divider-dashed`}>
+                                            {`${formatUnits(BigInt(item.amount ?? 0), run.tokenDecimals)} ${run.tokenSymbol}`}
+                                        </TableCell>
+                                        <TableCell className={`min-w-[200px] ${index === 0 ? "border-t border-b last:rounded-tr-xl" : "border-b"} border-[var(--tempo-border)] tempo-divider-dashed`}>
+                                            <div className="text-[13px] text-muted-foreground">{item.note || "—"}</div>
+                                        </TableCell>
+                                        {/* <TableCell className="flex-1 min-w-[200px] border-b border-[var(--tempo-border)]">
                                                 <div className="flex items-center gap-2">
                                                     <div className="text-[13px] font-mono text-muted-foreground">
                                                         {item.memo ? formatMemo(item.memo) : "—"}
@@ -1015,104 +999,103 @@ export default function RunDetailPage() {
                                                     {item.status}
                                                 </span>
                                             </TableCell> */}
-                                        </TableRow>
-                                    ))}
+                                    </TableRow>
+                                ))}
 
-                                    {/* Staging items Header */}
-                                    {stagingItems.length > 0 && (
-                                        <TableRow className="bg-muted/30 hover:bg-muted/30">
-                                            <TableCell colSpan={5} className="py-2 border-t-2 border-dashed border-[var(--tempo-border)]">
-                                                <div className="flex items-center text-[13px] font-medium text-muted-foreground pl-2">
-                                                    <Plus className="w-3 h-3 mr-1" />
-                                                    New Items (Staging)
-                                                </div>
-                                            </TableCell>
-                                        </TableRow>
-                                    )}
+                                {/* Staging items Header */}
+                                {stagingItems.length > 0 && (
+                                    <TableRow className="bg-muted/30 hover:bg-muted/30">
+                                        <TableCell colSpan={5} className="py-2 border-t-2 border-dashed border-[var(--tempo-border)]">
+                                            <div className="flex items-center text-[13px] font-medium text-muted-foreground pl-2">
+                                                <Plus className="w-3 h-3 mr-1" />
+                                                New Items (Staging)
+                                            </div>
+                                        </TableCell>
+                                    </TableRow>
+                                )}
 
-                                    {/* Staging items */}
-                                    {stagingItems.map((item, index) => (
-                                        <TableRow key={`staging-${index}`} className="bg-muted/30">
-                                            <TableCell className="w-[50px] font-mono text-muted-foreground border-b border-[var(--tempo-border)] tempo-divider-dashed">
-                                                <Plus className="w-3 h-3" />
-                                            </TableCell>
-                                            <TableCell className="min-w-[300px] border-b border-[var(--tempo-border)] tempo-divider-dashed">
-                                                <div className="space-y-1">
-                                                    <Input
-                                                        value={item.payeeAddress}
-                                                        onChange={(e) => handleStagingItemChange(index, "payeeAddress", e.target.value)}
-                                                        placeholder="0x..."
-                                                        className={`h-8 font-mono text-[13px] ${validationErrors[`staging_${index}_payeeAddress`] ? "border-destructive focus-visible:ring-destructive" : ""}`}
-                                                    />
-                                                    {validationErrors[`staging_${index}_payeeAddress`] && (
-                                                        <p className="text-[10px] text-destructive">{validationErrors[`staging_${index}_payeeAddress`]}</p>
-                                                    )}
-                                                </div>
-                                            </TableCell>
-                                            <TableCell className="w-[140px] border-b border-[var(--tempo-border)] tempo-divider-dashed">
-                                                <div className="space-y-1">
-                                                    <select
-                                                        value={item.purpose}
-                                                        onChange={(e) => handleStagingItemChange(index, "purpose", e.target.value as ItemPurpose)}
-                                                        className={`flex h-8 w-full rounded-md border border-input bg-background px-2 py-1 text-[13px] shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 ${validationErrors[`staging_${index}_purpose`] ? "border-destructive" : ""}`}
-                                                    >
-                                                        {Object.values(ItemPurpose).map((purpose) => (
-                                                            <option key={purpose} value={purpose}>
-                                                                {purpose}
-                                                            </option>
-                                                        ))}
-                                                    </select>
-                                                </div>
-                                            </TableCell>
-                                            <TableCell className="w-[140px] border-b border-[var(--tempo-border)] tempo-divider-dashed">
-                                                <div className="space-y-1">
-                                                    <Input
-                                                        value={item.amount}
-                                                        onChange={(e) => handleStagingItemChange(index, "amount", e.target.value)}
-                                                        placeholder="Amount"
-                                                        className={`h-8 text-[13px] font-mono ${validationErrors[`staging_${index}_amount`] ? "border-destructive focus-visible:ring-destructive" : ""}`}
-                                                    />
-                                                </div>
-                                            </TableCell>
-                                            <TableCell className="min-w-[200px] border-b border-[var(--tempo-border)] tempo-divider-dashed">
-                                                <div className="flex gap-2">
-                                                    <Input
-                                                        value={item.note || ""}
-                                                        onChange={(e) => handleStagingItemChange(index, "note", e.target.value)}
-                                                        placeholder="Note"
-                                                        className="h-8 text-[13px]"
-                                                    />
-                                                    <Button
-                                                        variant="ghost"
-                                                        size="icon"
-                                                        onClick={() => handleRemoveStagingItem(index)}
-                                                        className="h-8 w-8 shrink-0 text-muted-foreground hover:text-destructive cursor-pointer"
-                                                    >
-                                                        <Trash2 className="w-4 h-4" />
-                                                    </Button>
-                                                </div>
-                                            </TableCell>
-                                        </TableRow>
-                                    ))}
-
-                                    {isEditMode && (
-                                        <TableRow className="bg-muted/50 hover:bg-muted/50">
-                                            <TableCell colSpan={5} className="p-2 border-t border-dashed border-[var(--tempo-border)]">
-                                                <Button
-                                                    onClick={handleAddStagingItem}
-                                                    variant="ghost"
-                                                    className="w-full h-12 border-2 border-dashed border-muted-foreground/20 hover:border-primary/50 hover:bg-background text-muted-foreground cursor-pointer"
+                                {/* Staging items */}
+                                {stagingItems.map((item, index) => (
+                                    <TableRow key={`staging-${index}`} className="bg-muted/30">
+                                        <TableCell className="w-[50px] font-mono text-muted-foreground pl-6 border-b border-[var(--tempo-border)] tempo-divider-dashed">
+                                            <Plus className="w-3 h-3" />
+                                        </TableCell>
+                                        <TableCell className="min-w-[300px] border-b border-[var(--tempo-border)] tempo-divider-dashed">
+                                            <div className="space-y-1">
+                                                <Input
+                                                    value={item.payeeAddress}
+                                                    onChange={(e) => handleStagingItemChange(index, "payeeAddress", e.target.value)}
+                                                    placeholder="0x..."
+                                                    className={`h-8 font-mono text-[13px] ${validationErrors[`staging_${index}_payeeAddress`] ? "border-destructive focus-visible:ring-destructive" : ""}`}
+                                                />
+                                                {validationErrors[`staging_${index}_payeeAddress`] && (
+                                                    <p className="text-[10px] text-destructive">{validationErrors[`staging_${index}_payeeAddress`]}</p>
+                                                )}
+                                            </div>
+                                        </TableCell>
+                                        <TableCell className="w-[140px] border-b border-[var(--tempo-border)] tempo-divider-dashed">
+                                            <div className="space-y-1">
+                                                <select
+                                                    value={item.purpose}
+                                                    onChange={(e) => handleStagingItemChange(index, "purpose", e.target.value as ItemPurpose)}
+                                                    className={`flex h-8 w-full rounded-md border border-input bg-background px-2 py-1 text-[13px] shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 ${validationErrors[`staging_${index}_purpose`] ? "border-destructive" : ""}`}
                                                 >
-                                                    <Plus className="w-4 h-4 mr-2" />
-                                                    Add Item
+                                                    {Object.values(ItemPurpose).map((purpose) => (
+                                                        <option key={purpose} value={purpose}>
+                                                            {purpose}
+                                                        </option>
+                                                    ))}
+                                                </select>
+                                            </div>
+                                        </TableCell>
+                                        <TableCell className="w-[140px] border-b border-[var(--tempo-border)] tempo-divider-dashed">
+                                            <div className="space-y-1">
+                                                <Input
+                                                    value={item.amount}
+                                                    onChange={(e) => handleStagingItemChange(index, "amount", e.target.value)}
+                                                    placeholder="Amount"
+                                                    className={`h-8 text-[13px] font-mono ${validationErrors[`staging_${index}_amount`] ? "border-destructive focus-visible:ring-destructive" : ""}`}
+                                                />
+                                            </div>
+                                        </TableCell>
+                                        <TableCell className="min-w-[200px] border-b border-[var(--tempo-border)] tempo-divider-dashed">
+                                            <div className="flex gap-2">
+                                                <Input
+                                                    value={item.note || ""}
+                                                    onChange={(e) => handleStagingItemChange(index, "note", e.target.value)}
+                                                    placeholder="Note"
+                                                    className="h-8 text-[13px]"
+                                                />
+                                                <Button
+                                                    variant="ghost"
+                                                    size="icon"
+                                                    onClick={() => handleRemoveStagingItem(index)}
+                                                    className="h-8 w-8 shrink-0 text-muted-foreground hover:text-destructive cursor-pointer"
+                                                >
+                                                    <Trash2 className="w-4 h-4" />
                                                 </Button>
-                                            </TableCell>
-                                        </TableRow>
-                                    )}
-                                </TableBody>
-                            </Table>
-                        </div>
-                    )}
+                                            </div>
+                                        </TableCell>
+                                    </TableRow>
+                                ))}
+
+                                {isEditMode && (
+                                    <TableRow className="bg-muted/50 hover:bg-muted/50">
+                                        <TableCell colSpan={5} className="p-2 border-t border-dashed border-[var(--tempo-border)]">
+                                            <Button
+                                                onClick={handleAddStagingItem}
+                                                variant="ghost"
+                                                className="w-full h-12 border-2 border-dashed border-muted-foreground/20 hover:border-primary/50 hover:bg-background text-muted-foreground cursor-pointer"
+                                            >
+                                                <Plus className="w-4 h-4 mr-2" />
+                                                Add Item
+                                            </Button>
+                                        </TableCell>
+                                    </TableRow>
+                                )}
+                            </TableBody>
+                        </Table>
+                    </div>
                 </div>
             </div>
 

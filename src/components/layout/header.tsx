@@ -139,7 +139,7 @@ export function Header({ organizations = [] }: HeaderProps) {
 
     return (
         <>
-            <header className="sticky top-0 bg-background flex items-center justify-between px-[24px] min-[1240px]:px-[84px] pt-[36px] min-[1240px]:pt-[48px] min-h-16 select-none relative z-[1]">
+            <header className="sticky top-0 bg-background flex items-center justify-between px-[24px] min-[1240px]:px-[84px] py-[48px] min-[1240px]:pt-[48px] min-h-16 select-none relative z-[1]">
                 <div className="flex items-center gap-4">
                     <div className="flex items-center gap-2 mr-2">
                         <div className="h-8 w-8 rounded-sm bg-foreground flex items-center justify-center">
