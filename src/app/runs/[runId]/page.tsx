@@ -16,10 +16,11 @@ import {
 import { ExecuteWizardModal } from "@/components/execute/execute-wizard-modal"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Input } from "@/components/ui/input"
-import { getRun, getRunTimeline, listItems, createItems, cancelExecute, submitReinspect, clearDraftItems, Run, Item, CreateItemPayload, ItemPurpose, RunTimelineLog, PayrollRunStatus } from "@/lib/api/runs"
+import { getRun, getRunTimeline, listItems, fetchAllItems, patchItems, BatchCreateItemPayload, BatchUpdateItemPayload, cancelExecute, submitReinspect, clearDraftItems, Run, Item, CreateItemPayload, RunTimelineLog, PayrollRunStatus } from "@/lib/api/runs"
 import { useAuth } from "@/components/auth/auth-provider"
 import { useOrgStore } from "@/stores/use-org-store"
 import { ImportModal } from "@/components/items/import-modal"
+import { PaginationSimple } from "@/components/ui/pagination-simple"
 import { RefreshCw, Download, Plus, Trash2, Eraser, Save, X, Loader2, Copy } from "lucide-react"
 import { Address, formatUnits } from "viem"
 import { chainLabelById } from "@/constants/chains"
@@ -37,6 +38,8 @@ export default function RunDetailPage() {
     const [items, setItems] = useState<Item[]>([])
     const [timelineLogs, setTimelineLogs] = useState<RunTimelineLog[]>([])
     const [loading, setLoading] = useState(true)
+    const [isItemsLoading, setIsItemsLoading] = useState(false)
+    const [isEnteringEditMode, setIsEnteringEditMode] = useState(false)
 
 
     // Import modal state
@@ -53,20 +56,30 @@ export default function RunDetailPage() {
     const refreshCooldownRef = useRef<ReturnType<typeof setTimeout> | null>(null)
     // Edit mode state
     const [isEditMode, setIsEditMode] = useState(false)
-    const [stagingItems, setStagingItems] = useState<CreateItemPayload[]>([])
+    type StagingItem = CreateItemPayload & { id?: string }
+    const [stagingItems, setStagingItems] = useState<StagingItem[]>([])
+    const [editBaseItems, setEditBaseItems] = useState<Item[]>([])
     const [isSaving, setIsSaving] = useState(false)
     const [validationErrors, setValidationErrors] = useState<Record<string, string>>({})
 
+    const [executionItems, setExecutionItems] = useState<Item[]>([])
+    const [isPreparingExecution, setIsPreparingExecution] = useState(false)
+
+    // Pagination State
+    const ITEMS_PER_PAGE = 50
+    const [viewModePage, setViewModePage] = useState(1)
+    const [viewModeHasMore, setViewModeHasMore] = useState(false)
+    const [editModePage, setEditModePage] = useState(1)
+
     // const isPageLocked = isExecuting || isCancelingExecution || executionActionPending
-    const isPageLocked = false
+    const isItemsLocked = run?.status !== PayrollRunStatus.DRAFT
     const shouldShowRefresh = run?.status === PayrollRunStatus.SUBMITTED
     const hasEverSubmitted = timelineLogs.some((log) => log.toStatus === PayrollRunStatus.SUBMITTED)
     const hasDraftToExecuting = timelineLogs.some((log) => (
         log.fromStatus === PayrollRunStatus.DRAFT
         && log.toStatus === PayrollRunStatus.EXECUTING
     ))
-    const canOpenWizard = !isPageLocked
-        && items.length > 0
+    const canOpenWizard = (run?.itemCount ?? items.length) > 0
         && !isEditMode
         && stagingItems.length === 0
         && !isImportModalOpen
@@ -92,6 +105,8 @@ export default function RunDetailPage() {
         setIsEditMode(false)
         setStagingItems([])
         setValidationErrors({})
+        setViewModePage(1)
+        setEditModePage(1)
     }, [runId, currentOrgId])
 
     // Load run and items data
@@ -107,12 +122,13 @@ export default function RunDetailPage() {
             try {
                 const [runData, itemsData, timelineData] = await Promise.all([
                     getRun(runId),
-                    listItems(runId),
+                    listItems(runId, { limit: ITEMS_PER_PAGE, offset: 0 }),
                     getRunTimeline(runId)
                 ])
 
                 setRun(runData)
                 setItems(itemsData.items)
+                setViewModeHasMore(itemsData.hasMore)
                 setTimelineLogs(timelineData.logs)
             } catch (error) {
                 console.error('Failed to load run detail:', error)
@@ -127,17 +143,80 @@ export default function RunDetailPage() {
         loadData()
     }, [runId, currentOrgId, router])
 
-    // Function to refresh items
-    const refreshItems = async () => {
+    useEffect(() => {
+        if (isEditMode) return
         if (!runId) return
+        if (!run?.itemCount) return
 
+        const totalPages = Math.max(1, Math.ceil(run.itemCount / ITEMS_PER_PAGE))
+        if (viewModePage <= totalPages) return
+
+        const nextPage = totalPages
+        const offset = (nextPage - 1) * ITEMS_PER_PAGE
+
+        setIsItemsLoading(true)
+        listItems(runId, { limit: ITEMS_PER_PAGE, offset })
+            .then((itemsData) => {
+                setItems(itemsData.items)
+                setViewModeHasMore(itemsData.hasMore)
+                setViewModePage(nextPage)
+            })
+            .catch((error) => {
+                console.error('Failed to change page:', error)
+            })
+            .finally(() => {
+                setIsItemsLoading(false)
+            })
+    }, [ITEMS_PER_PAGE, isEditMode, run?.itemCount, runId, viewModePage])
+
+    const handleOpenWizard = async (mode: 'fresh' | 'resume') => {
+        if (!runId) return
+        if (isPreparingExecution) return
+        if (!canOpenWizard) return
+
+        setIsPreparingExecution(true)
         try {
-            const itemsData = await listItems(runId)
-            setItems(itemsData.items)
+            const allItems = await fetchAllItems(runId)
+            setExecutionItems(allItems)
+            setWizardMode(mode)
+            setIsExecutionModalOpen(true)
         } catch (error) {
-            console.error('Failed to refresh items:', error)
+            console.error('Failed to prepare execution items:', error)
+            setIsPreparingExecution(false)
+            return
+        } finally {
+            setIsPreparingExecution(false)
         }
     }
+
+    const handleViewModePageChange = useCallback(async (newPage: number) => {
+        if (!runId) return
+        setIsItemsLoading(true)
+        try {
+            const offset = (newPage - 1) * ITEMS_PER_PAGE
+            const itemsData = await listItems(runId, { limit: ITEMS_PER_PAGE, offset })
+            setItems(itemsData.items)
+            setViewModeHasMore(itemsData.hasMore)
+            setViewModePage(newPage)
+        } catch (error) {
+            console.error('Failed to change page:', error)
+        } finally {
+            setIsItemsLoading(false)
+        }
+    }, [ITEMS_PER_PAGE, runId])
+
+    const handleEditModePageChange = (newPage: number) => {
+        setEditModePage(newPage)
+    }
+
+    useEffect(() => {
+        if (!isEditMode) return
+
+        const totalPages = Math.max(1, Math.ceil(stagingItems.length / ITEMS_PER_PAGE))
+        if (editModePage > totalPages) {
+            setEditModePage(totalPages)
+        }
+    }, [ITEMS_PER_PAGE, editModePage, isEditMode, stagingItems.length])
 
     // TODO: Add user-facing feedback (toast/banner) for reinspect trigger result and pending reconciliation state
     const handleReinspectRun = async () => {
@@ -158,18 +237,21 @@ export default function RunDetailPage() {
         if (!runId) return
 
         try {
+            // Refresh run info and items (keeping current page)
+            const offset = (viewModePage - 1) * ITEMS_PER_PAGE
             const [runData, itemsData, timelineData] = await Promise.all([
                 getRun(runId),
-                listItems(runId),
+                listItems(runId, { limit: ITEMS_PER_PAGE, offset }),
                 getRunTimeline(runId)
             ])
             setRun(runData)
             setItems(itemsData.items)
+            setViewModeHasMore(itemsData.hasMore)
             setTimelineLogs(timelineData.logs)
         } catch (error) {
             console.error('Failed to refresh run data:', error)
         }
-    }, [runId])
+    }, [runId, viewModePage])
 
     const handleRefresh = useCallback(async () => {
         if (isRefreshing) return
@@ -211,19 +293,28 @@ export default function RunDetailPage() {
         handleRefresh()
     }, [refreshCountdown, shouldShowRefresh, isRefreshing, handleRefresh])
 
+    useEffect(() => {
+        return () => {
+            if (refreshCooldownRef.current) {
+                clearTimeout(refreshCooldownRef.current)
+            }
+        }
+    }, [])
+
     // Handle import success
     const handleImportSuccess = async () => {
-        await refreshItems()
+        await refreshRunData()
         setStagingItems([])
         setValidationErrors({})
         setIsEditMode(false) // Exit edit mode if active
     }
 
     const handleClearItems = async () => {
+        if (isItemsLocked) return
         setIsClearingItems(true)
         try {
             await clearDraftItems(runId)
-            await refreshItems()
+            await refreshRunData()
             setIsClearItemsDialogOpen(false)
         } catch (error) {
             console.error("Failed to clear items:", error)
@@ -252,7 +343,7 @@ export default function RunDetailPage() {
         setStagingItems(prev => [...prev, {
             payeeAddress: "",
             amount: "",
-            purpose: ItemPurpose.SALARY,
+            reference: "",
             note: "",
         }])
     }
@@ -278,12 +369,33 @@ export default function RunDetailPage() {
         }
     }
 
+    // Handle amount input change with decimals conversion
+    const handleAmountChange = (index: number, value: string) => {
+        // Convert user input to token units by multiplying by 10**decimals
+        let convertedValue = value
+        if (value && !isNaN(Number(value)) && run) {
+            try {
+                const decimals = run.tokenDecimals
+                const amountInUnits = (parseFloat(value) * Math.pow(10, decimals)).toString()
+                convertedValue = amountInUnits
+            } catch (error) {
+                // Keep original value if conversion fails
+                console.error('Amount conversion failed:', error)
+            }
+        }
+
+        handleStagingItemChange(index, "amount", convertedValue)
+    }
+
     // Validate staging items
     const validateStagingItems = (): boolean => {
         const errors: Record<string, string> = {}
-        const validPurposes = Object.values(ItemPurpose)
 
         stagingItems.forEach((item, index) => {
+            // Only enforce validation for new items (Create)
+            // Existing items (Update) are assumed valid or handled by backend/diff logic
+            if (item.id) return
+
             if (!item.payeeAddress) {
                 errors[`staging_${index}_payeeAddress`] = "Payee address is required"
             } else if (!/^0x[a-fA-F0-9]{40}$/.test(item.payeeAddress)) {
@@ -292,10 +404,6 @@ export default function RunDetailPage() {
 
             if (!item.amount) {
                 errors[`staging_${index}_amount`] = "Amount is required"
-            }
-
-            if (!item.purpose || !validPurposes.includes(item.purpose)) {
-                errors[`staging_${index}_purpose`] = "Purpose is required"
             }
         })
 
@@ -308,17 +416,126 @@ export default function RunDetailPage() {
         setStagingItems(prev => prev.filter((_, i) => i !== index))
     }
 
+    const handleEnterEditMode = async () => {
+        if (!run) return
+        if (isItemsLocked) return
+
+        setIsEnteringEditMode(true)
+        try {
+            // Load ALL items for editing to ensure we don't lose data during pagination
+            // This is the "Load All" strategy for Edit Mode
+            const allItems = await fetchAllItems(runId)
+
+            const mappedItems: StagingItem[] = allItems.map(item => ({
+                id: item.id,
+                payeeAddress: item.payeeAddress,
+                amount: item.amount || "",
+                reference: item.reference || "",
+                note: item.note || "",
+            }))
+
+            setEditBaseItems(allItems)
+            setStagingItems(mappedItems)
+            setIsEditMode(true)
+            setEditModePage(1)
+        } catch (error) {
+            console.error("Failed to load all items for editing:", error)
+        } finally {
+            setIsEnteringEditMode(false)
+        }
+    }
+
     // Handle saving all staging items
     const handleSaveItems = async () => {
-        if (stagingItems.length === 0) return
+        // if (stagingItems.length === 0) return // Allow saving empty list (which deletes all)
+        if (isItemsLocked) return
 
         if (!validateStagingItems()) return
 
         setIsSaving(true)
         try {
-            await createItems(runId, stagingItems)
-            await refreshItems()
+            const baseItems = editBaseItems.length > 0 ? editBaseItems : items
+            const originalIds = new Set(baseItems.map(i => i.id))
+            const stagingIds = new Set(stagingItems.filter(i => i.id).map(i => i.id as string))
+
+            // 1. Identify Deletions: Items in original but not in staging
+            const toDeleteIds = baseItems
+                .filter(i => !stagingIds.has(i.id))
+                .map(i => i.id)
+
+            // 2. Identify Creations: Items in staging without id
+            const toCreate: BatchCreateItemPayload[] = stagingItems
+                .filter(i => !i.id)
+                .map(item => ({
+                    payeeAddress: item.payeeAddress,
+                    amount: item.amount,
+                    reference: item.reference,
+                    note: item.note
+                }))
+
+            // 3. Identify Updates: Items in staging with id that exist in original
+            const toUpdate: BatchUpdateItemPayload[] = []
+
+            stagingItems.forEach(stagingItem => {
+                if (!stagingItem.id || !originalIds.has(stagingItem.id)) return
+
+                // Conflict Resolution: If strict backend rule forbids updating deleted items,
+                // we must ensure this ID is NOT in toDeleteIds.
+                // Logic above (filtering stagingIds) ensures that if an item is in staging, 
+                // it is NOT in toDeleteIds. So this implicit check is safe, but we double-check logic.
+                // toDeleteIds = original items NOT in staging.
+                // toUpdate = staging items WITH id (so they are in staging).
+                // Thus intersection is empty by definition. 
+
+                const originalItem = baseItems.find(i => i.id === stagingItem.id)
+                if (!originalItem) return
+
+                const changes: Partial<CreateItemPayload> = {}
+                let hasChanges = false
+
+                if (stagingItem.payeeAddress !== originalItem.payeeAddress) {
+                    changes.payeeAddress = stagingItem.payeeAddress
+                    hasChanges = true
+                }
+                const originalAmount = originalItem.amount || ""
+                if (stagingItem.amount !== originalAmount) {
+                    changes.amount = stagingItem.amount
+                    hasChanges = true
+                }
+                if (stagingItem.reference !== originalItem.reference) {
+                    changes.reference = stagingItem.reference
+                    hasChanges = true
+                }
+                const originalNote = originalItem.note || ""
+                const stagingNote = stagingItem.note || ""
+                if (stagingNote !== originalNote) {
+                    changes.note = stagingItem.note
+                    hasChanges = true
+                }
+
+                if (hasChanges) {
+                    toUpdate.push({
+                        id: stagingItem.id!,
+                        ...changes
+                    })
+                }
+            })
+
+            // Double safety check: ensure no ID in toUpdate is also in toDeleteIds
+            const deleteSet = new Set(toDeleteIds)
+            const finalUpdates = toUpdate.filter(u => !deleteSet.has(u.id))
+
+            if (toCreate.length > 0 || finalUpdates.length > 0 || toDeleteIds.length > 0) {
+                await patchItems(runId, {
+                    create: toCreate,
+                    update: finalUpdates,
+                    delete: toDeleteIds
+                })
+                await refreshRunData()
+            }
+
             setStagingItems([])
+            setEditBaseItems([])
             setValidationErrors({})
             setIsEditMode(false)
         } catch (error) {
@@ -331,8 +548,56 @@ export default function RunDetailPage() {
     // Handle canceling edit mode
     const handleCancelEdit = () => {
         setStagingItems([])
+        setEditBaseItems([])
         setValidationErrors({})
         setIsEditMode(false)
+        setEditModePage(1)
+    }
+
+    // Calculate items to display based on mode
+    const editModeStartIndex = (editModePage - 1) * ITEMS_PER_PAGE
+    const editModePageItems = stagingItems.slice(editModeStartIndex, editModeStartIndex + ITEMS_PER_PAGE)
+
+    // Pagination Component
+    const renderPagination = () => {
+        if (isEditMode) {
+            // Edit Mode: Client-side pagination
+            const totalPages = Math.ceil(stagingItems.length / ITEMS_PER_PAGE)
+            if (totalPages <= 1) return null
+
+            return (
+                <PaginationSimple
+                    currentPage={editModePage}
+                    totalPages={totalPages}
+                    hasNext={editModePage < totalPages}
+                    hasPrev={editModePage > 1}
+                    onPageChange={handleEditModePageChange}
+                />
+            )
+        } else {
+            // View Mode: Server-side pagination
+            const totalPages = run?.itemCount
+                ? Math.max(1, Math.ceil(run.itemCount / ITEMS_PER_PAGE))
+                : undefined
+
+            if (totalPages !== undefined) {
+                if (totalPages <= 1) return null
+            } else {
+                // Without total count: show controls if we can go next/prev.
+                if (viewModePage === 1 && !viewModeHasMore) return null
+            }
+
+            return (
+                <PaginationSimple
+                    currentPage={viewModePage}
+                    totalPages={totalPages}
+                    hasNext={totalPages !== undefined ? viewModePage < totalPages : viewModeHasMore}
+                    hasPrev={viewModePage > 1}
+                    onPageChange={handleViewModePageChange}
+                    isLoading={isItemsLoading}
+                />
+            )
+        }
     }
 
     // 边界条件：未准备好
@@ -492,7 +757,7 @@ export default function RunDetailPage() {
                                     <Button
                                         variant="outline"
                                         onClick={handleReinspectRun}
-                                        disabled={isPageLocked || isReinspecting}
+                                        disabled={isItemsLocked || isReinspecting}
                                         className="tempo-btn-secondary cursor-pointer"
                                     >
                                         {isReinspecting ? "Reinspecting..." : "Reinspect"}
@@ -503,10 +768,9 @@ export default function RunDetailPage() {
                                     <Button
                                         variant="default"
                                         onClick={() => {
-                                            setWizardMode('fresh')
-                                            setIsExecutionModalOpen(true)
+                                            handleOpenWizard('fresh')
                                         }}
-                                        disabled={!canOpenWizard}
+                                        disabled={!canOpenWizard || isPreparingExecution}
                                         title={!canOpenWizard ? "Resolve pending items or exit edit mode to proceed" : "Re-run this payroll"}
                                         className="tempo-btn-primary cursor-pointer"
                                     >
@@ -518,10 +782,9 @@ export default function RunDetailPage() {
                                     <Button
                                         variant="default"
                                         onClick={() => {
-                                            setWizardMode('fresh')
-                                            setIsExecutionModalOpen(true)
+                                            handleOpenWizard('fresh')
                                         }}
-                                        disabled={!canOpenWizard}
+                                        disabled={!canOpenWizard || isPreparingExecution}
                                         title={!canOpenWizard ? "Add items and save changes to execute" : "Start payroll execution"}
                                         className="tempo-btn-primary cursor-pointer"
                                     >
@@ -535,20 +798,19 @@ export default function RunDetailPage() {
                                             <Button
                                                 variant="destructive"
                                                 onClick={handleCancelExecution}
-                                                disabled={isPageLocked}
+                                                disabled={isCancelingExecution}
                                                 title="Stop the current execution process"
                                                 className="cursor-pointer"
                                             >
-                                                {isCancelingExecution ? "Stoping..." : "Stop Execution"}
+                                                {isCancelingExecution ? "Stopping..." : "Stop Execution"}
                                             </Button>
                                         )}
                                         <Button
                                             variant="default"
                                             onClick={() => {
-                                                setWizardMode('resume')
-                                                setIsExecutionModalOpen(true)
+                                                handleOpenWizard('resume')
                                             }}
-                                            disabled={!canOpenWizard}
+                                            disabled={!canOpenWizard || isPreparingExecution}
                                             title={!canOpenWizard ? "Resolve pending states to continue" : "Resume execution"}
                                             className="tempo-btn-primary cursor-pointer"
                                         >
@@ -833,9 +1095,12 @@ export default function RunDetailPage() {
                             <p className="text-[13px] tempo-muted">
                                 Manage recipient addresses and amounts for this run.
                             </p>
+                            <p className="text-[13px] tempo-muted">
+                                Note: Up to 400 items per transaction is guaranteed. More than 400 may fail due to chain single-transaction limits.
+                            </p>
                         </div>
                         <div className="flex items-center gap-2">
-                            {!isEditMode && run?.status === 'draft' && items.length > 0 && (
+                            {!isItemsLocked && !isEditMode && items.length > 0 && (
                                 <Dialog
                                     open={isClearItemsDialogOpen}
                                     onOpenChange={setIsClearItemsDialogOpen}
@@ -844,7 +1109,7 @@ export default function RunDetailPage() {
                                         onClick={() => setIsClearItemsDialogOpen(true)}
                                         variant="ghost"
                                         size="sm"
-                                        disabled={isClearingItems || isPageLocked}
+                                        disabled={isClearingItems}
                                         className="text-muted-foreground hover:text-destructive cursor-pointer"
                                     >
                                         <Eraser className="w-4 h-4 mr-2" />
@@ -861,14 +1126,14 @@ export default function RunDetailPage() {
                                             <Button
                                                 variant="outline"
                                                 onClick={() => setIsClearItemsDialogOpen(false)}
-                                                disabled={isClearingItems || isPageLocked}
+                                                disabled={isClearingItems}
                                                 className="cursor-pointer"
                                             >
                                                 Cancel
                                             </Button>
                                             <Button
                                                 onClick={handleClearItems}
-                                                disabled={isClearingItems || isPageLocked}
+                                                disabled={isClearingItems}
                                                 variant="destructive"
                                                 className="cursor-pointer"
                                             >
@@ -879,11 +1144,11 @@ export default function RunDetailPage() {
                                 </Dialog>
                             )}
 
-                            {!isEditMode && run?.status === 'draft' && (
+                            {!isItemsLocked && !isEditMode && (
                                 <>
                                     <Button
                                         onClick={() => setIsImportModalOpen(true)}
-                                        disabled={isEditMode || isPageLocked}
+                                        disabled={isEditMode}
                                         variant="outline"
                                         size="sm"
                                         className="tempo-btn-secondary cursor-pointer"
@@ -892,13 +1157,14 @@ export default function RunDetailPage() {
                                         Import CSV
                                     </Button>
                                     <Button
-                                        onClick={() => setIsEditMode(true)}
+                                        onClick={handleEnterEditMode}
                                         variant="default"
                                         size="sm"
+                                        disabled={isEnteringEditMode}
                                         className="tempo-btn-primary cursor-pointer"
                                     >
 
-                                        Edit / Add
+                                        {isEnteringEditMode ? "Loading..." : "Edit / Add"}
                                     </Button>
                                 </>
                             )}
@@ -909,7 +1175,7 @@ export default function RunDetailPage() {
                                         onClick={handleCancelEdit}
                                         variant="outline"
                                         size="sm"
-                                        disabled={isSaving || isPageLocked}
+                                        disabled={isSaving}
                                         className="tempo-btn-secondary cursor-pointer"
                                     >
                                         <X className="w-4 h-4 mr-2" />
@@ -917,7 +1183,7 @@ export default function RunDetailPage() {
                                     </Button>
                                     <Button
                                         onClick={handleSaveItems}
-                                        disabled={isSaving || isPageLocked}
+                                        disabled={isSaving}
                                         variant="default"
                                         size="sm"
                                         className="tempo-btn-primary cursor-pointer min-w-[140px]"
@@ -936,8 +1202,8 @@ export default function RunDetailPage() {
                                 <TableRow className="hover:bg-transparent border-none">
                                     <TableHead className="w-[50px] h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background pl-6 border-t border-[var(--tempo-border)] first:rounded-tl-xl">#</TableHead>
                                     <TableHead className="h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)] min-w-[300px]">Payee Address</TableHead>
-                                    <TableHead className="w-[140px] h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)]">Purpose</TableHead>
                                     <TableHead className="w-[140px] h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)]">Amount</TableHead>
+                                    <TableHead className="w-[140px] h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)]">Reference</TableHead>
                                     <TableHead className="h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)] min-w-[200px] last:rounded-tr-xl">Note</TableHead>
                                 </TableRow>
                             </TableHeader>
@@ -952,7 +1218,7 @@ export default function RunDetailPage() {
                                 )}
 
                                 {/* Existing items */}
-                                {items.map((item, index) => (
+                                {!isEditMode && items.map((item, index) => (
                                     <TableRow key={item.id} className="h-12 hover:bg-muted/50">
                                         <TableCell className={`w-[50px] font-mono text-muted-foreground text-[13px] pl-6 ${index === 0 ? "border-t border-b first:rounded-tl-xl" : "border-b"} border-[var(--tempo-border)] tempo-divider-dashed`}>
                                             {item.itemIndex}
@@ -962,11 +1228,11 @@ export default function RunDetailPage() {
                                                 {item.payeeAddress}
                                             </div>
                                         </TableCell>
-                                        <TableCell className={`w-[140px] ${index === 0 ? "border-t border-b" : "border-b"} border-[var(--tempo-border)] tempo-divider-dashed`}>
-                                            <div className="text-[13px] uppercase text-muted-foreground font-medium">{item.purpose || "—"}</div>
-                                        </TableCell>
                                         <TableCell className={`font-mono w-[140px] tempo-numeric text-[13px] text-foreground ${index === 0 ? "border-t border-b" : "border-b"} border-[var(--tempo-border)] tempo-divider-dashed`}>
-                                            {`${formatUnits(BigInt(item.amount ?? 0), run.tokenDecimals)} ${run.tokenSymbol}`}
+                                            {`${formatUnits(BigInt(item.amount ?? 0), run.tokenDecimals)}`}
+                                        </TableCell>
+                                        <TableCell className={`w-[140px] ${index === 0 ? "border-t border-b" : "border-b"} border-[var(--tempo-border)] tempo-divider-dashed`}>
+                                            <div className="text-[13px] text-muted-foreground font-medium">{item.reference || "—"}</div>
                                         </TableCell>
                                         <TableCell className={`min-w-[200px] ${index === 0 ? "border-t border-b last:rounded-tr-xl" : "border-b"} border-[var(--tempo-border)] tempo-divider-dashed`}>
                                             <div className="text-[13px] text-muted-foreground">{item.note || "—"}</div>
@@ -1002,82 +1268,68 @@ export default function RunDetailPage() {
                                     </TableRow>
                                 ))}
 
-                                {/* Staging items Header */}
-                                {stagingItems.length > 0 && (
-                                    <TableRow className="bg-muted/30 hover:bg-muted/30">
-                                        <TableCell colSpan={5} className="py-2 border-t-2 border-dashed border-[var(--tempo-border)]">
-                                            <div className="flex items-center text-[13px] font-medium text-muted-foreground pl-2">
-                                                <Plus className="w-3 h-3 mr-1" />
-                                                New Items (Staging)
-                                            </div>
-                                        </TableCell>
-                                    </TableRow>
-                                )}
-
                                 {/* Staging items */}
-                                {stagingItems.map((item, index) => (
-                                    <TableRow key={`staging-${index}`} className="bg-muted/30">
-                                        <TableCell className="w-[50px] font-mono text-muted-foreground pl-6 border-b border-[var(--tempo-border)] tempo-divider-dashed">
-                                            <Plus className="w-3 h-3" />
-                                        </TableCell>
-                                        <TableCell className="min-w-[300px] border-b border-[var(--tempo-border)] tempo-divider-dashed">
-                                            <div className="space-y-1">
-                                                <Input
-                                                    value={item.payeeAddress}
-                                                    onChange={(e) => handleStagingItemChange(index, "payeeAddress", e.target.value)}
-                                                    placeholder="0x..."
-                                                    className={`h-8 font-mono text-[13px] ${validationErrors[`staging_${index}_payeeAddress`] ? "border-destructive focus-visible:ring-destructive" : ""}`}
-                                                />
-                                                {validationErrors[`staging_${index}_payeeAddress`] && (
-                                                    <p className="text-[10px] text-destructive">{validationErrors[`staging_${index}_payeeAddress`]}</p>
-                                                )}
-                                            </div>
-                                        </TableCell>
-                                        <TableCell className="w-[140px] border-b border-[var(--tempo-border)] tempo-divider-dashed">
-                                            <div className="space-y-1">
-                                                <select
-                                                    value={item.purpose}
-                                                    onChange={(e) => handleStagingItemChange(index, "purpose", e.target.value as ItemPurpose)}
-                                                    className={`flex h-8 w-full rounded-md border border-input bg-background px-2 py-1 text-[13px] shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 ${validationErrors[`staging_${index}_purpose`] ? "border-destructive" : ""}`}
-                                                >
-                                                    {Object.values(ItemPurpose).map((purpose) => (
-                                                        <option key={purpose} value={purpose}>
-                                                            {purpose}
-                                                        </option>
-                                                    ))}
-                                                </select>
-                                            </div>
-                                        </TableCell>
-                                        <TableCell className="w-[140px] border-b border-[var(--tempo-border)] tempo-divider-dashed">
-                                            <div className="space-y-1">
-                                                <Input
-                                                    value={item.amount}
-                                                    onChange={(e) => handleStagingItemChange(index, "amount", e.target.value)}
-                                                    placeholder="Amount"
-                                                    className={`h-8 text-[13px] font-mono ${validationErrors[`staging_${index}_amount`] ? "border-destructive focus-visible:ring-destructive" : ""}`}
-                                                />
-                                            </div>
-                                        </TableCell>
-                                        <TableCell className="min-w-[200px] border-b border-[var(--tempo-border)] tempo-divider-dashed">
-                                            <div className="flex gap-2">
-                                                <Input
-                                                    value={item.note || ""}
-                                                    onChange={(e) => handleStagingItemChange(index, "note", e.target.value)}
-                                                    placeholder="Note"
-                                                    className="h-8 text-[13px]"
-                                                />
-                                                <Button
-                                                    variant="ghost"
-                                                    size="icon"
-                                                    onClick={() => handleRemoveStagingItem(index)}
-                                                    className="h-8 w-8 shrink-0 text-muted-foreground hover:text-destructive cursor-pointer"
-                                                >
-                                                    <Trash2 className="w-4 h-4" />
-                                                </Button>
-                                            </div>
-                                        </TableCell>
-                                    </TableRow>
-                                ))}
+                                {isEditMode && editModePageItems.map((item, index) => {
+                                    const globalIndex = editModeStartIndex + index
+                                    return (
+                                        <TableRow key={`staging-${globalIndex}`} className="bg-muted/30">
+                                            <TableCell className="w-[50px] font-mono text-muted-foreground pl-6 border-b border-[var(--tempo-border)] tempo-divider-dashed">
+                                                {globalIndex + 1}
+                                            </TableCell>
+                                            <TableCell className="min-w-[300px] border-b border-[var(--tempo-border)] tempo-divider-dashed">
+                                                <div className="space-y-1">
+                                                    <Input
+                                                        value={item.payeeAddress}
+                                                        onChange={(e) => handleStagingItemChange(globalIndex, "payeeAddress", e.target.value)}
+                                                        placeholder="0x..."
+                                                        className={`h-8 font-mono text-[13px] ${validationErrors[`staging_${globalIndex}_payeeAddress`] ? "border-destructive focus-visible:ring-destructive" : ""}`}
+                                                    />
+                                                    {validationErrors[`staging_${globalIndex}_payeeAddress`] && (
+                                                        <p className="text-[10px] text-destructive">{validationErrors[`staging_${globalIndex}_payeeAddress`]}</p>
+                                                    )}
+                                                </div>
+                                            </TableCell>
+                                            <TableCell className="w-[140px] border-b border-[var(--tempo-border)] tempo-divider-dashed">
+                                                <div className="space-y-1">
+                                                    <Input
+                                                        value={item.amount ? formatUnits(BigInt(item.amount), run.tokenDecimals) : ""}
+                                                        onChange={(e) => handleAmountChange(globalIndex, e.target.value)}
+                                                        placeholder="Amount"
+                                                        className={`h-8 text-[13px] font-mono ${validationErrors[`staging_${globalIndex}_amount`] ? "border-destructive focus-visible:ring-destructive" : ""}`}
+                                                    />
+                                                </div>
+                                            </TableCell>
+                                            <TableCell className="w-[140px] border-b border-[var(--tempo-border)] tempo-divider-dashed">
+                                                <div className="space-y-1">
+                                                    <Input
+                                                        value={item.reference || ""}
+                                                        onChange={(e) => handleStagingItemChange(globalIndex, "reference", e.target.value)}
+                                                        placeholder="Reference"
+                                                        className={`h-8 font-mono text-[13px] ${validationErrors[`staging_${globalIndex}_reference`] ? "border-destructive focus-visible:ring-destructive" : ""}`}
+                                                    />
+                                                </div>
+                                            </TableCell>
+                                            <TableCell className="min-w-[200px] border-b border-[var(--tempo-border)] tempo-divider-dashed">
+                                                <div className="flex gap-2">
+                                                    <Input
+                                                        value={item.note || ""}
+                                                        onChange={(e) => handleStagingItemChange(globalIndex, "note", e.target.value)}
+                                                        placeholder="Note"
+                                                        className="h-8 text-[13px]"
+                                                    />
+                                                    <Button
+                                                        variant="ghost"
+                                                        size="icon"
+                                                        onClick={() => handleRemoveStagingItem(globalIndex)}
+                                                        className="h-8 w-8 shrink-0 text-muted-foreground hover:text-destructive cursor-pointer"
+                                                    >
+                                                        <Trash2 className="w-4 h-4" />
+                                                    </Button>
+                                                </div>
+                                            </TableCell>
+                                        </TableRow>
+                                    )
+                                })}
 
                                 {isEditMode && (
                                     <TableRow className="bg-muted/50 hover:bg-muted/50">
@@ -1096,6 +1348,8 @@ export default function RunDetailPage() {
                             </TableBody>
                         </Table>
                     </div>
+
+                    {renderPagination()}
                 </div>
             </div>
 
@@ -1109,13 +1363,16 @@ export default function RunDetailPage() {
 
             <ExecuteWizardModal
                 open={isExecutionModalOpen}
-                onOpenChange={setIsExecutionModalOpen}
+                onOpenChange={(open) => {
+                    setIsExecutionModalOpen(open)
+                    if (!open) setExecutionItems([])
+                }}
                 wizardMode={wizardMode}
                 runId={runId}
                 runStatus={run?.status as PayrollRunStatus}
                 runWalletAddress={run?.walletAddress as Address}
                 runTokenAddress={run?.tokenAddress as Address}
-                items={items}
+                items={executionItems.length > 0 ? executionItems : items}
                 refreshRun={refreshRunData}
             />
         </Layout>

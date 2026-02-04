@@ -4,19 +4,9 @@ import { requestOnce } from "./request-bus"
 export interface CreateItemPayload {
     payeeAddress: string
     amount: string
-    purpose: ItemPurpose
+    reference: string
     note?: string
 }
-
-export enum ItemPurpose {
-    SALARY = 'salary',
-    BONUS = 'bonus',
-    REIMBURSEMENT = 'reimbursement',
-    CONTRACTOR = 'contractor',
-    VENDOR_PAYMENT = 'vendor_payment',
-    OTHER = 'other'
-}
-
 
 export interface Run {
     id: string
@@ -54,7 +44,7 @@ export interface Item {
     payeeLabel?: string
     payeeAddress: string
     amount: string
-    purpose: ItemPurpose
+    reference: string
     memo?: string
     note?: string
     status: string
@@ -178,15 +168,73 @@ export async function getRunTimeline(runId: string): Promise<TimelinePaginatedRe
     )
 }
 
-export async function listItems(runId: string): Promise<ListItemsResponse> {
+export interface ListItemsParams {
+    limit?: number
+    offset?: number
+    cursorCreatedAt?: string
+    cursorId?: string
+}
+
+export async function listItems(runId: string, params: ListItemsParams = {}): Promise<ListItemsResponse> {
+    const queryParams = new URLSearchParams()
+    if (params.limit) queryParams.set('limit', params.limit.toString())
+    if (params.offset !== undefined) queryParams.set('offset', params.offset.toString())
+    if (params.cursorCreatedAt) queryParams.set('cursorCreatedAt', params.cursorCreatedAt)
+    if (params.cursorId) queryParams.set('cursorId', params.cursorId)
+
+    const queryString = queryParams.toString()
+    const cacheKey = `listItems:${runId}:${queryString}`
+
     return requestOnce(
-        `listItems:${runId}`,
-        () => apiClient.get<ListItemsResponse>(`/runs/${runId}/items`),
+        cacheKey,
+        () => apiClient.get<ListItemsResponse>(`/runs/${runId}/items`, { params }),
     )
+}
+
+export async function fetchAllItems(runId: string): Promise<Item[]> {
+    const BATCH_SIZE = 200
+    let allItems: Item[] = []
+    let offset = 0
+    let hasMore = true
+
+    while (hasMore) {
+        const response = await listItems(runId, { limit: BATCH_SIZE, offset })
+        allItems = [...allItems, ...response.items]
+        hasMore = response.hasMore
+        offset += BATCH_SIZE
+    }
+
+    return allItems
 }
 
 export async function createItems(runId: string, items: CreateItemPayload[]): Promise<{ created: number }> {
     return apiClient.post<{ created: number }>(`/runs/${runId}/items`, { items })
+}
+
+export interface BatchCreateItemPayload extends CreateItemPayload {
+    clientKey?: string
+}
+
+export interface BatchUpdateItemPayload extends Partial<CreateItemPayload> {
+    id: string
+}
+
+export interface BatchPatchItemsPayload {
+    create?: BatchCreateItemPayload[]
+    update?: BatchUpdateItemPayload[]
+    delete?: string[]
+}
+
+export async function patchItems(runId: string, payload: BatchPatchItemsPayload): Promise<{ created: number; updated: number; deleted: number }> {
+    return apiClient.patch<{ created: number; updated: number; deleted: number }>(`/runs/${runId}/items`, payload)
+}
+
+export async function updateItem(runId: string, itemId: string, payload: Partial<CreateItemPayload>): Promise<Item> {
+    return apiClient.patch<Item>(`/runs/${runId}/items/${itemId}`, payload)
+}
+
+export async function deleteItem(runId: string, itemId: string): Promise<void> {
+    return apiClient.delete<void>(`/runs/${runId}/items/${itemId}`)
 }
 
 export async function importItems(runId: string, file: File, mode: 'simple' | 'advanced'): Promise<{ created: number }> {
