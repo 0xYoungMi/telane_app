@@ -79,12 +79,15 @@ export default function RunDetailPage() {
         log.fromStatus === PayrollRunStatus.DRAFT
         && log.toStatus === PayrollRunStatus.EXECUTING
     ))
+    const isExecutionInProgress = isPreparingExecution || isExecutionModalOpen
+
     const canOpenWizard = (run?.itemCount ?? items.length) > 0
         && !isEditMode
         && stagingItems.length === 0
         && !isImportModalOpen
         && !isClearItemsDialogOpen
         && !isClearingItems
+        && !isExecutionInProgress
     const canExecute = run?.status === PayrollRunStatus.DRAFT
     const canContinue = run?.status === PayrollRunStatus.EXECUTING && !hasEverSubmitted
     const canCancel = run?.status === PayrollRunStatus.EXECUTING && !hasEverSubmitted
@@ -784,11 +787,18 @@ export default function RunDetailPage() {
                                         onClick={() => {
                                             handleOpenWizard('fresh')
                                         }}
-                                        disabled={!canOpenWizard || isPreparingExecution}
+                                        disabled={!canOpenWizard || isExecutionInProgress}
                                         title={!canOpenWizard ? "Add items and save changes to execute" : "Start payroll execution"}
                                         className="tempo-btn-primary cursor-pointer"
                                     >
-                                        Execute
+                                        {isExecutionInProgress ? (
+                                            <>
+                                                <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                                                Executing...
+                                            </>
+                                        ) : (
+                                            "Execute"
+                                        )}
                                     </Button>
                                 )}
 
@@ -1109,7 +1119,7 @@ export default function RunDetailPage() {
                                         onClick={() => setIsClearItemsDialogOpen(true)}
                                         variant="ghost"
                                         size="sm"
-                                        disabled={isClearingItems}
+                                        disabled={isClearingItems || isExecutionInProgress}
                                         className="text-muted-foreground hover:text-destructive cursor-pointer"
                                     >
                                         <Eraser className="w-4 h-4 mr-2" />
@@ -1148,7 +1158,7 @@ export default function RunDetailPage() {
                                 <>
                                     <Button
                                         onClick={() => setIsImportModalOpen(true)}
-                                        disabled={isEditMode}
+                                        disabled={isEditMode || isExecutionInProgress}
                                         variant="outline"
                                         size="sm"
                                         className="tempo-btn-secondary cursor-pointer"
@@ -1160,7 +1170,7 @@ export default function RunDetailPage() {
                                         onClick={handleEnterEditMode}
                                         variant="default"
                                         size="sm"
-                                        disabled={isEnteringEditMode}
+                                        disabled={isEnteringEditMode || isExecutionInProgress}
                                         className="tempo-btn-primary cursor-pointer"
                                     >
 

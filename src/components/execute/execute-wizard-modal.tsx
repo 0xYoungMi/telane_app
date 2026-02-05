@@ -109,6 +109,7 @@ export function ExecuteWizardModal({
         () => connectors.find((connector) => connector.id === 'webAuthn'),
         [connectors],
     )
+
     const [walletConnectStatus, setWalletConnectStatus] = useState(ExecutionStepStatus.pending)
     const [executingRunStatus, setExecutingRunStatus] = useState(ExecutionStepStatus.pending)
     const [executingTransactionStatus, setExecutingTransactionStatus] = useState(ExecutionStepStatus.pending)
@@ -163,8 +164,22 @@ export function ExecuteWizardModal({
         walletConnectStatus,
     ])
 
-    const canCloseModal = (allSuccess && !hasFailed && !isRefreshing)
-        || (isPaused && executingTransactionStatus === ExecutionStepStatus.pending && !isRefreshing)
+    const canCloseModal = useMemo(() => {
+        const isAnyStepActive = [
+            walletConnectStatus,
+            executingRunStatus,
+            executingTransactionStatus,
+            submittingTxHashStatus,
+        ].includes(ExecutionStepStatus.active)
+
+        return !isAnyStepActive && !isRefreshing
+    }, [
+        walletConnectStatus,
+        executingRunStatus,
+        executingTransactionStatus,
+        submittingTxHashStatus,
+        isRefreshing
+    ])
 
     const handleDialogOpenChange = useCallback((nextOpen: boolean) => {
         if (nextOpen) {
@@ -407,7 +422,11 @@ export function ExecuteWizardModal({
             hasBroadcastedTxRef.current = false
             enteredExecutingTransactionRef.current = false
             pauseFlagInitializedRef.current = true
-            setWalletConnectStatus(ExecutionStepStatus.pending)
+
+            const isConnected = connection.status === 'connected' && !!address
+            console.log('isConnected', isConnected)
+            setWalletConnectStatus(isConnected ? ExecutionStepStatus.success : ExecutionStepStatus.pending)
+
             setExecutingRunStatus(ExecutionStepStatus.pending)
             setExecutingTransactionStatus(ExecutionStepStatus.pending)
             setSubmittingTxHashStatus(ExecutionStepStatus.pending)
@@ -415,7 +434,7 @@ export function ExecuteWizardModal({
             setExecutingRunFailureReason(null)
             setSuccessCountdown(3)
         }, 0)
-    }, [open, wizardMode])
+    }, [open, wizardMode, address, connection.status])
 
     useEffect(() => {
         if (!open || !allSuccess) {
