@@ -2,7 +2,7 @@
 
 import React from "react"
 import { Dialog, DialogContent } from "@/components/ui/dialog"
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
+import { Card, CardContent, CardHeader, CardTitle, CardDescription, CardFooter } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Button } from "@/components/ui/button"
@@ -98,11 +98,10 @@ export function JoinOrgModal({ open, onOpenChange, onSuccess }: JoinOrgModalProp
         const val = e.target.value
         setSlug(val)
 
-        // If user is typing, we might need to reset previous states
-        if (lookupStatus !== LookupStatus.Idle && lookupStatus !== LookupStatus.Loading) {
-            setLookupStatus(LookupStatus.Idle)
-            setOrgPreview(null)
-        }
+        // Any input change should clear previous lookup results/messages immediately
+        setLookupStatus(LookupStatus.Idle)
+        setOrgPreview(null)
+        setRelationStatus('none')
 
         // Validate slug format: org_ + 16 hex chars
         const slugRegex = /^org_[0-9a-f]{16}$/
@@ -138,16 +137,18 @@ export function JoinOrgModal({ open, onOpenChange, onSuccess }: JoinOrgModalProp
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
             <DialogContent showCloseButton={false} className="p-0 border-none bg-transparent shadow-none max-w-none w-full">
-                <Card className="w-full max-w-none tempo-popover shadow-none">
-                    <CardHeader className="py-1 px-4">
+                <Card className="w-full max-w-none tempo-popover shadow-none gap-0">
+                    <CardHeader className="px-6 pb-5">
                         <CardTitle className="tempo-text-card-title">Join Organization</CardTitle>
-                        <CardDescription className="tempo-text-body">Enter the organization identifier to request access</CardDescription>
+                        <CardDescription className="tempo-text-body">
+                            Enter the organization slug to request access.
+                        </CardDescription>
                     </CardHeader>
-                    <CardContent className="py-4 px-4 tempo-t-border rounded-t-xl">
-                        <div className="space-y-6">
-                            <div className="space-y-4 pt-2">
+                    <CardContent className="px-6 pb-0 tempo-t-border rounded-t-xl">
+                        <div>
+                            <div className="pt-6">
                                 <Label htmlFor="identifier" className="tempo-text-field-label">Organization Slug</Label>
-                                <div className="relative">
+                                <div className="relative mt-2">
                                     <Input
                                         id="identifier"
                                         value={slug}
@@ -155,90 +156,90 @@ export function JoinOrgModal({ open, onOpenChange, onSuccess }: JoinOrgModalProp
                                         disabled={isInputDisabled}
                                         placeholder="e.g. org_a3f9c2d4e8b17a2c"
                                         autoFocus
-                                        className="h-10 rounded-md border tempo-border bg-background text-sm focus-visible:ring-1 focus-visible:ring-ring pr-8"
+                                        className="h-9 text-[13px] tempo-border shadow-none pr-8"
                                     />
                                     {lookupStatus === 'loading' && (
                                         <div className="absolute right-3 top-2.5">
-                                            <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+                                            <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
                                         </div>
                                     )}
                                 </div>
 
-                                {/* Preview Area */}
                                 {lookupStatus === 'found' && orgPreview && (
-                                    <div className="rounded-md border border-dashed p-3 bg-muted/30">
-                                        <div className="flex justify-between items-start gap-2">
+                                    <div className="mt-4">
+                                        <div className="flex items-start justify-between gap-2">
                                             <div>
-                                                <div className="text-sm font-medium">{orgPreview.name}</div>
-                                                <div className="text-xs text-muted-foreground mt-1 font-mono">{orgPreview.slug}</div>
+                                                <div className="text-[13px] font-semibold">{orgPreview.name}</div>
+                                                <div className="text-[11px] tempo-muted tempo-mono mt-1">{orgPreview.slug}</div>
                                             </div>
 
                                             {relationStatus === 'member' && (
-                                                <div className="text-[11px] font-medium text-[var(--tempo-success)] bg-[var(--tempo-success)]/10 px-2 py-1 rounded-2xl">
-                                                    Already a member
-                                                </div>
+                                                <div className="text-[11px] font-medium tempo-status-success">Member</div>
                                             )}
                                             {relationStatus === 'pending' && (
-                                                <div className="text-[11px] font-medium text-[var(--tempo-warning)] bg-[var(--tempo-warning)]/10 px-2 py-1 rounded-2xl">
-                                                    Request pending
-                                                </div>
+                                                <div className="text-[11px] font-medium tempo-status-warning">Pending</div>
                                             )}
                                         </div>
                                     </div>
                                 )}
 
-                                {/* Error States */}
                                 {lookupStatus === 'not_found' && (
-                                    <p className="text-[11px] text-muted-foreground">Organization not found</p>
+                                    <p className="text-[11px] tempo-muted mt-3">Organization not found</p>
                                 )}
                                 {lookupStatus === 'error' && (
-                                    <p className="text-[11px] text-muted-foreground">Something went wrong. Please try again.</p>
+                                    <p className="text-[11px] tempo-muted mt-3">Lookup failed. Check the slug and try again.</p>
                                 )}
-
-                                {/* Message Input - Only show if joinable */}
-                                {relationStatus === 'none' && (
-                                    <div className="space-y-2">
-                                        <Label htmlFor="message" className="tempo-text-field-label">Request Message (Optional)</Label>
-                                        <textarea
-                                            id="message"
-                                            value={message}
-                                            onChange={(e) => setMessage(e.target.value)}
-                                            disabled={isSubmitting}
-                                            placeholder="Add a message to your request..."
-                                            className="flex min-h-[80px] w-full rounded-md border tempo-border bg-background px-3 py-2 text-sm focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
-                                        />
-                                        <div className="flex justify-between items-center text-[11px] text-muted-foreground">
-                                            <span>
-                                                {message.length > 200 ? 'Message too long' : ''}
-                                            </span>
-                                            <span>
-                                                {message.length} / 200
-                                            </span>
-                                        </div>
-                                    </div>
+                                {relationStatus === 'member' && (
+                                    <p className="text-[11px] tempo-muted mt-3">You already have access to this organization.</p>
+                                )}
+                                {relationStatus === 'pending' && (
+                                    <p className="text-[11px] tempo-muted mt-3">Join request already submitted and pending approval.</p>
                                 )}
                             </div>
 
-                            <div className="flex justify-end gap-3 pt-2">
-                                <Button
-                                    type="button"
-                                    variant="ghost"
-                                    onClick={() => onOpenChange(false)}
-                                    disabled={isSubmitting}
-                                    className="h-9 px-4 tempo-text-action hover:bg-muted/50"
-                                >
-                                    Cancel
-                                </Button>
-                                <Button
-                                    onClick={handleJoin}
-                                    disabled={isSubmitDisabled}
-                                    className="h-9 px-4 tempo-text-action tempo-btn-primary"
-                                >
-                                    {isSubmitting ? 'Requesting...' : 'Request Access'}
-                                </Button>
+                            <div className="tempo-divider-dashed -mx-6 my-6" />
+
+                            <div className="pb-6">
+                                <Label htmlFor="message" className="tempo-text-field-label">Request Message (Optional)</Label>
+                                <textarea
+                                    id="message"
+                                    value={message}
+                                    onChange={(e) => setMessage(e.target.value)}
+                                    disabled={isSubmitting || lookupStatus !== LookupStatus.Found || relationStatus !== 'none'}
+                                    placeholder="Add a message to your request..."
+                                    className="mt-2 flex min-h-[80px] w-full rounded-md tempo-border bg-background px-3 py-2 text-[13px] shadow-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
+                                />
+                                <div className="mt-2 flex justify-between items-center text-[11px] tempo-muted">
+                                    <span>
+                                        {message.length > 200 ? 'Message too long' : ''}
+                                    </span>
+                                    <span>
+                                        {message.length} / 200
+                                    </span>
+                                </div>
                             </div>
                         </div>
                     </CardContent>
+                    <CardFooter className="tempo-t-border rounded-t-xl px-6 pt-6">
+                        <div className="flex justify-end gap-3 w-full">
+                            <Button
+                                type="button"
+                                variant="ghost"
+                                onClick={() => onOpenChange(false)}
+                                disabled={isSubmitting}
+                                className="h-8 px-3 tempo-text-action hover:bg-muted/50"
+                            >
+                                Cancel
+                            </Button>
+                            <Button
+                                onClick={handleJoin}
+                                disabled={isSubmitDisabled}
+                                className="h-8 px-3 tempo-text-action tempo-btn-primary"
+                            >
+                                {isSubmitting ? 'Requesting...' : 'Request Access'}
+                            </Button>
+                        </div>
+                    </CardFooter>
                 </Card>
             </DialogContent>
         </Dialog>
