@@ -337,7 +337,7 @@ export default function HomePage() {
                     // open={true}
                     open={shouldShowOnboarding ?? false}
                     onClose={() => setOnboardingDismissed(true)}
-                    onFinished={async () => { await refreshOrganizations() }}
+                    onOrgReady={async () => { await refreshOrganizations() }}
                 />
 
 

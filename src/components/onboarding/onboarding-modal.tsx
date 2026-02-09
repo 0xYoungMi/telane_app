@@ -1,7 +1,6 @@
 "use client"
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { CheckIcon, Loader2, XIcon } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle, CardDescription, CardFooter } from "@/components/ui/card"
 import { JoinOrgModal } from "@/components/orgs/join-org-modal"
@@ -61,10 +60,10 @@ const onboardingSteps: Array<{
 export interface OnboardingModalProps {
     open: boolean
     onClose: () => void
-    onFinished: () => void
+    onOrgReady?: () => void
 }
 
-export function OnboardingModal({ open, onClose, onFinished }: OnboardingModalProps) {
+export function OnboardingModal({ open, onClose, onOrgReady }: OnboardingModalProps) {
     const connect = useConnect()
     const connectors = useConnectors()
     const webAuthnConnector = useMemo(
@@ -122,6 +121,7 @@ export function OnboardingModal({ open, onClose, onFinished }: OnboardingModalPr
         try {
             await createOrganization({})
             setOrgSetupState(OrgSetupState.Created)
+            onOrgReady?.()
         } catch {
             setOrgSetupState(OrgSetupState.CreateFailed)
         }
@@ -133,6 +133,7 @@ export function OnboardingModal({ open, onClose, onFinished }: OnboardingModalPr
 
     const handleJoinSuccess = () => {
         setOrgSetupState(OrgSetupState.Applyed)
+        onOrgReady?.()
     }
 
     const handlePasskeySignupClick = useCallback(async () => {
@@ -154,9 +155,8 @@ export function OnboardingModal({ open, onClose, onFinished }: OnboardingModalPr
     }, [connect, webAuthnConnector])
 
     const handleFinish = useCallback(() => {
-        onFinished()
         onClose()
-    }, [onFinished, onClose])
+    }, [onClose])
 
     useEffect(() => {
         if (!open || !isOnboardingCompleted) {
@@ -205,14 +205,14 @@ export function OnboardingModal({ open, onClose, onFinished }: OnboardingModalPr
         <Dialog open={open}>
             <DialogContent showCloseButton={false} className="p-0 border-none bg-transparent shadow-none max-w-none w-full">
             <Card className="w-full max-w-none tempo-popover shadow-none gap-0">
-                <CardHeader className="px-4 pb-4">
+                <CardHeader className="px-6 pb-6">
                     <CardTitle className="tempo-text-card-title">Onboarding</CardTitle>
                     <CardDescription className="tempo-text-body">
                         Complete the onboarding steps below.
                     </CardDescription>
                 </CardHeader>
-                <CardContent className="px-4 pb-0 tempo-t-border rounded-t-xl">
-                        <div className="space-y-0">
+                <CardContent className="px-6 py-6 tempo-t-border rounded-t-xl">
+                        <div>
                             {onboardingSteps.map((step, index) => {
                                 const status = getStepStatus(step.key)
                                 const isActive = status === 'active'
@@ -234,13 +234,13 @@ export function OnboardingModal({ open, onClose, onFinished }: OnboardingModalPr
                                             : "tempo-muted"
 
                                 return (
-                                    <div key={step.key} className="py-3">
+                                    <div key={step.key} className="">
                                         <div className="flex flex-col gap-2 md:flex-row md:items-start md:justify-between">
                                             <div className="space-y-1">
                                                 <div className="text-[13px] font-semibold text-[var(--tempo-fg)]">
                                                     {index + 1}. {step.title}
                                                 </div>
-                                                <div className="text-[12px] tempo-muted">
+                                                <div className="text-[12px] tempo-muted mt-2">
                                                     {step.description}
                                                 </div>
                                             </div>
@@ -297,16 +297,16 @@ export function OnboardingModal({ open, onClose, onFinished }: OnboardingModalPr
                                                     )}
                                                 </div>
                                             )}
-                                        {index < onboardingSteps.length - 1 && (
-                                            <div className="mt-4 -mx-4 tempo-divider-dashed" />
-                                        )}
+                                    {index < onboardingSteps.length - 1 && (
+                                        <div className="my-6 -mx-6 tempo-divider-dashed" />
+                                    )}
                                     </div>
                                 )
                             })}
 
                     </div>
                 </CardContent>
-                <CardFooter className="tempo-t-border rounded-t-xl px-4 pt-6">
+                <CardFooter className="tempo-t-border rounded-t-xl px-6 pt-6">
                     <div className="flex flex-col gap-2 items-start md:flex-row md:items-center md:justify-between w-full">
                         <p className="tempo-text-body">
                             {isOnboardingCompleted
