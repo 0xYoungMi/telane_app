@@ -118,22 +118,24 @@ export default function LoginPage() {
 
     return (
         <div className="flex min-h-screen items-center justify-center bg-background">
-            <Card className="w-full max-w-md">
-                <CardHeader>
-                    <CardTitle className="text-2xl">Login to Payrun</CardTitle>
-                    <CardDescription>Enter your credentials to access your account</CardDescription>
+            <Card className="w-full max-w-[420px] tempo-popover shadow-none gap-0">
+                <CardHeader className="px-6 pb-3">
+                    <CardTitle className="text-[18px] font-semibold tracking-tight tempo-mono">Sign in</CardTitle>
+                    <CardDescription className="tempo-text-body">
+                        Use your email to access Payrun.
+                    </CardDescription>
                 </CardHeader>
-                <CardContent>
+                <CardContent className="px-6 pt-4 tempo-t-border rounded-t-xl">
                     <Form {...form}>
-                        <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-6">
+                        <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-3">
                             <FormField
                                 control={form.control}
                                 name="email"
                                 render={({ field }) => (
                                     <FormItem>
-                                        <FormLabel>Email</FormLabel>
+                                        <FormLabel className="tempo-text-field-label">Email</FormLabel>
                                         <FormControl>
-                                            <Input placeholder="your.email@example.com" {...field} />
+                                            <Input className="h-9 text-[13px] tempo-border shadow-none" placeholder="your.email@example.com" {...field} />
                                         </FormControl>
                                         <FormMessage />
                                     </FormItem>
@@ -144,36 +146,36 @@ export default function LoginPage() {
                                 name="password"
                                 render={({ field }) => (
                                     <FormItem>
-                                        <FormLabel>Password</FormLabel>
+                                        <FormLabel className="tempo-text-field-label">Password</FormLabel>
                                         <FormControl>
-                                            <Input type="password" placeholder="••••••••" {...field} />
+                                            <Input className="h-9 text-[13px] tempo-border shadow-none" type="password" placeholder="••••••••" {...field} />
                                         </FormControl>
                                         <FormMessage />
                                     </FormItem>
                                 )}
                             />
                             {error && (
-                                <div className="text-sm font-medium text-destructive">{error}</div>
+                                <div className="text-[12px] font-medium text-destructive">{error}</div>
                             )}
-                            <Button type="submit" className="w-full" disabled={loading}>
-                                {loading ? "Logging in..." : "Login"}
-                            </Button>
+                            <div className="pt-2 space-y-2">
+                                <Button type="submit" className="w-full h-9 tempo-btn-primary tempo-text-action" disabled={loading}>
+                                    {loading ? "Logging in..." : "Login"}
+                                </Button>
+                                <Button
+                                    type="button"
+                                    variant="outline"
+                                    className="w-full h-9 tempo-btn-secondary tempo-text-action"
+                                    onClick={handleOAuthLogin}
+                                    disabled={oauthLoading}
+                                >
+                                    {oauthLoading ? "Connecting to Google..." : "Sign in with Google"}
+                                </Button>
+                            </div>
                         </form>
                     </Form>
-                    <div className="mt-6 space-y-3">
-                        <Button
-                            type="button"
-                            variant="outline"
-                            className="w-full"
-                            onClick={handleOAuthLogin}
-                            disabled={oauthLoading}
-                        >
-                            {oauthLoading ? "Connecting to Google..." : "Sign in with Google"}
-                        </Button>
-                        {/* <Button type="button" variant="outline" className="w-full" onClick={handleWeb3Login}>
-                            Sign in with Wallet
-                        </Button> */}
-                    </div>
+                    {/* <Button type="button" variant="outline" className="w-full" onClick={handleWeb3Login}>
+                        Sign in with Wallet
+                    </Button> */}
                 </CardContent>
             </Card>
         </div>

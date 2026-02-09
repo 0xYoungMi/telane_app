@@ -27,9 +27,15 @@ export function AppGuard({ children }: { children: React.ReactNode }) {
     if (loading) {
         return (
             <div className="flex min-h-screen items-center justify-center bg-background">
-                <div className="text-center">
-                    <h2 className="text-xl font-medium mb-2">Loading...</h2>
-                    <p className="text-muted-foreground">Please wait while we verify your session</p>
+                <div className="w-full max-w-[420px] px-6">
+                    <div className="tempo-border rounded-xl px-5 py-4 bg-background">
+                        <div className="text-[11px] uppercase tracking-wide tempo-muted">Session</div>
+                        <div className="text-[13px] font-semibold tempo-mono mt-1">Verifying session</div>
+                        <div className="mt-3 space-y-2">
+                            <div className="h-2 w-40 rounded-sm bg-muted" />
+                            <div className="h-2 w-56 rounded-sm bg-muted" />
+                        </div>
+                    </div>
                 </div>
             </div>
         )
