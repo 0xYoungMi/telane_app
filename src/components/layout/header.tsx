@@ -11,6 +11,7 @@ import { cn } from "@/lib/utils"
 import { createClient } from "@/lib/supabase/client"
 import { Organization } from "@/lib/api/org"
 import { useOrgStore } from "@/stores/use-org-store"
+import { useBillingStore } from "@/stores/use-billing-store"
 import { useAuth } from "@/components/auth/auth-provider"
 import { useConnection, useConnect, useDisconnect, useConnectors } from "wagmi"
 import { Actions } from "wagmi/tempo"
@@ -29,6 +30,7 @@ export function Header({ organizations = [] }: HeaderProps) {
     usePublicPolicy()
 
     const { currentOrgId, setCurrentOrgId } = useOrgStore()
+    const { billingSnapshot, billingLoaded } = useBillingStore()
     const { user } = useAuth()
     const { address, isConnected } = useConnection()
     const connect = useConnect()
@@ -107,6 +109,9 @@ export function Header({ organizations = [] }: HeaderProps) {
     const [tokenBalances, setTokenBalances] = useState<Record<string, string | null>>({})
     const [loadingBalances, setLoadingBalances] = useState<Record<string, boolean>>({})
     const currentOrg = organizations.find(org => org.id === currentOrgId)
+    const roleBadge = currentOrg?.role?.toUpperCase()
+    const planBadge = billingSnapshot?.plan?.toUpperCase()
+    const planBadgeLabel = billingLoaded ? (planBadge ?? '—') : '…'
     useEffect(() => {
         if (
             isConnected === true &&
@@ -157,48 +162,51 @@ export function Header({ organizations = [] }: HeaderProps) {
                                 size="sm"
                                 role="combobox"
                                 aria-expanded={orgOpen}
-                                className="min-w-[200px] flex items-center justify-between gap-2 px-2 hover:bg-transparent h-8 transition-colors rounded-md tempo-border"
+                                className="min-w-[200px] flex items-center justify-between gap-2 px-2 hover:bg-transparent h-8 transition-colors rounded-sm hover:tempo-border"
                             >
-                                <div className="flex items-center gap-3 overflow-hidden">
-
-                                    <div className="px-1.5 py-0.5 rounded-sm tempo-border text-[10px] uppercase tracking-wide font-medium tempo-muted">
-                                        {currentOrg?.name?.slice(0, 2).toUpperCase()}
-                                    </div>
-                                    <div className="flex flex-col items-start leading-none gap-1 overflow-hidden">
-                                        <span className="tempo-text-action truncate">
-                                            {currentOrg?.name || "Select Organization"}
-                                        </span>
-                                        {/* {currentOrg && (
-                                            <span className="text-[10px] tempo-muted tempo-mono truncate">
-                                                {currentOrg.slug}
+                                <div className="flex items-center justify-between gap-3 w-full overflow-hidden">
+                                    <span className="tempo-text-action tempo-mono truncate">
+                                        {currentOrg?.name || "Select Organization"}
+                                    </span>
+                                    <div className="flex items-center gap-2 shrink-0">
+                                        {roleBadge && (
+                                            <span className="px-1.5 py-0.5 rounded-sm tempo-border text-[10px] uppercase tracking-wide font-medium">
+                                                {roleBadge}
                                             </span>
-                                        )} */}
+                                        )}
+                                        <span className="px-1.5 py-0.5 rounded-sm tempo-border text-[10px] uppercase tracking-wide font-medium tempo-muted">
+                                            {planBadgeLabel}
+                                        </span>
                                     </div>
                                 </div>
                                 <ChevronsUpDown className="ml-1 h-4 w-4 shrink-0 opacity-50" />
                             </Button>
                         </PopoverTrigger>
-                        <PopoverContent className="w-[280px] p-0 tempo-popover shadow-none rounded-xl" align="start">
+                        <PopoverContent className="w-[280px] p-0 tempo-popover shadow-none rounded-lg" align="start">
                             {/* Header Section */}
                             <div className="p-4 bg-background">
-                                <div className="flex items-center gap-3">
-                                    <div className="h-10 w-10 rounded-md tempo-border bg-background flex items-center justify-center">
-                                        <div className="text-[10px] uppercase tracking-wide font-medium tempo-muted">
-                                            {currentOrg?.name.slice(0, 2).toUpperCase() || "OR"}
-                                        </div>
-                                    </div>
+                                <div className="flex items-start justify-between gap-3">
                                     <div className="flex flex-col">
                                         <span className="text-[13px] font-semibold truncate">{currentOrg?.name || "No Organization"}</span>
                                         {currentOrg?.slug && (
                                             <span className="text-[11px] tempo-mono tempo-muted truncate">{currentOrg.slug}</span>
                                         )}
-                                        <span className="tempo-text-field-label">Current organization</span>
+                                        <div className="mt-2 flex items-center gap-2">
+                                            {roleBadge && (
+                                                <span className="px-1.5 py-0.5 rounded-sm tempo-border text-[10px] uppercase tracking-wide font-medium">
+                                                    {roleBadge}
+                                                </span>
+                                            )}
+                                            <span className="px-1.5 py-0.5 rounded-sm tempo-border text-[10px] uppercase tracking-wide font-medium tempo-muted">
+                                                {planBadgeLabel}
+                                            </span>
+                                        </div>
                                     </div>
                                 </div>
                             </div>
 
                             {/* Body Section */}
-                            <div className="p-4 bg-background space-y-4 tempo-t-border rounded-t-xl">
+                            <div className="p-4 bg-background space-y-4 tempo-t-border rounded-t-lg">
                                 {/* Organizations Section */}
                                 <div className="space-y-2">
                                     <div className="space-y-1">
@@ -212,7 +220,7 @@ export function Header({ organizations = [] }: HeaderProps) {
                                                 className="flex items-center gap-3 py-1.5 cursor-pointer group"
                                             >
                                                 <div className="flex flex-col flex-1 overflow-hidden">
-                                                    <span className="tempo-text-action truncate">{org.name}</span>
+                                                    <span className="tempo-text-action tempo-mono truncate">{org.name}</span>
                                                     <span className="text-[11px] tempo-muted truncate tempo-mono">{org.slug}</span>
                                                 </div>
                                                 <Check
@@ -231,7 +239,7 @@ export function Header({ organizations = [] }: HeaderProps) {
                                 <div className="space-y-1">
                                     <Button
                                         variant="ghost"
-                                        className="w-full justify-start h-9 px-2 text-foreground hover:text-foreground hover:bg-muted/60"
+                                        className="w-full justify-start h-9 px-2 text-foreground hover:text-foreground hover:bg-muted/30 cursor-pointer"
                                         onClick={() => {
                                             setShowCreateForm(true)
                                             setOrgOpen(false)
@@ -242,7 +250,7 @@ export function Header({ organizations = [] }: HeaderProps) {
                                     </Button>
                                     <Button
                                         variant="ghost"
-                                        className="w-full justify-start h-9 px-2 text-foreground hover:text-foreground hover:bg-muted/60"
+                                        className="w-full justify-start h-9 px-2 text-foreground hover:text-foreground hover:bg-muted/30 cursor-pointer"
                                         onClick={() => {
                                             setShowJoinOrgForm(true)
                                             setOrgOpen(false)
@@ -264,13 +272,13 @@ export function Header({ organizations = [] }: HeaderProps) {
                                 <Button
                                     variant="ghost"
                                     size="sm"
-                                    className="h-8 px-3 flex items-center gap-2 rounded-md tempo-border bg-background hover:bg-transparent group"
+                                    className="h-8 px-3 flex items-center gap-2 rounded-sm hover:bg-transparent group"
                                 >
                                     <Fingerprint className="h-4 w-4 text-foreground" />
                                     <span className="text-[13px] tempo-numeric font-medium">
                                         {formatAddress(address)}
                                     </span>
-                                    <div className="px-1.5 py-0.5 rounded-sm tempo-border text-[10px] uppercase tracking-wide font-medium">
+                                    <div className="px-1.5 py-0.5 rounded-sm tempo-border text-[10px] uppercase tracking-wide font-medium tempo-muted">
                                         Tempo
                                     </div>
                                     <ChevronsUpDown className="h-3 w-3 opacity-30 group-hover:opacity-100 transition-opacity" />
@@ -279,7 +287,7 @@ export function Header({ organizations = [] }: HeaderProps) {
                                 <Button
                                     variant="ghost"
                                     size="sm"
-                                    className="h-8 px-3 flex items-center gap-2 rounded-md hover:bg-transparent"
+                                    className="h-8 px-3 flex items-center gap-2 rounded-sm hover:bg-transparent"
                                 >
                                     <Fingerprint className="h-4 w-4 text-muted-foreground" />
                                     <span className="tempo-text-action">Passkey</span>
@@ -287,7 +295,7 @@ export function Header({ organizations = [] }: HeaderProps) {
                                 </Button>
                             )}
                         </PopoverTrigger>
-                        <PopoverContent className="w-72 p-0 tempo-popover shadow-none rounded-xl " align="end">
+                        <PopoverContent className="w-72 p-0 tempo-popover shadow-none rounded-lg " align="end">
                             {/* Header Section */}
                             <div className="p-4 bg-background">
                                 <div className="flex items-center gap-3">
@@ -302,7 +310,7 @@ export function Header({ organizations = [] }: HeaderProps) {
                             </div>
 
                             {/* Body Section */}
-                            <div className="p-4 bg-background tempo-t-border rounded-t-xl">
+                            <div className="p-4 bg-background tempo-t-border rounded-t-lg">
                                 {isConnected ? (
                                     <div className="space-y-4">
                                         {/* Address Section */}
@@ -375,7 +383,7 @@ export function Header({ organizations = [] }: HeaderProps) {
                                         <div className="tempo-divider-dashed -mx-4" />
                                         <Button
                                             variant="ghost"
-                                            className="w-full justify-start h-9 px-2 text-foreground hover:text-foreground hover:bg-muted/60"
+                                            className="w-full justify-start h-9 px-2 text-foreground hover:text-foreground hover:bg-muted/30 cursor-pointer"
                                             onClick={() => {
                                                 handlePasskeySignOut()
                                                 setPasskeyOpen(false)
@@ -397,7 +405,7 @@ export function Header({ organizations = [] }: HeaderProps) {
                                         <div className="space-y-1">
                                             <Button
                                                 variant="ghost"
-                                                className="w-full justify-start h-9 px-2 text-foreground hover:text-foreground hover:bg-muted/60"
+                                                className="w-full justify-start h-9 px-2 text-foreground hover:text-foreground hover:bg-muted/30 cursor-pointer"
                                                 onClick={() => {
                                                     handlePasskeySignUp()
                                                     setPasskeyOpen(false)
@@ -409,7 +417,7 @@ export function Header({ organizations = [] }: HeaderProps) {
                                             </Button>
                                             <Button
                                                 variant="ghost"
-                                                className="w-full justify-start h-9 px-2 text-foreground hover:text-foreground hover:bg-muted/60"
+                                                className="w-full justify-start h-9 px-2 text-foreground hover:text-foreground hover:bg-muted/30 cursor-pointer"
                                                 onClick={() => {
                                                     handlePasskeySignIn()
                                                     setPasskeyOpen(false)
@@ -444,7 +452,7 @@ export function Header({ organizations = [] }: HeaderProps) {
                                 <Button
                                     variant="ghost"
                                     size="sm"
-                                    className="flex items-center gap-2 px-3 hover:bg-transparent rounded-md h-8 group"
+                                    className="flex items-center gap-2 px-3 hover:bg-transparent rounded-sm h-8 group"
                                 >
                                     <Avatar className="h-5 w-5 rounded-full tempo-border">
                                         {avatarUrl ? (
@@ -508,7 +516,7 @@ export function Header({ organizations = [] }: HeaderProps) {
                                     <div className="tempo-divider-dashed -mx-4" />
                                     <Button
                                         variant="ghost"
-                                        className="w-full justify-start h-9 px-2 text-foreground hover:text-foreground hover:bg-muted/60"
+                                        className="w-full justify-start h-9 px-2 text-foreground hover:text-foreground hover:bg-muted/30 cursor-pointer"
                                         onClick={() => {
                                             handleLogout()
                                             setAccountOpen(false)
