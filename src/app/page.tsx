@@ -7,7 +7,7 @@ import { Layout } from "@/components/layout/layout"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import { Copy } from "lucide-react"
+import { CopyButton } from "@/components/common/copy-button"
 
 import { listRuns, Run, PayrollRunStatus } from "@/lib/api/runs"
 import { useOrgStore } from "@/stores/use-org-store"
@@ -198,16 +198,7 @@ export default function HomePage() {
                                 {currentOrg ? currentOrg.name : 'Organization'}
                             </span>
                             {currentOrg && (
-                                <Button
-                                    variant="ghost"
-                                    size="icon"
-                                    className="h-4 w-4 cursor-pointer"
-                                    onClick={() => {
-                                        navigator.clipboard.writeText(currentOrg.name || "")
-                                    }}
-                                >
-                                    <Copy className="h-3 w-3" />
-                                </Button>
+                                <CopyButton value={currentOrg.name || ""} />
                             )}
                         </div>
                         {currentOrg && (
@@ -218,16 +209,7 @@ export default function HomePage() {
                                 <span className="text-[13px] font-semibold tempo-mono">
                                     {currentOrg.slug}
                                 </span>
-                                <Button
-                                    variant="ghost"
-                                    size="icon"
-                                    className="h-4 w-4 cursor-pointer"
-                                    onClick={() => {
-                                        navigator.clipboard.writeText(currentOrg.slug || "")
-                                    }}
-                                >
-                                    <Copy className="h-3 w-3" />
-                                </Button>
+                                <CopyButton value={currentOrg.slug || ""} />
                             </div>
                         )}
                     </div>

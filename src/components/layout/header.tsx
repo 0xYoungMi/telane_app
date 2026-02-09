@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Separator } from "@/components/ui/separator"
-import { ChevronsUpDown, Check, PlusCircle, Fingerprint, LogOut, Copy, ChevronRight, Link } from "lucide-react"
+import { ChevronsUpDown, PlusCircle, Fingerprint, LogOut, ChevronRight, Link, Check } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { createClient } from "@/lib/supabase/client"
 import { Organization } from "@/lib/api/org"
@@ -21,6 +21,7 @@ import { useSupportedTokensStore } from '@/stores/use-supported-tokens-store'
 import { CreateOrgModal } from "@/components/orgs/create-org-modal"
 import { JoinOrgModal } from "@/components/orgs/join-org-modal"
 import { usePublicPolicy } from "@/hooks/usePublicPolicy"
+import { CopyButton } from "@/components/common/copy-button"
 
 interface HeaderProps {
     organizations?: Organization[]
@@ -57,6 +58,7 @@ export function Header({ organizations = [] }: HeaderProps) {
             console.error(error)
         }
     }
+
 
     const handlePasskeySignUp = async () => {
         if (!webAuthnConnector || connect.isPending) return
@@ -317,17 +319,7 @@ export function Header({ organizations = [] }: HeaderProps) {
                                         <div className="space-y-2">
                                             <div className="flex items-center justify-between">
                                                 <span className="tempo-text-field-label">Address</span>
-                                                <Button
-                                                    variant="ghost"
-                                                    size="icon"
-                                                    className="h-4 w-4"
-                                                    onClick={() => {
-                                                        navigator.clipboard.writeText(address || "")
-                                                        setPasskeyOpen(false)
-                                                    }}
-                                                >
-                                                    <Copy className="h-3 w-3" />
-                                                </Button>
+                                                <CopyButton value={address || ""} />
                                             </div>
                                             <div className="text-[13px] tempo-numeric text-foreground break-all leading-snug">
                                                 {address}

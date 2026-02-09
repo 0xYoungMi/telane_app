@@ -21,7 +21,8 @@ import { useAuth } from "@/components/auth/auth-provider"
 import { useOrgStore } from "@/stores/use-org-store"
 import { ImportModal } from "@/components/items/import-modal"
 import { PaginationSimple } from "@/components/ui/pagination-simple"
-import { RefreshCw, Download, Plus, Trash2, Eraser, Save, X, Loader2, Copy } from "lucide-react"
+import { RefreshCw, Download, Plus, Trash2, Eraser, Save, X, Loader2 } from "lucide-react"
+import { CopyButton } from "@/components/common/copy-button"
 import { Address, formatUnits } from "viem"
 import { chainLabelById } from "@/constants/chains"
 
@@ -886,29 +887,26 @@ export default function RunDetailPage() {
                                 <div className="text-[11px] tempo-muted uppercase tracking-wider mb-1">Token</div>
                                 <div className="flex items-center gap-2">
                                     <span className="text-[13px] font-medium">{run.tokenSymbol}</span>
-                                    <Button
-                                        variant="ghost"
-                                        size="icon"
-                                        className="h-4 w-4 text-muted-foreground hover:text-foreground transition-colors -ml-1 cursor-pointer"
-                                        onClick={() => navigator.clipboard.writeText(run.tokenAddress)}
+                                    <CopyButton
+                                        value={run.tokenAddress}
+                                        className="h-4 w-4 -ml-1"
+                                        iconClassName="h-2.5 w-2.5"
                                         title="Copy token address"
-                                    >
-                                        <Copy className="h-2.5 w-2.5" />
-                                    </Button>
+                                        ariaLabel="Copy token address"
+                                    />
                                 </div>
                             </div>
                             <div>
                                 <div className="text-[11px] tempo-muted uppercase tracking-wider mb-1">Wallet</div>
                                 <div className="flex items-center gap-2">
                                     <span className="text-[13px] font-mono tempo-muted">{run.walletAddress.slice(0, 6)}...{run.walletAddress.slice(-4)}</span>
-                                    <Button
-                                        variant="ghost"
-                                        size="icon"
-                                        className="h-4 w-4 text-muted-foreground hover:text-foreground transition-colors -ml-1 cursor-pointer"
-                                        onClick={() => navigator.clipboard.writeText(run.walletAddress)}
-                                    >
-                                        <Copy className="h-2.5 w-2.5" />
-                                    </Button>
+                                    <CopyButton
+                                        value={run.walletAddress}
+                                        className="h-4 w-4 -ml-1"
+                                        iconClassName="h-2.5 w-2.5"
+                                        title="Copy wallet address"
+                                        ariaLabel="Copy wallet address"
+                                    />
                                 </div>
                             </div>
                         </div>

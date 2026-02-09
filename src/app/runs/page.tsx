@@ -11,7 +11,7 @@ import { useAuth } from "@/components/auth/auth-provider"
 import { useOrgStore } from "@/stores/use-org-store"
 import dayjs from "dayjs"
 import { formatUnits } from "viem"
-import { Copy } from "lucide-react"
+import { CopyButton } from "@/components/common/copy-button"
 import { chainLabelById } from "@/constants/chains"
 import { CreateRunModal } from "@/components/runs/create-run-modal"
 
@@ -199,16 +199,13 @@ export default function RunsPage() {
                                                                 <span className="text-[13px] tempo-mono tempo-muted">
                                                                     {`${run.walletAddress.slice(0, 6)}…${run.walletAddress.slice(-4)}`}
                                                                 </span>
-                                                                <button
-                                                                    className="inline-flex items-center justify-center w-3 h-3 text-muted-foreground hover:text-foreground opacity-0 group-hover:opacity-100 transition-opacity"
-                                                                    onClick={(e) => {
-                                                                        e.stopPropagation()
-                                                                        navigator.clipboard.writeText(run.walletAddress)
-                                                                    }}
+                                                                <CopyButton
+                                                                    value={run.walletAddress}
+                                                                    className="w-3 h-3 opacity-0 group-hover:opacity-100 transition-opacity"
+                                                                    iconClassName="w-3 h-3"
                                                                     title="Copy wallet address"
-                                                                >
-                                                                    <Copy className="w-3 h-3" />
-                                                                </button>
+                                                                    ariaLabel="Copy wallet address"
+                                                                />
                                                             </div>
                                                         ) : (
                                                             <span className="text-[13px] tempo-muted">-</span>
