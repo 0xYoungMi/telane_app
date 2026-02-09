@@ -24,13 +24,6 @@ export default function RunsPage() {
     const [loading, setLoading] = useState(true)
     const [isCreateDialogOpen, setIsCreateDialogOpen] = useState(false)
 
-    // Effect A: Only handle login redirect
-    useEffect(() => {
-        if (!userId) {
-            router.replace('/login')
-        }
-    }, [userId, router])
-
     // Effect B: Only handle data loading based on currentOrgId
     useEffect(() => {
         if (!userId || !currentOrgId) {
@@ -61,11 +54,6 @@ export default function RunsPage() {
             cancelled = true
         }
     }, [currentOrgId, userId])
-
-    // Early return for unauthenticated users to prevent flash
-    if (!user) {
-        return null
-    }
 
     const handleRunCreated = async () => {
         if (!currentOrgId) return

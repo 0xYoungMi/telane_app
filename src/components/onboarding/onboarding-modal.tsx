@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { CheckIcon, Loader2, XIcon } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
+import { Card, CardContent, CardHeader, CardTitle, CardDescription, CardFooter } from "@/components/ui/card"
 import { JoinOrgModal } from "@/components/orgs/join-org-modal"
 import { createOrganization } from "@/lib/api/org"
 import { useConnect, useConnectors } from "wagmi"
@@ -204,126 +204,125 @@ export function OnboardingModal({ open, onClose, onFinished }: OnboardingModalPr
     return (
         <Dialog open={open}>
             <DialogContent showCloseButton={false} className="p-0 border-none bg-transparent shadow-none max-w-none w-full">
-                <Card className="w-full max-w-none tempo-popover shadow-none">
-                    <CardHeader className="py-1 px-4">
-                        <CardTitle className="tempo-text-card-title">Onboarding</CardTitle>
-                        <CardDescription className="tempo-text-body">
-                            Complete the onboarding steps below.
-                        </CardDescription>
-                    </CardHeader>
-                    <CardContent className="py-4 px-4 tempo-t-border rounded-t-xl">
-                        <div className="flex flex-col gap-6 md:flex-row">
-                            <div className="space-y-4 flex-1">
-                                {onboardingSteps.map((step, index) => {
-                                    const status = getStepStatus(step.key)
-                                    const isActive = status === 'active'
-                                    const isCompleted = status === 'completed'
-                                    const isFailed = status === 'failed'
-                                    const textTone = isFailed
-                                        ? "tempo-status-error"
-                                        : isActive || isCompleted
+            <Card className="w-full max-w-none tempo-popover shadow-none gap-0">
+                <CardHeader className="px-4 pb-4">
+                    <CardTitle className="tempo-text-card-title">Onboarding</CardTitle>
+                    <CardDescription className="tempo-text-body">
+                        Complete the onboarding steps below.
+                    </CardDescription>
+                </CardHeader>
+                <CardContent className="px-4 pb-0 tempo-t-border rounded-t-xl">
+                        <div className="space-y-0">
+                            {onboardingSteps.map((step, index) => {
+                                const status = getStepStatus(step.key)
+                                const isActive = status === 'active'
+                                const isCompleted = status === 'completed'
+                                const isFailed = status === 'failed'
+                                const statusText = isFailed
+                                    ? 'Failed'
+                                    : isCompleted
+                                        ? 'Completed'
+                                        : isActive
+                                            ? 'In progress'
+                                            : 'Pending'
+                                const statusTone = isFailed
+                                    ? "tempo-status-error"
+                                    : isCompleted
+                                        ? "tempo-status-success"
+                                        : isActive
                                             ? "text-[var(--tempo-fg)]"
                                             : "tempo-muted"
 
-                                    return (
-                                        <div key={step.key} className="flex gap-4">
-                                            <div className="flex flex-col items-center">
-                                                <div
-                                                    className={`flex h-8 w-8 items-center justify-center rounded-full ${isFailed
-                                                        ? "border border-[var(--tempo-error)] tempo-status-error"
-                                                        : isActive || isCompleted
-                                                            ? "border border-[var(--tempo-fg)] text-[var(--tempo-fg)]"
-                                                            : "tempo-border tempo-muted"
-                                                        }`}
-                                                >
-                                                    {isActive && <Loader2 className="h-4 w-4 animate-spin" />}
-                                                    {isCompleted && <CheckIcon className="h-4 w-4" />}
-                                                    {isFailed && <XIcon className="h-4 w-4" />}
-                                                    {!isActive && !isCompleted && !isFailed && (
-                                                        <span className="text-sm font-semibold">{index + 1}</span>
-                                                    )}
+                                return (
+                                    <div key={step.key} className="py-3">
+                                        <div className="flex flex-col gap-2 md:flex-row md:items-start md:justify-between">
+                                            <div className="space-y-1">
+                                                <div className="text-[13px] font-semibold text-[var(--tempo-fg)]">
+                                                    {index + 1}. {step.title}
                                                 </div>
-                                                {index < onboardingSteps.length - 1 && (
-                                                    <div className="mt-2 h-10 w-px bg-[var(--tempo-border)]" />
-                                                )}
-                                            </div>
-                                            <div className="flex-1 space-y-1">
-                                                <div className={`text-sm font-semibold ${textTone}`}>
-                                                    {step.title}
-                                                </div>
-                                                <div className={`text-sm ${textTone}`}>
+                                                <div className="text-[12px] tempo-muted">
                                                     {step.description}
                                                 </div>
-                                                {step.key === OnboardingStep.OrgSetup
-                                                    && orgSetupState !== OrgSetupState.Created
-                                                    && orgSetupState !== OrgSetupState.Applyed && (
-                                                        <div className="mt-3 space-y-4">
-                                                            {orgSetupState === OrgSetupState.Idle && (
-                                                                <>
-                                                                    <p className="tempo-text-body">Please choose to create a new organization or join an existing one.</p>
-                                                                    <div className="flex flex-col gap-2 sm:flex-row">
-                                                                        <Button onClick={handleCreateOrg} className="h-9 px-4 tempo-btn-primary tempo-text-action cursor-pointer">Create Organization</Button>
-                                                                        <Button variant="outline" onClick={handleJoinOrg} className="h-9 px-4 tempo-btn-secondary tempo-text-action cursor-pointer">Join Organization</Button>
-                                                                    </div>
-                                                                </>
-                                                            )}
-                                                            {orgSetupState === OrgSetupState.Creating && (
-                                                                <p className="tempo-text-body">Creating organization…</p>
-                                                            )}
-                                                            {orgSetupState === OrgSetupState.CreateFailed && (
-                                                                <div className="space-y-3">
-                                                                    <p className="tempo-text-body">Organization creation failed</p>
-                                                                    <Button variant="outline" onClick={() => setOrgSetupState(OrgSetupState.Idle)} className="h-9 px-4 tempo-btn-secondary tempo-text-action cursor-pointer">Retry</Button>
-                                                                </div>
-                                                            )}
-                                                        </div>
-                                                    )}
-                                                {step.key === OnboardingStep.PasskeySetup
-                                                    && (orgSetupState === OrgSetupState.Created || orgSetupState === OrgSetupState.Applyed)
-                                                    && passkeyState !== PasskeyState.Created && (
-                                                        <div className="mt-3 space-y-4">
-                                                            {passkeyState === PasskeyState.Idle && (
-                                                                <div className="space-y-3">
-                                                                    <p className="tempo-text-body">Please create a Passkey for future transaction signing.</p>
-                                                                    <Button onClick={handlePasskeySignupClick} className="h-9 px-4 tempo-btn-primary tempo-text-action cursor-pointer">Create Passkey</Button>
-                                                                </div>
-                                                            )}
-                                                            {passkeyState === PasskeyState.Creating && (
-                                                                <div className="space-y-3">
-                                                                    <p className="tempo-text-body">Please complete Passkey creation in the system dialog…</p>
-                                                                    <Button disabled className="h-9 px-4 tempo-btn-primary tempo-text-action">Creating…</Button>
-                                                                </div>
-                                                            )}
-                                                            {passkeyState === PasskeyState.CreateFailed && (
-                                                                <div className="space-y-3">
-                                                                    <p className="tempo-text-body">Passkey creation failed or was cancelled</p>
-                                                                    <Button variant="outline" onClick={handlePasskeySignupClick} className="h-9 px-4 tempo-btn-secondary tempo-text-action cursor-pointer">Retry Create Passkey</Button>
-                                                                </div>
-                                                            )}
-                                                        </div>
-                                                    )}
+                                            </div>
+                                            <div className={`text-[12px] font-medium ${statusTone}`}>
+                                                {statusText}
                                             </div>
                                         </div>
-                                    )
-                                })}
-                                <div className="mt-6 space-y-3 rounded-lg border tempo-border p-4">
-                                    <p className="tempo-text-body">
-                                        {isOnboardingCompleted
-                                            ? `Will auto-close in ${onboardingCountdown}s`
-                                            : 'Can be closed after completing all steps'}
-                                    </p>
-                                    <Button
-                                        onClick={handleFinish}
-                                        disabled={!isOnboardingCompleted}
-                                        className="w-full h-9 px-4 tempo-btn-primary tempo-text-action cursor-pointer"
-                                    >
-                                        Close Now
-                                    </Button>
-                                </div>
-                            </div>
-                        </div>
-                    </CardContent>
-                </Card>
+
+                                        {step.key === OnboardingStep.OrgSetup
+                                            && orgSetupState !== OrgSetupState.Created
+                                            && orgSetupState !== OrgSetupState.Applyed && (
+                                                <div className="mt-3 space-y-3">
+                                                    {orgSetupState === OrgSetupState.Idle && (
+                                                        <>
+                                                            <p className="tempo-text-body">Please choose to create a new organization or join an existing one.</p>
+                                                            <div className="flex flex-col gap-2 sm:flex-row">
+                                                                <Button onClick={handleCreateOrg} className="h-9 px-4 tempo-btn-primary tempo-text-action cursor-pointer">Create Organization</Button>
+                                                                <Button variant="outline" onClick={handleJoinOrg} className="h-9 px-4 tempo-btn-secondary tempo-text-action cursor-pointer">Join Organization</Button>
+                                                            </div>
+                                                        </>
+                                                    )}
+                                                    {orgSetupState === OrgSetupState.Creating && (
+                                                        <p className="tempo-text-body">Creating organization…</p>
+                                                    )}
+                                                    {orgSetupState === OrgSetupState.CreateFailed && (
+                                                        <div className="space-y-3">
+                                                            <p className="tempo-text-body">Organization creation failed</p>
+                                                            <Button variant="outline" onClick={() => setOrgSetupState(OrgSetupState.Idle)} className="h-9 px-4 tempo-btn-secondary tempo-text-action cursor-pointer">Retry</Button>
+                                                        </div>
+                                                    )}
+                                                </div>
+                                            )}
+                                        {step.key === OnboardingStep.PasskeySetup
+                                            && (orgSetupState === OrgSetupState.Created || orgSetupState === OrgSetupState.Applyed)
+                                            && passkeyState !== PasskeyState.Created && (
+                                                <div className="mt-3 space-y-3">
+                                                    {passkeyState === PasskeyState.Idle && (
+                                                        <div className="space-y-3">
+                                                            <p className="tempo-text-body">Please create a Passkey for future transaction signing.</p>
+                                                            <Button onClick={handlePasskeySignupClick} className="h-9 px-4 tempo-btn-primary tempo-text-action cursor-pointer">Create Passkey</Button>
+                                                        </div>
+                                                    )}
+                                                    {passkeyState === PasskeyState.Creating && (
+                                                        <div className="space-y-3">
+                                                            <p className="tempo-text-body">Please complete Passkey creation in the system dialog…</p>
+                                                            <Button disabled className="h-9 px-4 tempo-btn-primary tempo-text-action">Creating…</Button>
+                                                        </div>
+                                                    )}
+                                                    {passkeyState === PasskeyState.CreateFailed && (
+                                                        <div className="space-y-3">
+                                                            <p className="tempo-text-body">Passkey creation failed or was cancelled</p>
+                                                            <Button variant="outline" onClick={handlePasskeySignupClick} className="h-9 px-4 tempo-btn-secondary tempo-text-action cursor-pointer">Retry Create Passkey</Button>
+                                                        </div>
+                                                    )}
+                                                </div>
+                                            )}
+                                        {index < onboardingSteps.length - 1 && (
+                                            <div className="mt-4 -mx-4 tempo-divider-dashed" />
+                                        )}
+                                    </div>
+                                )
+                            })}
+
+                    </div>
+                </CardContent>
+                <CardFooter className="tempo-t-border rounded-t-xl px-4 pt-6">
+                    <div className="flex flex-col gap-2 items-start md:flex-row md:items-center md:justify-between w-full">
+                        <p className="tempo-text-body">
+                            {isOnboardingCompleted
+                                ? `Will auto-close in ${onboardingCountdown}s`
+                                : 'Can be closed after completing all steps'}
+                        </p>
+                        <Button
+                            onClick={handleFinish}
+                            disabled={!isOnboardingCompleted}
+                            className="h-8 px-4 tempo-btn-primary tempo-text-action cursor-pointer mt-1 md:mt-0"
+                        >
+                            Close Now
+                        </Button>
+                    </div>
+                </CardFooter>
+            </Card>
             </DialogContent>
             <JoinOrgModal open={showJoinOrgModal} onOpenChange={setShowJoinOrgModal} onSuccess={handleJoinSuccess} />
         </Dialog>
