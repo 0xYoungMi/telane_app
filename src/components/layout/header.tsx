@@ -149,10 +149,12 @@ export function Header({ organizations = [] }: HeaderProps) {
             <header className="sticky top-0 bg-background flex items-center justify-between px-[24px] min-[1240px]:px-[84px] py-[48px] min-[1240px]:pt-[48px] min-h-16 select-none relative z-[1]">
                 <div className="flex items-center gap-4">
                     <div className="flex items-center gap-2 mr-2">
-                        <div className="h-8 w-8 rounded-sm bg-foreground flex items-center justify-center">
-                            <span className="text-background font-bold text-sm leading-none">P</span>
+                        <div className="h-6 w-6 rounded-none bg-foreground flex items-center justify-center">
+                            <span className="text-[14px] font-bold italic text-background leading-none">P</span>
                         </div>
-                        <h1 className="text-base font-bold tracking-tight text-foreground hidden sm:block">Payrun</h1>
+                        <h1 className="text-[24px] font-bold tracking-tight text-foreground hidden sm:block">
+                            Payrun
+                        </h1>
                     </div>
 
                     <Separator orientation="vertical" className="h-5 tempo-divider" />

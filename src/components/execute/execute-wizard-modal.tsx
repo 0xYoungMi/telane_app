@@ -83,7 +83,7 @@ export type ExecuteWizardModalProps = {
     wizardMode: 'fresh' | 'resume'
     runId: string
     runStatus: PayrollRunStatus
-    runWalletAddress: Address
+    runWalletAddress?: Address | null
     runTokenAddress: Address
     items: Item[]
     refreshRun: () => Promise<void>
@@ -266,13 +266,19 @@ export function ExecuteWizardModal({
     }, [items, refreshRun, runTokenAddress, sendTransactionSync])
 
     const handleExecuteRun = useCallback(async () => {
-
-        const normalizedRunAddress = runWalletAddress.toLowerCase()
         const normalizedWalletAddress = address?.toLowerCase()
-        if (!normalizedWalletAddress || normalizedWalletAddress !== normalizedRunAddress) {
+        if (!normalizedWalletAddress) {
             setExecutingRunFailureReason('wallet_mismatch')
             setExecutingRunStatus(ExecutionStepStatus.failed)
             return
+        }
+        if (runWalletAddress) {
+            const normalizedRunAddress = runWalletAddress.toLowerCase()
+            if (normalizedWalletAddress !== normalizedRunAddress) {
+                setExecutingRunFailureReason('wallet_mismatch')
+                setExecutingRunStatus(ExecutionStepStatus.failed)
+                return
+            }
         }
 
         setExecutingRunFailureReason(null)

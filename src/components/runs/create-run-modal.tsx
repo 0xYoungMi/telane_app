@@ -9,6 +9,7 @@ import { Label } from "@/components/ui/label"
 import { createRun, listSupportedTokens, SupportedToken, PayrollRunPurpose } from "@/lib/api/runs"
 import { useOrgStore } from "@/stores/use-org-store"
 import { useConnection } from "wagmi"
+import { chainLabelById } from "@/constants/chains"
 
 interface CreateRunModalProps {
     open: boolean
@@ -18,10 +19,11 @@ interface CreateRunModalProps {
 
 export function CreateRunModal({ open, onOpenChange, onSuccess }: CreateRunModalProps) {
     const { currentOrgId } = useOrgStore()
-    const { address, chainId } = useConnection()
+    const { chainId } = useConnection()
 
     const [creating, setCreating] = useState(false)
     const [supportedTokens, setSupportedTokens] = useState<SupportedToken[]>([])
+    const [selectedChainId, setSelectedChainId] = useState<number | null>(null)
     const [selectedTokenKey, setSelectedTokenKey] = useState('')
     const [selectedPurpose, setSelectedPurpose] = useState<PayrollRunPurpose>(PayrollRunPurpose.SALARY)
     const [periodInput, setPeriodInput] = useState('')
@@ -33,8 +35,17 @@ export function CreateRunModal({ open, onOpenChange, onSuccess }: CreateRunModal
         }
     }, [open])
 
+    useEffect(() => {
+        if (chainId) {
+            setSelectedChainId(chainId)
+        } else if (!selectedChainId && supportedTokens.length > 0) {
+            const firstChainId = supportedTokens[0].chainId
+            setSelectedChainId(firstChainId)
+        }
+    }, [chainId, selectedChainId, supportedTokens])
+
     const handleCreateRun = async () => {
-        if (!currentOrgId || !address || !chainId) return
+        if (!currentOrgId || !selectedChainId) return
 
         const selectedToken = supportedTokens.find(
             (token) => `${token.chainId}:${token.address}` === selectedTokenKey
@@ -48,9 +59,8 @@ export function CreateRunModal({ open, onOpenChange, onSuccess }: CreateRunModal
                 orgId: currentOrgId,
                 period: periodInput,
                 purpose: selectedPurpose,
-                chainId: chainId,
+                chainId: selectedChainId,
                 tokenAddress: selectedToken.address,
-                walletAddress: address
             })
             onSuccess?.()
             onOpenChange(false)
@@ -101,6 +111,26 @@ export function CreateRunModal({ open, onOpenChange, onSuccess }: CreateRunModal
                                     </select>
                                 </div>
                                 <div className="space-y-2">
+                                    <Label className="tempo-text-field-label">Chain</Label>
+                                    <select
+                                        className="flex h-10 w-full rounded-md border tempo-border bg-background px-3 py-2 text-sm ring-offset-background file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
+                                        value={selectedChainId ?? ''}
+                                        onChange={(event) => {
+                                            const nextChainId = Number(event.target.value)
+                                            setSelectedChainId(Number.isNaN(nextChainId) ? null : nextChainId)
+                                            setSelectedTokenKey('')
+                                        }}
+                                        disabled={creating}
+                                    >
+                                        <option value="">Select chain</option>
+                                        {Array.from(new Set(supportedTokens.map((token) => token.chainId))).map((id) => (
+                                            <option key={id} value={id}>
+                                                {chainLabelById[id] ?? `Chain ${id}`}
+                                            </option>
+                                        ))}
+                                    </select>
+                                </div>
+                                <div className="space-y-2">
                                     <Label className="tempo-text-field-label">Token</Label>
                                     <select
                                         className="flex h-10 w-full rounded-md border tempo-border bg-background px-3 py-2 text-sm ring-offset-background file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
@@ -110,7 +140,7 @@ export function CreateRunModal({ open, onOpenChange, onSuccess }: CreateRunModal
                                     >
                                         <option value="">Select token</option>
                                         {supportedTokens
-                                            .filter((token) => token.chainId === chainId)
+                                            .filter((token) => token.chainId === selectedChainId)
                                             .map((token) => (
                                                 <option key={`${token.chainId}:${token.address}`} value={`${token.chainId}:${token.address}`}>
                                                     {token.symbol}

@@ -217,7 +217,7 @@ export default function HomePage() {
 
 
                 {/* Summary Metrics */}
-                <div className="h-10 grid grid-cols-4 gap-10 px-4 bg-background tempo-t-border items-center rounded-t-xl">
+                <div className="h-10 grid grid-cols-4 gap-6 px-4 bg-background tempo-t-border items-center rounded-t-xl">
                     <div className="bg-background flex items-center justify-between">
                         <div className="tempo-text-field-label">Total Runs</div>
                         <div className="text-[13px] font-medium tempo-numeric">0</div>
@@ -240,7 +240,7 @@ export default function HomePage() {
                 <div >
                     {/* Title Block */}
                     <div className="h-10 px-4 bg-background flex items-center tempo-t-border rounded-t-xl">
-                        <h2 className="text-[13px] font-semibold text-foreground tempo-mono">Recent Runs</h2>
+                        <h2 className="text-[11px] uppercase tracking-wide tempo-muted">Recent Runs</h2>
                     </div>
 
                     {/* Table Block */}
@@ -263,7 +263,7 @@ export default function HomePage() {
                             {recentRuns.length === 0 ? (
                                 <TableRow className="hover:bg-transparent border-none">
                                     <TableCell colSpan={5} className="py-12 text-center text-xs tempo-muted bg-background border-t border-[var(--tempo-border)]">
-                                        No runs found
+                                        <span className="text-[12px] tempo-mono tempo-muted">No runs found</span>
                                     </TableCell>
                                 </TableRow>
                             ) : (

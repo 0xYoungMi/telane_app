@@ -16,7 +16,7 @@ export interface Run {
     metadata: Record<string, unknown>
 
     chainId: number
-    walletAddress: string
+    walletAddress?: string | null
     tokenSymbol: string
     tokenAddress: string
     tokenDecimals: number
@@ -67,7 +67,6 @@ export interface CreateRunPayload {
     purpose: PayrollRunPurpose
     chainId: number
     tokenAddress: string
-    walletAddress: string
 }
 
 // export interface ExecuteRunPayload {

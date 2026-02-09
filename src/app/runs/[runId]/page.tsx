@@ -899,13 +899,16 @@ export default function RunDetailPage() {
                             <div>
                                 <div className="text-[11px] tempo-muted uppercase tracking-wider mb-1">Wallet</div>
                                 <div className="flex items-center gap-2">
-                                    <span className="text-[13px] font-mono tempo-muted">{run.walletAddress.slice(0, 6)}...{run.walletAddress.slice(-4)}</span>
+                                    <span className="text-[13px] font-mono tempo-muted">
+                                        {run.walletAddress ? `${run.walletAddress.slice(0, 6)}...${run.walletAddress.slice(-4)}` : "-"}
+                                    </span>
                                     <CopyButton
-                                        value={run.walletAddress}
+                                        value={run.walletAddress ?? ""}
                                         className="h-4 w-4 -ml-1"
                                         iconClassName="h-2.5 w-2.5"
                                         title="Copy wallet address"
                                         ariaLabel="Copy wallet address"
+                                        disabled={!run.walletAddress}
                                     />
                                 </div>
                             </div>
@@ -1378,7 +1381,7 @@ export default function RunDetailPage() {
                 wizardMode={wizardMode}
                 runId={runId}
                 runStatus={run?.status as PayrollRunStatus}
-                runWalletAddress={run?.walletAddress as Address}
+                runWalletAddress={(run?.walletAddress as Address | null) ?? null}
                 runTokenAddress={run?.tokenAddress as Address}
                 items={executionItems.length > 0 ? executionItems : items}
                 refreshRun={refreshRunData}
