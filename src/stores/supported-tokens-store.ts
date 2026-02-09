@@ -7,7 +7,8 @@ interface SupportedTokensState {
   loading: boolean;
   loaded: boolean;
   error?: string;
-  loadSupportedTokens: () => Promise<void>;
+  activeOrgId?: string | null;
+  loadSupportedTokens: (orgId?: string | null) => Promise<void>;
 }
 
 export const useSupportedTokens = create<SupportedTokensState>((set, get) => ({
@@ -15,14 +16,19 @@ export const useSupportedTokens = create<SupportedTokensState>((set, get) => ({
   loading: false,
   loaded: false,
   error: undefined,
-  loadSupportedTokens: async () => {
+  activeOrgId: null,
+  loadSupportedTokens: async (orgId?: string | null) => {
+    if (!orgId) {
+      set({ supportedTokens: [], loading: false, loaded: true, error: undefined, activeOrgId: null })
+      return
+    }
     set({ loading: true, error: undefined });
     try {
-      const tokens: SupportedToken[] = await listSupportedTokens();
-      set({ supportedTokens: tokens, loading: false, loaded: true });
+      const tokens: SupportedToken[] = await listSupportedTokens(orgId);
+      set({ supportedTokens: tokens, loading: false, loaded: true, activeOrgId: orgId });
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Failed to load supported tokens';
-      set({ error: message, loading: false, loaded: true });
+      set({ error: message, loading: false, loaded: true, activeOrgId: orgId });
     }
   },
 }));

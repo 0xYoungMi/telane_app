@@ -35,6 +35,8 @@ export interface SupportedToken {
     symbol: string
     address: string
     decimals: number
+    name?: string
+    isCustom?: boolean
 }
 
 export interface Item {
@@ -254,9 +256,17 @@ export async function clearDraftItems(runId: string): Promise<{ deleted: number 
     return apiClient.delete<{ deleted: number }>(`/runs/${runId}/items/draft`)
 }
 
-export async function listSupportedTokens(): Promise<SupportedToken[]> {
+export async function listSupportedTokens(orgId: string): Promise<SupportedToken[]> {
     return requestOnce(
-        'listSupportedTokens',
-        () => apiClient.get<SupportedToken[]>('/runs/supported-tokens'),
+        `listSupportedTokens:${orgId}`,
+        () => apiClient.get<SupportedToken[]>('/runs/supported-tokens', { params: { orgId } }),
     )
+}
+
+export async function validateCustomToken(params: {
+    orgId: string
+    chainId: number
+    tokenAddress: string
+}): Promise<SupportedToken> {
+    return apiClient.post<SupportedToken>('/runs/validate-token', params)
 }

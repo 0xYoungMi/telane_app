@@ -6,9 +6,10 @@ import { Dialog, DialogContent } from "@/components/ui/dialog"
 import { Card, CardContent, CardHeader, CardTitle, CardDescription, CardFooter } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { createRun, listSupportedTokens, SupportedToken, PayrollRunPurpose } from "@/lib/api/runs"
+import { createRun, listSupportedTokens, validateCustomToken, SupportedToken, PayrollRunPurpose } from "@/lib/api/runs"
 import { useOrgStore } from "@/stores/use-org-store"
 import { useConnection } from "wagmi"
+import { useBillingStore } from "@/stores/use-billing-store"
 
 interface CreateRunModalProps {
     open: boolean
@@ -19,21 +20,31 @@ interface CreateRunModalProps {
 export function CreateRunModal({ open, onOpenChange, onSuccess }: CreateRunModalProps) {
     const { currentOrgId } = useOrgStore()
     const { chainId } = useConnection()
+    const { billingSnapshot } = useBillingStore()
 
     const [creating, setCreating] = useState(false)
     const [supportedTokens, setSupportedTokens] = useState<SupportedToken[]>([])
     const [selectedTokenKey, setSelectedTokenKey] = useState('')
     const [selectedPurpose, setSelectedPurpose] = useState<PayrollRunPurpose>(PayrollRunPurpose.SALARY)
     const [periodInput, setPeriodInput] = useState('')
+    const [tokenMode, setTokenMode] = useState<'preset' | 'custom'>('preset')
+    const [customTokenAddress, setCustomTokenAddress] = useState('')
+    const [customTokenStatus, setCustomTokenStatus] = useState<'idle' | 'validating' | 'valid' | 'invalid'>('idle')
+    const [customTokenError, setCustomTokenError] = useState<string | null>(null)
+    const [customTokenMeta, setCustomTokenMeta] = useState<SupportedToken | null>(null)
 
     // Load supported tokens when dialog is open
     useEffect(() => {
-        if (open) {
-            listSupportedTokens().then(setSupportedTokens).catch(console.error)
+        if (open && currentOrgId) {
+            listSupportedTokens(currentOrgId).then(setSupportedTokens).catch(console.error)
         }
-    }, [open])
+    }, [open, currentOrgId])
 
     const resolvedChainId = chainId ?? 42431
+    const canUseCustomToken = billingSnapshot?.capabilities?.['asset:custom_token'] ?? false
+    const availableTokens = supportedTokens.filter(
+        (token) => token.chainId === resolvedChainId && (canUseCustomToken || !token.isCustom)
+    )
 
     const formatPurposeLabel = (purpose: PayrollRunPurpose) =>
         purpose
@@ -48,7 +59,15 @@ export function CreateRunModal({ open, onOpenChange, onSuccess }: CreateRunModal
             (token) => `${token.chainId}:${token.address}` === selectedTokenKey
         )
 
-        if (!selectedToken) return
+        let tokenAddress: string
+        if (tokenMode === 'custom') {
+            if (!customTokenAddress || customTokenStatus !== 'valid') return
+            tokenAddress = customTokenAddress
+        } else if (selectedToken) {
+            tokenAddress = selectedToken.address
+        } else {
+            return
+        }
 
         setCreating(true)
         try {
@@ -57,19 +76,55 @@ export function CreateRunModal({ open, onOpenChange, onSuccess }: CreateRunModal
                 period: periodInput,
                 purpose: selectedPurpose,
                 chainId: resolvedChainId,
-                tokenAddress: selectedToken.address,
+                tokenAddress,
             })
             onSuccess?.()
             onOpenChange(false)
             // Reset form
             setPeriodInput('')
             setSelectedTokenKey('')
+            setTokenMode('preset')
+            setCustomTokenAddress('')
+            setCustomTokenStatus('idle')
+            setCustomTokenError(null)
+            setCustomTokenMeta(null)
         } catch (error) {
             console.error('Failed to create run:', error)
         } finally {
             setCreating(false)
         }
     }
+
+    useEffect(() => {
+        if (tokenMode !== 'custom' || !customTokenAddress.trim() || !currentOrgId) {
+            setCustomTokenStatus('idle')
+            setCustomTokenError(null)
+            setCustomTokenMeta(null)
+            return
+        }
+
+        const handle = window.setTimeout(async () => {
+            setCustomTokenStatus('validating')
+            setCustomTokenError(null)
+            try {
+                const metadata = await validateCustomToken({
+                    orgId: currentOrgId,
+                    chainId: resolvedChainId,
+                    tokenAddress: customTokenAddress.trim(),
+                })
+                setCustomTokenMeta(metadata)
+                setCustomTokenStatus('valid')
+            } catch (err) {
+                const message = err instanceof Error ? err.message : 'Invalid token'
+                setCustomTokenError(message)
+                setCustomTokenStatus('invalid')
+            }
+        }, 500)
+
+        return () => {
+            window.clearTimeout(handle)
+        }
+    }, [customTokenAddress, currentOrgId, resolvedChainId, tokenMode])
 
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
@@ -111,23 +166,56 @@ export function CreateRunModal({ open, onOpenChange, onSuccess }: CreateRunModal
                                     <Label className="tempo-text-field-label">Token</Label>
                                     <select
                                         className="flex h-10 w-full rounded-md border tempo-border bg-background px-3 py-2 text-sm ring-offset-background file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
-                                        value={selectedTokenKey}
-                                        onChange={(event) => setSelectedTokenKey(event.target.value)}
+                                        value={tokenMode === 'custom' ? '__custom__' : selectedTokenKey}
+                                        onChange={(event) => {
+                                            const value = event.target.value
+                                            if (value === '__custom__') {
+                                                setTokenMode('custom')
+                                                setSelectedTokenKey('')
+                                                return
+                                            }
+                                            setTokenMode('preset')
+                                            setSelectedTokenKey(value)
+                                            setCustomTokenAddress('')
+                                            setCustomTokenStatus('idle')
+                                            setCustomTokenError(null)
+                                            setCustomTokenMeta(null)
+                                        }}
                                         disabled={creating}
                                     >
                                         <option value="">Select token</option>
-                                        {supportedTokens
-                                            .filter((token) => token.chainId === resolvedChainId)
-                                            .map((token) => (
+                                        {availableTokens.map((token) => (
                                                 <option key={`${token.chainId}:${token.address}`} value={`${token.chainId}:${token.address}`}>
                                                     {token.symbol}
                                                 </option>
-                                            ))}
+                                        ))}
+                                        <option value="__custom__" disabled={!canUseCustomToken}>
+                                            Custom token {canUseCustomToken ? '' : '(Pro+)'}
+                                        </option>
                                     </select>
                                 </div>
+                                {tokenMode === 'custom' && (
+                                    <div className="space-y-2">
+                                        <Label className="tempo-text-field-label">Token Contract</Label>
+                                        <Input
+                                            className="h-10 rounded-md border tempo-border bg-background text-sm focus-visible:ring-1 focus-visible:ring-ring"
+                                            value={customTokenAddress}
+                                            onChange={(event) => setCustomTokenAddress(event.target.value)}
+                                            placeholder="0x..."
+                                            disabled={creating || !canUseCustomToken}
+                                        />
+                                        <div className="text-[11px] tempo-muted">
+                                            {customTokenStatus === 'validating' && 'Validating token...'}
+                                            {customTokenStatus === 'valid' && customTokenMeta && (
+                                                <>Detected: {customTokenMeta.symbol} · {customTokenMeta.decimals} decimals</>
+                                            )}
+                                            {customTokenStatus === 'invalid' && customTokenError}
+                                            {customTokenStatus === 'idle' && !canUseCustomToken && 'Upgrade plan to use custom tokens.'}
+                                        </div>
+                                    </div>
+                                )}
                             </div>
 
-                            <div className="flex justify-end gap-3 pt-2" />
                         </div>
                     </CardContent>
                     <CardFooter className="tempo-t-border rounded-t-xl px-4 pt-6 flex items-center justify-end gap-3">
@@ -141,7 +229,14 @@ export function CreateRunModal({ open, onOpenChange, onSuccess }: CreateRunModal
                         </Button>
                         <Button
                             onClick={handleCreateRun}
-                            disabled={creating || !currentOrgId || !selectedTokenKey || !periodInput}
+                            disabled={
+                                creating
+                                || !currentOrgId
+                                || !periodInput
+                                || (tokenMode === 'custom'
+                                    ? !customTokenAddress || customTokenStatus !== 'valid'
+                                    : !selectedTokenKey)
+                            }
                             className="h-9 px-4 tempo-btn-primary tempo-text-action"
                         >
                             {creating ? 'Creating...' : 'Create Run'}
