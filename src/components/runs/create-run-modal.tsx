@@ -3,13 +3,12 @@
 import React, { useEffect, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent } from "@/components/ui/dialog"
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
+import { Card, CardContent, CardHeader, CardTitle, CardDescription, CardFooter } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { createRun, listSupportedTokens, SupportedToken, PayrollRunPurpose } from "@/lib/api/runs"
 import { useOrgStore } from "@/stores/use-org-store"
 import { useConnection } from "wagmi"
-import { chainLabelById } from "@/constants/chains"
 
 interface CreateRunModalProps {
     open: boolean
@@ -23,7 +22,6 @@ export function CreateRunModal({ open, onOpenChange, onSuccess }: CreateRunModal
 
     const [creating, setCreating] = useState(false)
     const [supportedTokens, setSupportedTokens] = useState<SupportedToken[]>([])
-    const [selectedChainId, setSelectedChainId] = useState<number | null>(null)
     const [selectedTokenKey, setSelectedTokenKey] = useState('')
     const [selectedPurpose, setSelectedPurpose] = useState<PayrollRunPurpose>(PayrollRunPurpose.SALARY)
     const [periodInput, setPeriodInput] = useState('')
@@ -35,17 +33,16 @@ export function CreateRunModal({ open, onOpenChange, onSuccess }: CreateRunModal
         }
     }, [open])
 
-    useEffect(() => {
-        if (chainId) {
-            setSelectedChainId(chainId)
-        } else if (!selectedChainId && supportedTokens.length > 0) {
-            const firstChainId = supportedTokens[0].chainId
-            setSelectedChainId(firstChainId)
-        }
-    }, [chainId, selectedChainId, supportedTokens])
+    const resolvedChainId = chainId ?? 42431
+
+    const formatPurposeLabel = (purpose: PayrollRunPurpose) =>
+        purpose
+            .split('_')
+            .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+            .join(' ')
 
     const handleCreateRun = async () => {
-        if (!currentOrgId || !selectedChainId) return
+        if (!currentOrgId) return
 
         const selectedToken = supportedTokens.find(
             (token) => `${token.chainId}:${token.address}` === selectedTokenKey
@@ -59,7 +56,7 @@ export function CreateRunModal({ open, onOpenChange, onSuccess }: CreateRunModal
                 orgId: currentOrgId,
                 period: periodInput,
                 purpose: selectedPurpose,
-                chainId: selectedChainId,
+                chainId: resolvedChainId,
                 tokenAddress: selectedToken.address,
             })
             onSuccess?.()
@@ -82,8 +79,8 @@ export function CreateRunModal({ open, onOpenChange, onSuccess }: CreateRunModal
                         <CardTitle className="tempo-text-card-title">Create Run</CardTitle>
                         <CardDescription className="tempo-text-body">Enter details for the new payroll run</CardDescription>
                     </CardHeader>
-                    <CardContent className="py-4 px-4 tempo-t-border rounded-t-xl">
-                        <div className="space-y-6">
+                    <CardContent className="pt-4 px-4 tempo-t-border rounded-t-xl">
+                        <div>
                             <div className="space-y-4 pt-2">
                                 <div className="space-y-2">
                                     <Label className="tempo-text-field-label">Period</Label>
@@ -105,27 +102,7 @@ export function CreateRunModal({ open, onOpenChange, onSuccess }: CreateRunModal
                                     >
                                         {Object.values(PayrollRunPurpose).map((purpose) => (
                                             <option key={purpose} value={purpose}>
-                                                {purpose}
-                                            </option>
-                                        ))}
-                                    </select>
-                                </div>
-                                <div className="space-y-2">
-                                    <Label className="tempo-text-field-label">Chain</Label>
-                                    <select
-                                        className="flex h-10 w-full rounded-md border tempo-border bg-background px-3 py-2 text-sm ring-offset-background file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
-                                        value={selectedChainId ?? ''}
-                                        onChange={(event) => {
-                                            const nextChainId = Number(event.target.value)
-                                            setSelectedChainId(Number.isNaN(nextChainId) ? null : nextChainId)
-                                            setSelectedTokenKey('')
-                                        }}
-                                        disabled={creating}
-                                    >
-                                        <option value="">Select chain</option>
-                                        {Array.from(new Set(supportedTokens.map((token) => token.chainId))).map((id) => (
-                                            <option key={id} value={id}>
-                                                {chainLabelById[id] ?? `Chain ${id}`}
+                                                {formatPurposeLabel(purpose)}
                                             </option>
                                         ))}
                                     </select>
@@ -140,7 +117,7 @@ export function CreateRunModal({ open, onOpenChange, onSuccess }: CreateRunModal
                                     >
                                         <option value="">Select token</option>
                                         {supportedTokens
-                                            .filter((token) => token.chainId === selectedChainId)
+                                            .filter((token) => token.chainId === resolvedChainId)
                                             .map((token) => (
                                                 <option key={`${token.chainId}:${token.address}`} value={`${token.chainId}:${token.address}`}>
                                                     {token.symbol}
@@ -150,25 +127,26 @@ export function CreateRunModal({ open, onOpenChange, onSuccess }: CreateRunModal
                                 </div>
                             </div>
 
-                            <div className="flex justify-end gap-3 pt-2">
-                                <Button
-                                    variant="ghost"
-                                    onClick={() => onOpenChange(false)}
-                                    disabled={creating}
-                                    className="h-9 px-4 tempo-text-action hover:bg-muted/50"
-                                >
-                                    Cancel
-                                </Button>
-                                <Button
-                                    onClick={handleCreateRun}
-                                    disabled={creating || !currentOrgId || !selectedTokenKey || !periodInput.trim()}
-                                    className="h-9 px-4 tempo-text-action tempo-btn-primary"
-                                >
-                                    {creating ? 'Creating...' : 'Create Run'}
-                                </Button>
-                            </div>
+                            <div className="flex justify-end gap-3 pt-2" />
                         </div>
                     </CardContent>
+                    <CardFooter className="tempo-t-border rounded-t-xl px-4 pt-6 flex items-center justify-end gap-3">
+                        <Button
+                            variant="ghost"
+                            onClick={() => onOpenChange(false)}
+                            disabled={creating}
+                            className="h-9 px-4 tempo-text-action hover:bg-muted/50"
+                        >
+                            Cancel
+                        </Button>
+                        <Button
+                            onClick={handleCreateRun}
+                            disabled={creating || !currentOrgId || !selectedTokenKey || !periodInput}
+                            className="h-9 px-4 tempo-btn-primary tempo-text-action"
+                        >
+                            {creating ? 'Creating...' : 'Create Run'}
+                        </Button>
+                    </CardFooter>
                 </Card>
             </DialogContent>
         </Dialog>
