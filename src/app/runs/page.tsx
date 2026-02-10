@@ -74,7 +74,7 @@ export default function RunsPage() {
                     <Button
                         onClick={() => setIsCreateDialogOpen(true)}
                         disabled={!currentOrgId}
-                        className="h-9 px-4 tempo-btn-primary tempo-text-action"
+                        className="h-9 px-4 tempo-btn-primary tempo-text-action cursor-pointer"
                     >
                         Create Run
                     </Button>
@@ -149,7 +149,7 @@ export default function RunsPage() {
                                                 <Button
                                                     variant="outline"
                                                     onClick={() => setIsCreateDialogOpen(true)}
-                                                    className="h-9 px-4 tempo-btn-secondary tempo-text-action"
+                                                    className="h-9 px-4 tempo-btn-secondary tempo-text-action cursor-pointer"
                                                 >
                                                     Create your first run
                                                 </Button>

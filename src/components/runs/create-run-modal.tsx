@@ -1,15 +1,17 @@
 "use client"
 
-import React, { useEffect, useState } from "react"
+import React, { useEffect, useMemo, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent } from "@/components/ui/dialog"
 import { Card, CardContent, CardHeader, CardTitle, CardDescription, CardFooter } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { createRun, listSupportedTokens, validateCustomToken, SupportedToken, PayrollRunPurpose } from "@/lib/api/runs"
+import { createRun, listSupportedTokens, SupportedToken, PayrollRunPurpose } from "@/lib/api/runs"
 import { useOrgStore } from "@/stores/use-org-store"
 import { useConnection } from "wagmi"
 import { useBillingStore } from "@/stores/use-billing-store"
+import { createPublicClient, http, isAddress, type Address } from "viem"
+import { tempoModerato } from "viem/chains"
 
 interface CreateRunModalProps {
     open: boolean
@@ -43,8 +45,36 @@ export function CreateRunModal({ open, onOpenChange, onSuccess }: CreateRunModal
     const resolvedChainId = chainId ?? 42431
     const canUseCustomToken = billingSnapshot?.capabilities?.['asset:custom_token'] ?? false
     const availableTokens = supportedTokens.filter(
-        (token) => token.chainId === resolvedChainId && (canUseCustomToken || !token.isCustom)
+        (token) => token.chainId === resolvedChainId && (canUseCustomToken || token.isSystem)
     )
+    const publicClient = useMemo(
+        () => createPublicClient({ chain: tempoModerato, transport: http() }),
+        [],
+    )
+
+    const ERC20_METADATA_ABI = [
+        {
+            type: 'function',
+            name: 'symbol',
+            stateMutability: 'view',
+            inputs: [],
+            outputs: [{ type: 'string' }],
+        },
+        {
+            type: 'function',
+            name: 'decimals',
+            stateMutability: 'view',
+            inputs: [],
+            outputs: [{ type: 'uint8' }],
+        },
+        {
+            type: 'function',
+            name: 'name',
+            stateMutability: 'view',
+            inputs: [],
+            outputs: [{ type: 'string' }],
+        },
+    ] as const
 
     const formatPurposeLabel = (purpose: PayrollRunPurpose) =>
         purpose
@@ -96,7 +126,7 @@ export function CreateRunModal({ open, onOpenChange, onSuccess }: CreateRunModal
     }
 
     useEffect(() => {
-        if (tokenMode !== 'custom' || !customTokenAddress.trim() || !currentOrgId) {
+        if (tokenMode !== 'custom' || !customTokenAddress.trim()) {
             setCustomTokenStatus('idle')
             setCustomTokenError(null)
             setCustomTokenMeta(null)
@@ -107,12 +137,41 @@ export function CreateRunModal({ open, onOpenChange, onSuccess }: CreateRunModal
             setCustomTokenStatus('validating')
             setCustomTokenError(null)
             try {
-                const metadata = await validateCustomToken({
-                    orgId: currentOrgId,
+                if (!isAddress(customTokenAddress)) {
+                    setCustomTokenStatus('invalid')
+                    setCustomTokenError('Invalid contract address')
+                    return
+                }
+
+                const address = customTokenAddress as Address
+                const [symbol, decimals, name] = await Promise.all([
+                    publicClient.readContract({
+                        address,
+                        abi: ERC20_METADATA_ABI,
+                        functionName: 'symbol',
+                    }),
+                    publicClient.readContract({
+                        address,
+                        abi: ERC20_METADATA_ABI,
+                        functionName: 'decimals',
+                    }),
+                    publicClient.readContract({
+                        address,
+                        abi: ERC20_METADATA_ABI,
+                        functionName: 'name',
+                    }),
+                ])
+
+                setCustomTokenMeta({
+                    id: `${resolvedChainId}:${address}`,
                     chainId: resolvedChainId,
-                    tokenAddress: customTokenAddress.trim(),
+                    address,
+                    symbol: String(symbol),
+                    decimals: Number(decimals),
+                    name: String(name),
+                    source: 'org',
+                    isSystem: false,
                 })
-                setCustomTokenMeta(metadata)
                 setCustomTokenStatus('valid')
             } catch (err) {
                 const message = err instanceof Error ? err.message : 'Invalid token'
@@ -124,7 +183,7 @@ export function CreateRunModal({ open, onOpenChange, onSuccess }: CreateRunModal
         return () => {
             window.clearTimeout(handle)
         }
-    }, [customTokenAddress, currentOrgId, resolvedChainId, tokenMode])
+    }, [customTokenAddress, resolvedChainId, tokenMode])
 
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
@@ -185,9 +244,9 @@ export function CreateRunModal({ open, onOpenChange, onSuccess }: CreateRunModal
                                     >
                                         <option value="">Select token</option>
                                         {availableTokens.map((token) => (
-                                                <option key={`${token.chainId}:${token.address}`} value={`${token.chainId}:${token.address}`}>
-                                                    {token.symbol}
-                                                </option>
+                                            <option key={`${token.chainId}:${token.address}`} value={`${token.chainId}:${token.address}`}>
+                                                {token.symbol}
+                                            </option>
                                         ))}
                                         <option value="__custom__" disabled={!canUseCustomToken}>
                                             Custom token {canUseCustomToken ? '' : '(Pro+)'}
@@ -195,20 +254,37 @@ export function CreateRunModal({ open, onOpenChange, onSuccess }: CreateRunModal
                                     </select>
                                 </div>
                                 {tokenMode === 'custom' && (
-                                    <div className="space-y-2">
-                                        <Label className="tempo-text-field-label">Token Contract</Label>
-                                        <Input
-                                            className="h-10 rounded-md border tempo-border bg-background text-sm focus-visible:ring-1 focus-visible:ring-ring"
-                                            value={customTokenAddress}
-                                            onChange={(event) => setCustomTokenAddress(event.target.value)}
-                                            placeholder="0x..."
-                                            disabled={creating || !canUseCustomToken}
-                                        />
+                                    <div className="space-y-3">
+                                        <div className="space-y-2">
+                                            <Label className="tempo-text-field-label">Token Contract</Label>
+                                            <Input
+                                                className="h-10 rounded-md border tempo-border bg-background text-sm focus-visible:ring-1 focus-visible:ring-ring"
+                                                value={customTokenAddress}
+                                                onChange={(event) => setCustomTokenAddress(event.target.value)}
+                                                placeholder="0x..."
+                                                disabled={creating || !canUseCustomToken}
+                                            />
+                                        </div>
+                                        <div className="space-y-2">
+                                            <Label className="tempo-text-field-label">Symbol</Label>
+                                            <Input
+                                                className="h-10 rounded-md border tempo-border bg-background text-sm"
+                                                value={customTokenMeta?.symbol ?? ''}
+                                                placeholder="—"
+                                                disabled
+                                            />
+                                        </div>
+                                        <div className="space-y-2">
+                                            <Label className="tempo-text-field-label">Decimals</Label>
+                                            <Input
+                                                className="h-10 rounded-md border tempo-border bg-background text-sm"
+                                                value={customTokenMeta?.decimals ?? ''}
+                                                placeholder="—"
+                                                disabled
+                                            />
+                                        </div>
                                         <div className="text-[11px] tempo-muted">
                                             {customTokenStatus === 'validating' && 'Validating token...'}
-                                            {customTokenStatus === 'valid' && customTokenMeta && (
-                                                <>Detected: {customTokenMeta.symbol} · {customTokenMeta.decimals} decimals</>
-                                            )}
                                             {customTokenStatus === 'invalid' && customTokenError}
                                             {customTokenStatus === 'idle' && !canUseCustomToken && 'Upgrade plan to use custom tokens.'}
                                         </div>

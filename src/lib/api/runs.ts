@@ -36,7 +36,8 @@ export interface SupportedToken {
     address: string
     decimals: number
     name?: string
-    isCustom?: boolean
+    source: 'system' | 'org'
+    isSystem: boolean
 }
 
 export interface Item {
