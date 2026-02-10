@@ -16,7 +16,7 @@ import {
 import { ExecuteWizardModal } from "@/components/execute/execute-wizard-modal"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Input } from "@/components/ui/input"
-import { getRun, getRunTimeline, listItems, fetchAllItems, patchItems, BatchCreateItemPayload, BatchUpdateItemPayload, cancelExecute, submitReinspect, clearDraftItems, Run, Item, CreateItemPayload, RunTimelineLog, PayrollRunStatus } from "@/lib/api/runs"
+import { getRun, getRunTimeline, listItems, fetchAllItems, patchItems, BatchCreateItemPayload, BatchUpdateItemPayload, cancelExecute, submitReinspect, clearDraftItems, Run, Item, CreateItemPayload, RunTimelineLog, PayrollRunStatus, markRunReady } from "@/lib/api/runs"
 import { useAuth } from "@/components/auth/auth-provider"
 import { useOrgStore } from "@/stores/use-org-store"
 import { ImportModal } from "@/components/items/import-modal"
@@ -54,6 +54,7 @@ export default function RunDetailPage() {
     const [refreshCountdown, setRefreshCountdown] = useState(30)
     const [isRefreshing, setIsRefreshing] = useState(false)
     const [isReinspecting, setIsReinspecting] = useState(false)
+    const [isMarkingReady, setIsMarkingReady] = useState(false)
     const refreshCooldownRef = useRef<ReturnType<typeof setTimeout> | null>(null)
     // Edit mode state
     const [isEditMode, setIsEditMode] = useState(false)
@@ -89,7 +90,19 @@ export default function RunDetailPage() {
         && !isClearItemsDialogOpen
         && !isClearingItems
         && !isExecutionInProgress
-    const canExecute = run?.status === PayrollRunStatus.DRAFT
+    const currentOrgRole = organizations.find((org) => org.id === currentOrgId)?.role
+    const hasDraftItems = (run?.itemCount ?? items.length) > 0
+    const shouldShowMarkReady = run?.status === PayrollRunStatus.DRAFT
+        && (currentOrgRole === 'owner' || currentOrgRole === 'member')
+    const canMarkReady = shouldShowMarkReady
+        && hasDraftItems
+        && !isEditMode
+        && stagingItems.length === 0
+        && !isImportModalOpen
+        && !isClearItemsDialogOpen
+        && !isClearingItems
+        && !isExecutionInProgress
+    const canExecute = run?.status === PayrollRunStatus.READY
     const canContinue = run?.status === PayrollRunStatus.EXECUTING && !hasEverSubmitted
     const canCancel = run?.status === PayrollRunStatus.EXECUTING && !hasEverSubmitted
     const canReinspect = run?.status === PayrollRunStatus.FAILED && hasEverSubmitted
@@ -256,6 +269,21 @@ export default function RunDetailPage() {
             console.error('Failed to refresh run data:', error)
         }
     }, [runId, viewModePage])
+
+    const handleMarkReady = async () => {
+        if (!runId || isMarkingReady) return
+
+        setIsMarkingReady(true)
+        try {
+            const updatedRun = await markRunReady(runId)
+            setRun(updatedRun)
+            await refreshRunData()
+        } catch (error) {
+            console.error('Failed to mark run ready:', error)
+        } finally {
+            setIsMarkingReady(false)
+        }
+    }
 
     const handleRefresh = useCallback(async () => {
         if (isRefreshing) return
@@ -782,6 +810,29 @@ export default function RunDetailPage() {
                                     </Button>
                                 )}
 
+                                {shouldShowMarkReady && (
+                                    <Button
+                                        variant="default"
+                                        onClick={handleMarkReady}
+                                        disabled={isMarkingReady || !canMarkReady}
+                                        title={!hasDraftItems
+                                            ? "Add at least one item to mark ready"
+                                            : !canMarkReady
+                                                ? "Resolve pending changes to mark ready"
+                                                : "Finalize items and mark run ready"}
+                                        className="tempo-btn-primary cursor-pointer"
+                                    >
+                                        {isMarkingReady ? (
+                                            <>
+                                                <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                                                Marking ready...
+                                            </>
+                                        ) : (
+                                            "Mark Ready"
+                                        )}
+                                    </Button>
+                                )}
+
                                 {canExecute && (
                                     <Button
                                         variant="default"
@@ -954,12 +1005,14 @@ export default function RunDetailPage() {
                     {(() => {
                         const steps = [
                             PayrollRunStatus.DRAFT,
+                            PayrollRunStatus.READY,
                             PayrollRunStatus.EXECUTING,
                             PayrollRunStatus.SUBMITTED,
                             PayrollRunStatus.SETTLED
                         ]
                         const labels: Partial<Record<PayrollRunStatus, string>> = {
                             [PayrollRunStatus.DRAFT]: 'Draft',
+                            [PayrollRunStatus.READY]: 'Ready',
                             [PayrollRunStatus.EXECUTING]: 'Executing',
                             [PayrollRunStatus.SUBMITTED]: 'Submitted',
                             [PayrollRunStatus.SETTLED]: 'Settled',

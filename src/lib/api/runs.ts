@@ -144,6 +144,10 @@ export async function executeRun(runId: string): Promise<Run> {
     return apiClient.post<Run>(`/runs/${runId}/execute`)
 }
 
+export async function markRunReady(runId: string): Promise<Run> {
+    return apiClient.post<Run>(`/runs/${runId}/ready`)
+}
+
 export async function cancelExecute(runId: string): Promise<Run> {
     return apiClient.post<Run>(`/runs/${runId}/execute/cancel`)
 }

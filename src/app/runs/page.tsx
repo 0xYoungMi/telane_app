@@ -12,7 +12,6 @@ import { useOrgStore } from "@/stores/use-org-store"
 import dayjs from "dayjs"
 import { formatUnits } from "viem"
 import { CopyButton } from "@/components/common/copy-button"
-import { chainLabelById } from "@/constants/chains"
 import { CreateRunModal } from "@/components/runs/create-run-modal"
 
 export default function RunsPage() {
@@ -101,7 +100,6 @@ export default function RunsPage() {
                                     <TableHead className="px-4 h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)]">Purpose</TableHead>
                                     <TableHead className="px-4 h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)]">Status</TableHead>
                                     <TableHead className="px-4 h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)]">Paying Wallet</TableHead>
-                                    <TableHead className="px-4 h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)]">Chain</TableHead>
                                     <TableHead className="px-4 h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)]">Token</TableHead>
                                     <TableHead className="px-4 h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)]">Amount</TableHead>
                                     <TableHead className="px-4 h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)]">Recipients</TableHead>
@@ -186,7 +184,10 @@ export default function RunsPage() {
                                                         {run.period}
                                                     </TableCell>
                                                     <TableCell className={`px-4 text-[13px] font-medium tempo-muted ${borderClass}`}>
-                                                        {run.purpose}
+                                                        {run.purpose
+                                                            .split('_')
+                                                            .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+                                                            .join(' ')}
                                                     </TableCell>
                                                     <TableCell className={`px-4 ${borderClass}`}>
                                                         <span className={`inline-flex items-center text-[10px] font-medium uppercase tracking-wide ${statusClassName}`}>
@@ -210,9 +211,6 @@ export default function RunsPage() {
                                                         ) : (
                                                             <span className="text-[13px] tempo-muted">-</span>
                                                         )}
-                                                    </TableCell>
-                                                    <TableCell className={`px-4 text-[13px] tempo-muted ${borderClass}`}>
-                                                        {chainLabelById[run.chainId] ?? `Chain ${run.chainId}`}
                                                     </TableCell>
                                                     <TableCell className={`px-4 text-[13px] tempo-muted ${borderClass}`}>
                                                         {run.tokenSymbol}
