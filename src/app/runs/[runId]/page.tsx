@@ -90,7 +90,7 @@ export default function RunDetailPage() {
         && !isClearItemsDialogOpen
         && !isClearingItems
         && !isExecutionInProgress
-    const currentOrgRole = organizations.find((org) => org.id === currentOrgId)?.role
+    const currentOrgRole = (organizations ?? []).find((org) => org.id === currentOrgId)?.role
     const hasDraftItems = (run?.itemCount ?? items.length) > 0
     const shouldShowMarkReady = run?.status === PayrollRunStatus.DRAFT
         && (currentOrgRole === 'owner' || currentOrgRole === 'member')
@@ -401,22 +401,9 @@ export default function RunDetailPage() {
         }
     }
 
-    // Handle amount input change with decimals conversion
+    // Handle amount input change (human-readable string)
     const handleAmountChange = (index: number, value: string) => {
-        // Convert user input to token units by multiplying by 10**decimals
-        let convertedValue = value
-        if (value && !isNaN(Number(value)) && run) {
-            try {
-                const decimals = run.tokenDecimals
-                const amountInUnits = (parseFloat(value) * Math.pow(10, decimals)).toString()
-                convertedValue = amountInUnits
-            } catch (error) {
-                // Keep original value if conversion fails
-                console.error('Amount conversion failed:', error)
-            }
-        }
-
-        handleStagingItemChange(index, "amount", convertedValue)
+        handleStagingItemChange(index, "amount", value)
     }
 
     // Validate staging items
@@ -424,9 +411,6 @@ export default function RunDetailPage() {
         const errors: Record<string, string> = {}
 
         stagingItems.forEach((item, index) => {
-            // Only enforce validation for new items (Create)
-            // Existing items (Update) are assumed valid or handled by backend/diff logic
-            if (item.id) return
 
             if (!item.payeeAddress) {
                 errors[`staging_${index}_payeeAddress`] = "Payee address is required"
@@ -436,6 +420,8 @@ export default function RunDetailPage() {
 
             if (!item.amount) {
                 errors[`staging_${index}_amount`] = "Amount is required"
+            } else if (!/^[0-9]+(\.[0-9]+)?$/.test(item.amount.trim())) {
+                errors[`staging_${index}_amount`] = "Amount must be a positive number"
             }
         })
 
@@ -461,7 +447,7 @@ export default function RunDetailPage() {
             const mappedItems: StagingItem[] = allItems.map(item => ({
                 id: item.id,
                 payeeAddress: item.payeeAddress,
-                amount: item.amount || "",
+                amount: item.amount ? formatUnits(BigInt(item.amount), run.tokenDecimals) : "",
                 reference: item.reference || "",
                 note: item.note || "",
             }))
@@ -529,7 +515,9 @@ export default function RunDetailPage() {
                     changes.payeeAddress = stagingItem.payeeAddress
                     hasChanges = true
                 }
-                const originalAmount = originalItem.amount || ""
+                const originalAmount = originalItem.amount
+                    ? formatUnits(BigInt(originalItem.amount), run.tokenDecimals)
+                    : ""
                 if (stagingItem.amount !== originalAmount) {
                     changes.amount = stagingItem.amount
                     hasChanges = true
@@ -1356,7 +1344,7 @@ export default function RunDetailPage() {
                                             <TableCell className="w-[140px] border-b border-[var(--tempo-border)] tempo-divider-dashed">
                                                 <div className="space-y-1">
                                                     <Input
-                                                        value={item.amount ? formatUnits(BigInt(item.amount), run.tokenDecimals) : ""}
+                                                        value={item.amount || ""}
                                                         onChange={(e) => handleAmountChange(globalIndex, e.target.value)}
                                                         placeholder="Amount"
                                                         className={`h-8 text-[13px] font-mono ${validationErrors[`staging_${globalIndex}_amount`] ? "border-destructive focus-visible:ring-destructive" : ""}`}

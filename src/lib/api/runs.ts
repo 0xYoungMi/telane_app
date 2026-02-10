@@ -114,6 +114,7 @@ export enum PayrollRunPurpose {
 
 export enum PayrollRunStatus {
     DRAFT = 'draft',
+    READY = 'ready',
     EXECUTING = 'executing',
     SUBMITTED = 'submitted',
     SETTLED = 'settled',

@@ -225,14 +225,14 @@ export function OnboardingModal({ open, onClose, onFinished }: OnboardingModalPr
     return (
         <Dialog open={open}>
             <DialogContent showCloseButton={false} className="p-0 border-none bg-transparent shadow-none max-w-none w-full">
-            <Card className="w-full max-w-none tempo-popover shadow-none gap-0">
-                <CardHeader className="px-6 pb-6">
-                    <CardTitle className="tempo-text-card-title">Onboarding</CardTitle>
-                    <CardDescription className="tempo-text-body">
-                        Complete the required steps to continue.
-                    </CardDescription>
-                </CardHeader>
-                <CardContent className="px-6 py-6 tempo-t-border rounded-t-xl">
+                <Card className="w-full max-w-none tempo-popover shadow-none gap-0">
+                    <CardHeader className="px-6 pb-6">
+                        <CardTitle className="tempo-text-card-title">Onboarding</CardTitle>
+                        <CardDescription className="tempo-text-body">
+                            Complete the required steps to continue.
+                        </CardDescription>
+                    </CardHeader>
+                    <CardContent className="px-6 py-6 tempo-t-border rounded-t-xl">
                         <div>
                             {onboardingSteps.map((step, index) => {
                                 const status = getStepStatus(step.key)
@@ -265,9 +265,9 @@ export function OnboardingModal({ open, onClose, onFinished }: OnboardingModalPr
                                                     {step.description}
                                                 </div>
                                             </div>
-                                        <div className={`text-[12px] font-medium whitespace-nowrap ${statusTone}`}>
-                                            {statusText}
-                                        </div>
+                                            <div className={`text-[12px] font-medium whitespace-nowrap ${statusTone}`}>
+                                                {statusText}
+                                            </div>
                                         </div>
 
                                         {step.key === OnboardingStep.OrgSetup
@@ -276,7 +276,7 @@ export function OnboardingModal({ open, onClose, onFinished }: OnboardingModalPr
                                                 <div className="mt-3 space-y-3">
                                                     {orgSetupState === OrgSetupState.Idle && (
                                                         <>
-                                                        <p className="tempo-text-body">Choose to create or join an organization.</p>
+                                                            <p className="tempo-text-body">Choose to create or join an organization.</p>
                                                             <div className="flex flex-col gap-2 sm:flex-row">
                                                                 <Button onClick={handleCreateOrg} className="h-9 px-4 tempo-btn-primary tempo-text-action cursor-pointer">Create Organization</Button>
                                                                 <Button variant="outline" onClick={handleJoinOrg} className="h-9 px-4 tempo-btn-secondary tempo-text-action cursor-pointer">Join Organization</Button>
@@ -300,7 +300,7 @@ export function OnboardingModal({ open, onClose, onFinished }: OnboardingModalPr
                                                 <div className="mt-3 space-y-3">
                                                     {passkeyState === PasskeyState.Idle && (
                                                         <div className="space-y-3">
-                                                        <p className="tempo-text-body">Create a new Passkey or connect an existing one.</p>
+                                                            <p className="tempo-text-body">Create a new Passkey or connect an existing one.</p>
                                                             <div className="flex flex-col gap-2 sm:flex-row">
                                                                 <Button onClick={handlePasskeySignupClick} className="h-9 px-4 tempo-btn-primary tempo-text-action cursor-pointer">Create Passkey</Button>
                                                                 <Button variant="outline" onClick={handlePasskeySignInClick} className="h-9 px-4 tempo-btn-secondary tempo-text-action cursor-pointer">Connect Passkey</Button>
@@ -309,56 +309,56 @@ export function OnboardingModal({ open, onClose, onFinished }: OnboardingModalPr
                                                     )}
                                                     {passkeyState === PasskeyState.Creating && (
                                                         <div className="space-y-3">
-                                                        <p className="tempo-text-body">Complete Passkey creation in the system dialog…</p>
+                                                            <p className="tempo-text-body">Complete Passkey creation in the system dialog…</p>
                                                             <Button disabled className="h-9 px-4 tempo-btn-primary tempo-text-action">Creating…</Button>
                                                         </div>
                                                     )}
                                                     {passkeyState === PasskeyState.SigningIn && (
                                                         <div className="space-y-3">
-                                                        <p className="tempo-text-body">Complete Passkey connection in the system dialog…</p>
+                                                            <p className="tempo-text-body">Complete Passkey connection in the system dialog…</p>
                                                             <Button disabled className="h-9 px-4 tempo-btn-primary tempo-text-action">Connecting…</Button>
                                                         </div>
                                                     )}
                                                     {passkeyState === PasskeyState.CreateFailed && (
                                                         <div className="space-y-3">
-                                                        <p className="tempo-text-body">Passkey creation failed or was cancelled.</p>
+                                                            <p className="tempo-text-body">Passkey creation failed or was cancelled.</p>
                                                             <Button variant="outline" onClick={handlePasskeySignupClick} className="h-9 px-4 tempo-btn-secondary tempo-text-action cursor-pointer">Retry Create Passkey</Button>
                                                         </div>
                                                     )}
                                                     {passkeyState === PasskeyState.SignInFailed && (
                                                         <div className="space-y-3">
-                                                        <p className="tempo-text-body">Passkey connection failed or was cancelled.</p>
+                                                            <p className="tempo-text-body">Passkey connection failed or was cancelled.</p>
                                                             <Button variant="outline" onClick={handlePasskeySignInClick} className="h-9 px-4 tempo-btn-secondary tempo-text-action cursor-pointer">Retry Connect Passkey</Button>
                                                         </div>
                                                     )}
                                                 </div>
                                             )}
-                                    {index < onboardingSteps.length - 1 && (
-                                        <div className="my-6 -mx-6 tempo-divider-dashed" />
-                                    )}
+                                        {index < onboardingSteps.length - 1 && (
+                                            <div className="my-6 -mx-6 tempo-divider-dashed" />
+                                        )}
                                     </div>
                                 )
                             })}
 
-                    </div>
-                </CardContent>
-                <CardFooter className="tempo-t-border rounded-t-xl px-6 pt-6">
-                    <div className="flex flex-col gap-2 items-start md:flex-row md:items-center md:justify-between w-full">
-                        <p className="tempo-text-body">
+                        </div>
+                    </CardContent>
+                    <CardFooter className="tempo-t-border rounded-t-xl px-6 pt-6">
+                        <div className="flex flex-col gap-2 items-start md:flex-row md:items-center md:justify-between w-full">
+                            <p className="tempo-text-body">
                                 {isOnboardingCompleted
                                     ? `Auto-closing in ${onboardingCountdown}s`
                                     : 'Complete all steps to close'}
-                        </p>
-                        <Button
-                            onClick={handleFinish}
-                            disabled={!isOnboardingCompleted}
-                            className="h-8 px-4 tempo-btn-primary tempo-text-action cursor-pointer mt-1 md:mt-0"
-                        >
-                            Close Now
-                        </Button>
-                    </div>
-                </CardFooter>
-            </Card>
+                            </p>
+                            <Button
+                                onClick={handleFinish}
+                                disabled={!isOnboardingCompleted}
+                                className="h-8 px-4 tempo-btn-primary tempo-text-action cursor-pointer mt-1 md:mt-0"
+                            >
+                                Close Now
+                            </Button>
+                        </div>
+                    </CardFooter>
+                </Card>
             </DialogContent>
             <JoinOrgModal open={showJoinOrgModal} onOpenChange={setShowJoinOrgModal} onSuccess={handleJoinSuccess} />
         </Dialog>
