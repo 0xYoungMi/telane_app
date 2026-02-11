@@ -770,23 +770,24 @@ export default function RunDetailPage() {
                             <div className="flex items-center gap-2 mr-2">
                                 {shouldShowRefresh && (
                                     <div className="flex items-center gap-2">
-                                        <span className="text-xs text-muted-foreground hidden sm:inline-block tabular-nums w-24 text-right">
-                                            Auto-refresh: {refreshCountdown}s
+                                        <span className="text-[11px] tempo-muted hidden sm:inline-block tabular-nums w-28 text-right">
+                                            Auto refresh in {refreshCountdown}s
                                         </span>
                                         <Button
                                             variant="outline"
                                             size="icon"
                                             onClick={handleRefresh}
                                             disabled={isRefreshing}
-                                            className="h-9 w-9 cursor-pointer"
+                                            className="h-8 w-8 tempo-btn-secondary cursor-pointer"
                                             title="Refresh status"
                                         >
                                             <RefreshCw className={`h-4 w-4 ${isRefreshing ? 'animate-spin' : ''}`} />
                                         </Button>
                                     </div>
                                 )}
-                                <Button variant="outline" size="icon" disabled title="Export report" className="cursor-pointer">
-                                    <Download className="h-4 w-4" />
+                                <Button variant="default" disabled title="Export report" className="tempo-btn-primary cursor-pointer">
+                                    <Download className="h-4 w-4 mr-2" />
+                                    Export
                                 </Button>
                             </div>
 

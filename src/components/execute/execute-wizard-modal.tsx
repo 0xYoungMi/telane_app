@@ -6,7 +6,7 @@ import {
     DialogClose,
     DialogContent,
 } from "@/components/ui/dialog"
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
+import { Card, CardContent, CardHeader, CardTitle, CardDescription, CardFooter } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { CheckIcon, XIcon, Loader2 } from "lucide-react"
 import { Address, Hex } from "viem"
@@ -496,14 +496,14 @@ export function ExecuteWizardModal({
                         <XIcon />
                         <span className="sr-only">Close</span>
                     </DialogClose>
-                    <CardHeader className="py-1 px-4">
-                        <CardTitle className="tempo-text-card-title">Execution progress</CardTitle>
+                    <CardHeader className="px-6">
+                        <CardTitle className="tempo-text-card-title">Execute Run</CardTitle>
                         <CardDescription className="tempo-text-body">
-                            Follow the steps below to complete this execution.
+                            Complete each step to execute this run.
                         </CardDescription>
                     </CardHeader>
-                    <CardContent className="py-4 px-4 tempo-t-border rounded-t-xl">
-                        <div className="space-y-4">
+                    <CardContent className="px-6 pt-6 tempo-t-border rounded-t-xl">
+                        <div>
                             {executionSteps.map((step, index) => {
                                 const status = getStepStatus(step.key)
                                 const isActive = status === ExecutionStepStatus.active
@@ -523,97 +523,92 @@ export function ExecuteWizardModal({
                                             ? "text-[var(--tempo-fg)]"
                                             : "tempo-muted"
 
+                                const statusLabel = isFailed
+                                    ? "Failed"
+                                    : isSuccess
+                                        ? "Completed"
+                                        : isActive
+                                            ? "In progress"
+                                            : "Pending"
+
+                                const statusLabelClass = isFailed
+                                    ? "tempo-status-error"
+                                    : isSuccess
+                                        ? "tempo-status-success"
+                                        : isActive
+                                            ? "text-[var(--tempo-fg)]"
+                                            : "tempo-muted"
+
                                 return (
-                                    <div key={step.key} className="flex gap-4">
-                                        <div className="flex flex-col items-center">
-                                            <div
-                                                className={`flex h-8 w-8 items-center justify-center rounded-full border text-[13px] tempo-mono ${isFailed
-                                                    ? "border-[var(--tempo-error)] tempo-status-error"
-                                                    : isActive
-                                                        ? "border-[var(--tempo-fg)] text-[var(--tempo-fg)]"
-                                                        : isSuccess
-                                                            ? "border-[var(--tempo-fg)] text-[var(--tempo-fg)]"
-                                                            : "tempo-border tempo-muted"
-                                                    }`}
-                                            >
-                                                {isActive && <Loader2 className="h-4 w-4 animate-spin" />}
-                                                {isSuccess && <CheckIcon className="h-4 w-4" />}
-                                                {isFailed && <XIcon className="h-4 w-4" />}
-                                                {isPending && (
-                                                    <span className="text-[13px] font-semibold">{index + 1}</span>
-                                                )}
-                                            </div>
-                                            {index < executionSteps.length - 1 && (
-                                                <div className="mt-2 h-10 w-px bg-[var(--tempo-border)]" />
-                                            )}
-                                        </div>
-                                        <div className="flex-1 space-y-1">
-                                            <div className="flex items-center gap-2">
-                                                <div className={`text-[13px] font-semibold tempo-mono ${textTone}`}>
-                                                    {step.title}
+                                    <div key={step.key} className="">
+                                        <div className="flex flex-col gap-2 md:flex-row md:items-start md:justify-between">
+                                            <div className="space-y-1">
+                                                <div className="text-[13px] font-semibold text-[var(--tempo-fg)]">
+                                                    {index + 1}. {step.title}
                                                 </div>
-                                            </div>
-                                            <div className={`text-[13px] ${textTone}`}>
-                                                {step.description}
-                                            </div>
-                                            {isSuccess && (
-                                                <div className="text-[11px] text-[var(--tempo-success)] tempo-mono">
-                                                    {step.successMessage}
+                                                <div className="text-[12px] tempo-muted mt-2">
+                                                    {step.description}
                                                 </div>
-                                            )}
-                                            {step.key === ExecutionStepKeys.ExecutingTransaction
-                                                && isPaused
-                                                && executingTransactionStatus === ExecutionStepStatus.pending && (
-                                                    <div className="text-[11px] tempo-muted tempo-mono">
-                                                        You may refresh to wait for reconciliation, or manually submit the transaction if it has not been sent.
+                                                {isFailed && (
+                                                    <div className="text-[11px] tempo-status-error tempo-mono">
+                                                        {resolvedFailedMessage}
                                                     </div>
                                                 )}
-                                            {isFailed && (
-                                                <div className="text-[11px] tempo-status-error tempo-mono">
-                                                    {resolvedFailedMessage}
+                                            </div>
+                                            <div className={`text-[12px] font-medium whitespace-nowrap ${statusLabelClass}`}>
+                                                {statusLabel}
+                                                {isActive && <span className="tempo-ellipsis" aria-hidden />}
+                                            </div>
+                                        </div>
+                                        {step.key === ExecutionStepKeys.ExecutingTransaction
+                                            && isPaused
+                                            && executingTransactionStatus === ExecutionStepStatus.pending && (
+                                                <div className="text-[11px] tempo-muted tempo-mono">
+                                                    You may refresh to wait for reconciliation, or manually submit the transaction if it has not been sent.
                                                 </div>
                                             )}
-                                            {step.key === ExecutionStepKeys.WalletConnect && (isPending || isActive) && (
-                                                <div className="pt-2">
-                                                    <Button
-                                                        variant="outline"
-                                                        onClick={handleConnectWallet}
-                                                        disabled={isRefreshing || isActive}
-                                                        size="sm"
-                                                        className="tempo-btn-secondary cursor-pointer"
-                                                    >
-                                                        {(isRefreshing || isActive) && (
-                                                            <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                                                        )}
-                                                        {isActive ? step.activeMessage : step.pendingMessage}
-                                                    </Button>
-                                                </div>
-                                            )}
-                                            {step.key === ExecutionStepKeys.WalletConnect && isFailed && (
-                                                <div className="pt-2">
-                                                    <Button onClick={handleRetryWalletConnect} disabled={isRefreshing || isActive} size="sm" className="tempo-btn-secondary cursor-pointer">
-                                                        {(isRefreshing || isActive) && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                                                        {isActive ? step.activeMessage : 'Retry'}
-                                                    </Button>
-                                                </div>
-                                            )}
-                                            {step.key === ExecutionStepKeys.ExecutingRun && isFailed && (
-                                                <div className="pt-2">
-                                                    {executeRunErrorMessage && (
-                                                        <div className="mb-2 text-[11px] tempo-status-error tempo-mono">
-                                                            {executeRunErrorMessage}
-                                                        </div>
+                                        {step.key === ExecutionStepKeys.WalletConnect && (isPending || isActive) && (
+                                            <div className="mt-3 space-y-3">
+                                                <Button
+                                                    variant="outline"
+                                                    onClick={handleConnectWallet}
+                                                    disabled={isRefreshing || isActive}
+                                                    size="sm"
+                                                    className="tempo-btn-secondary cursor-pointer"
+                                                >
+                                                    {(isRefreshing || isActive) && (
+                                                        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
                                                     )}
-                                                    <Button onClick={handleRetryExecuteRun} disabled={isRefreshing || isActive} size="sm" className="tempo-btn-secondary cursor-pointer">
-                                                        {(isRefreshing || isActive) && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                                                        {isActive ? step.activeMessage : 'Retry'}
-                                                    </Button>
-                                                </div>
-                                            )}
-                                            {step.key === ExecutionStepKeys.ExecutingTransaction
-                                                && isPaused
-                                                && executingTransactionStatus === ExecutionStepStatus.pending && (
-                                                    <div className="pt-2 flex flex-wrap gap-2">
+                                                    {isActive ? step.activeMessage : step.pendingMessage}
+                                                </Button>
+                                            </div>
+                                        )}
+                                        {step.key === ExecutionStepKeys.WalletConnect && isFailed && (
+                                            <div className="mt-3 space-y-3">
+                                                <Button onClick={handleRetryWalletConnect} disabled={isRefreshing || isActive} size="sm" className="tempo-btn-secondary cursor-pointer">
+                                                    {(isRefreshing || isActive) && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                                                    {isActive ? step.activeMessage : 'Retry'}
+                                                </Button>
+                                            </div>
+                                        )}
+                                        {step.key === ExecutionStepKeys.ExecutingRun && isFailed && (
+                                            <div className="mt-3 space-y-3">
+                                                {executeRunErrorMessage && (
+                                                    <div className="mb-2 text-[11px] tempo-status-error tempo-mono">
+                                                        {executeRunErrorMessage}
+                                                    </div>
+                                                )}
+                                                <Button onClick={handleRetryExecuteRun} disabled={isRefreshing || isActive} size="sm" className="tempo-btn-secondary cursor-pointer">
+                                                    {(isRefreshing || isActive) && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                                                    {isActive ? step.activeMessage : 'Retry'}
+                                                </Button>
+                                            </div>
+                                        )}
+                                        {step.key === ExecutionStepKeys.ExecutingTransaction
+                                            && isPaused
+                                            && executingTransactionStatus === ExecutionStepStatus.pending && (
+                                                <div className="mt-3 space-y-3">
+                                                    <div className="flex flex-wrap gap-2">
                                                         {showSendConfirm ? (
                                                             <>
                                                                 <Button variant="outline" onClick={() => setShowSendConfirm(false)} disabled={isRefreshing || isActive} size="sm" className="tempo-btn-secondary cursor-pointer">
@@ -639,48 +634,34 @@ export function ExecuteWizardModal({
                                                             </Button>
                                                         )}
                                                     </div>
-                                                )}
-                                            {step.key === ExecutionStepKeys.ExecutingTransaction && isFailed && (
-                                                <div className="pt-2">
-                                                    <Button onClick={handleRetryExecutingTransaction} disabled={isRefreshing || isActive} size="sm" className="tempo-btn-secondary cursor-pointer">
-                                                        {(isRefreshing || isActive) && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                                                        {isActive ? step.activeMessage : 'Retry'}
-                                                    </Button>
                                                 </div>
                                             )}
-                                            {step.key === ExecutionStepKeys.SubmittingTransactionHash && isFailed && (
-                                                <div className="pt-2">
-                                                    <Button onClick={handleRetrySubmittingTxHash} disabled={isRefreshing || isActive} size="sm" className="tempo-btn-secondary cursor-pointer">
-                                                        {(isRefreshing || isActive) && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                                                        {isActive ? step.activeMessage : 'Retry'}
-                                                    </Button>
-                                                </div>
-                                            )}
-                                        </div>
+                                        {step.key === ExecutionStepKeys.ExecutingTransaction && isFailed && (
+                                            <div className="mt-3 space-y-3">
+                                                <Button onClick={handleRetryExecutingTransaction} disabled={isRefreshing || isActive} size="sm" className="tempo-btn-secondary cursor-pointer">
+                                                    {(isRefreshing || isActive) && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                                                    {isActive ? step.activeMessage : 'Retry'}
+                                                </Button>
+                                            </div>
+                                        )}
+                                        {step.key === ExecutionStepKeys.SubmittingTransactionHash && isFailed && (
+                                            <div className="mt-3 space-y-3">
+                                                <Button onClick={handleRetrySubmittingTxHash} disabled={isRefreshing || isActive} size="sm" className="tempo-btn-secondary cursor-pointer">
+                                                    {(isRefreshing || isActive) && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                                                    {isActive ? step.activeMessage : 'Retry'}
+                                                </Button>
+                                            </div>
+                                        )}
+                                        {index < executionSteps.length - 1 && (
+                                            <div className="my-6 -mx-6 tempo-divider-dashed" />
+                                        )}
                                     </div>
                                 )
                             })}
                         </div>
-                        {/* TODO: Optional – sync additional page-level success feedback (toast/highlight) after modal closes */}
-                        {allSuccess && (
-                            <div className="flex flex-col items-center justify-center py-4 space-y-2 bg-[var(--tempo-success)]/5 rounded-lg border border-[var(--tempo-success)]/20">
-                                <div className="h-10 w-10 rounded-full bg-[var(--tempo-success)]/10 flex items-center justify-center">
-                                    <CheckIcon className="h-5 w-5 text-[var(--tempo-success)]" />
-                                </div>
-                                <div className="text-[13px] font-semibold text-[var(--tempo-success)] tempo-mono">
-                                    Execution completed successfully
-                                </div>
-                                <div className="text-[11px] text-[var(--tempo-success)]/80 tempo-mono">
-                                    Closing in {successCountdown}s
-                                </div>
-                            </div>
-                        )}
-                        {hasFailed && (
-                            <div className="text-[13px] tempo-status-error tempo-mono">
-                                Execution failed. {failedStepMessage}
-                            </div>
-                        )}
-                        <div className="flex flex-row gap-2 sm:justify-end mt-4">
+                    </CardContent>
+                    <CardFooter className="tempo-t-border rounded-t-xl px-6 pt-6">
+                        <div className="flex flex-row gap-2 w-full justify-end">
                             {shouldShowRefreshStatus && (
                                 <Button variant="outline" onClick={handleRefreshStatus} disabled={isRefreshing} size="sm" className="tempo-btn-secondary cursor-pointer">
                                     {isRefreshing && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
@@ -703,7 +684,7 @@ export function ExecuteWizardModal({
                                 Close
                             </Button>
                         </div>
-                    </CardContent>
+                    </CardFooter>
                 </Card>
             </DialogContent>
         </Dialog>

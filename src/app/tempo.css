@@ -173,6 +173,30 @@
 }
 
 /* -------------------------
+   Ellipsis (progress)
+   ------------------------- */
+.tempo-ellipsis {
+  display: inline-block;
+  width: 1.2em;
+  overflow: hidden;
+  vertical-align: bottom;
+}
+
+.tempo-ellipsis::after {
+  content: "...";
+  display: inline-block;
+  animation: tempo-ellipsis 2s steps(3, end) infinite;
+  clip-path: inset(0 1.2em 0 0);
+}
+
+@keyframes tempo-ellipsis {
+  0% { clip-path: inset(0 1.2em 0 0); }
+  33% { clip-path: inset(0 0.8em 0 0); }
+  66% { clip-path: inset(0 0.4em 0 0); }
+  100% { clip-path: inset(0 0 0 0); }
+}
+
+/* -------------------------
    Table (ledger-style)
    ------------------------- */
 .tempo-table {
