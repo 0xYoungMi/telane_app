@@ -23,7 +23,7 @@ import { ImportModal } from "@/components/items/import-modal"
 import { PaginationSimple } from "@/components/ui/pagination-simple"
 import { RefreshCw, Download, Plus, Trash2, Eraser, Save, X, Loader2 } from "lucide-react"
 import { CopyButton } from "@/components/common/copy-button"
-import { Address, formatUnits } from "viem"
+import { Address, formatUnits, getAddress } from "viem"
 import { chainLabelById } from "@/constants/chains"
 
 
@@ -66,6 +66,25 @@ export default function RunDetailPage() {
 
     const [executionItems, setExecutionItems] = useState<Item[]>([])
     const [isPreparingExecution, setIsPreparingExecution] = useState(false)
+
+    const formatAddressShort = (value?: string | null) => {
+        if (!value) return "-"
+        try {
+            const checksum = getAddress(value as Address)
+            return `${checksum.slice(0, 6)}...${checksum.slice(-4)}`
+        } catch {
+            return value
+        }
+    }
+
+    const formatAddressFull = (value?: string | null) => {
+        if (!value) return "-"
+        try {
+            return getAddress(value as Address)
+        } catch {
+            return value
+        }
+    }
 
     // Pagination State
     const ITEMS_PER_PAGE = 50
@@ -846,11 +865,11 @@ export default function RunDetailPage() {
                                     <>
                                         {canCancel && (
                                             <Button
-                                                variant="destructive"
+                                                variant="outline"
                                                 onClick={handleCancelExecution}
                                                 disabled={isCancelingExecution}
                                                 title="Stop the current execution process"
-                                                className="cursor-pointer"
+                                                className="tempo-btn-secondary cursor-pointer"
                                             >
                                                 {isCancelingExecution ? "Stopping..." : "Stop Execution"}
                                             </Button>
@@ -864,7 +883,14 @@ export default function RunDetailPage() {
                                             title={!canOpenWizard ? "Resolve pending states to continue" : "Resume execution"}
                                             className="tempo-btn-primary cursor-pointer"
                                         >
-                                            Continue
+                                            {isPreparingExecution ? (
+                                                <>
+                                                    <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                                                    Resuming...
+                                                </>
+                                            ) : (
+                                                "Continue"
+                                            )}
                                         </Button>
                                     </>
                                 )}
@@ -939,7 +965,7 @@ export default function RunDetailPage() {
                                 <div className="text-[11px] tempo-muted uppercase tracking-wider mb-1">Wallet</div>
                                 <div className="flex items-center gap-2">
                                     <span className="text-[13px] font-mono tempo-muted">
-                                        {run.walletAddress ? `${run.walletAddress.slice(0, 6)}...${run.walletAddress.slice(-4)}` : "-"}
+                                        {formatAddressShort(run.walletAddress)}
                                     </span>
                                     <CopyButton
                                         value={run.walletAddress ?? ""}
@@ -1253,7 +1279,7 @@ export default function RunDetailPage() {
                             <TableHeader className="[&_tr]:border-none">
                                 <TableRow className="hover:bg-transparent border-none">
                                     <TableHead className="w-[50px] h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background pl-6 border-t border-[var(--tempo-border)] first:rounded-tl-xl">#</TableHead>
-                                    <TableHead className="h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)] min-w-[300px]">Payee Address</TableHead>
+                                    <TableHead className="h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)] min-w-[300px]">Recipient Address</TableHead>
                                     <TableHead className="w-[140px] h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)]">Amount</TableHead>
                                     <TableHead className="w-[140px] h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)]">Reference</TableHead>
                                     <TableHead className="h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)] min-w-[200px] last:rounded-tr-xl">Note</TableHead>
@@ -1276,8 +1302,15 @@ export default function RunDetailPage() {
                                             {item.itemIndex}
                                         </TableCell>
                                         <TableCell className={`min-w-[300px] ${index === 0 ? "border-t border-b" : "border-b"} border-[var(--tempo-border)] tempo-divider-dashed`}>
-                                            <div className="text-[13px] font-mono text-foreground/80">
-                                                {item.payeeAddress}
+                                            <div className="flex items-center gap-2 text-[13px] font-mono text-foreground/80">
+                                                <span>{formatAddressFull(item.payeeAddress)}</span>
+                                                <CopyButton
+                                                    value={item.payeeAddress}
+                                                    className="h-4 w-4 -ml-1"
+                                                    iconClassName="h-2.5 w-2.5"
+                                                    title="Copy recipient address"
+                                                    ariaLabel="Copy recipient address"
+                                                />
                                             </div>
                                         </TableCell>
                                         <TableCell className={`font-mono w-[140px] tempo-numeric text-[13px] text-foreground ${index === 0 ? "border-t border-b" : "border-b"} border-[var(--tempo-border)] tempo-divider-dashed`}>

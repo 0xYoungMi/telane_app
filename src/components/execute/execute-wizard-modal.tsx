@@ -115,6 +115,7 @@ export function ExecuteWizardModal({
     const [executingTransactionStatus, setExecutingTransactionStatus] = useState(ExecutionStepStatus.pending)
     const [submittingTxHashStatus, setSubmittingTxHashStatus] = useState(ExecutionStepStatus.pending)
     const [executingRunFailureReason, setExecutingRunFailureReason] = useState<'wallet_mismatch' | null>(null)
+    const [executeRunErrorMessage, setExecuteRunErrorMessage] = useState<string | null>(null)
     const submittedTxHashRef = useRef<string | null>(null)
     const hasBroadcastedTxRef = useRef(false)
     const enteredExecutingTransactionRef = useRef(false)
@@ -281,14 +282,19 @@ export function ExecuteWizardModal({
             }
         }
 
+        setExecuteRunErrorMessage(null)
         setExecutingRunFailureReason(null)
         setExecutingRunStatus(ExecutionStepStatus.active)
         try {
-            await executeRun(runId)
+            await executeRun(runId, { walletAddress: normalizedWalletAddress })
             setExecutingRunStatus(ExecutionStepStatus.success)
             await refreshRun()
         } catch (error) {
             console.error('Failed to execute run:', error)
+            const message = (error as { message?: string })?.message
+            if (message === 'The run is not in a valid state for this operation') {
+                setExecuteRunErrorMessage('Run status changed. Please refresh and try again.')
+            }
             setExecutingRunStatus(ExecutionStepStatus.failed)
         }
     }, [address, refreshRun, runId, runWalletAddress])
@@ -593,6 +599,11 @@ export function ExecuteWizardModal({
                                             )}
                                             {step.key === ExecutionStepKeys.ExecutingRun && isFailed && (
                                                 <div className="pt-2">
+                                                    {executeRunErrorMessage && (
+                                                        <div className="mb-2 text-[11px] tempo-status-error tempo-mono">
+                                                            {executeRunErrorMessage}
+                                                        </div>
+                                                    )}
                                                     <Button onClick={handleRetryExecuteRun} disabled={isRefreshing || isActive} size="sm" className="tempo-btn-secondary cursor-pointer">
                                                         {(isRefreshing || isActive) && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
                                                         {isActive ? step.activeMessage : 'Retry'}
