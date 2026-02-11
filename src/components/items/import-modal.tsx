@@ -22,6 +22,7 @@ export function ImportModal({ runId, isOpen, onClose, onSuccess }: ImportModalPr
     const [isImporting, setIsImporting] = useState(false)
     const [isValidating, setIsValidating] = useState(false)
     const [validationError, setValidationError] = useState<string | null>(null)
+    const [importError, setImportError] = useState<string | null>(null)
     const fileInputRef = useRef<HTMLInputElement>(null)
 
     const parseCsvRow = (line: string): string[] => {
@@ -132,6 +133,7 @@ export function ImportModal({ runId, isOpen, onClose, onSuccess }: ImportModalPr
         if (e.target.files && e.target.files.length > 0) {
             const nextFile = e.target.files[0]
             setFile(nextFile)
+            setImportError(null)
             validateCsvFile(nextFile).catch((error) => {
                 console.error('Failed to validate CSV file:', error)
                 setValidationError('Failed to read CSV')
@@ -147,24 +149,24 @@ export function ImportModal({ runId, isOpen, onClose, onSuccess }: ImportModalPr
         try {
             await importItems(runId, file, 'advanced')
             await onSuccess()
+            resetFileInput()
             onClose()
         } catch (error) {
             console.error('Failed to import items:', error)
+            setImportError('Import failed. Please try again.')
         } finally {
             setIsImporting(false)
         }
     }
 
     const handleClose = () => {
-        setFile(null)
-        setValidationError(null)
-        setIsValidating(false)
         onClose()
     }
 
     const resetFileInput = () => {
         setFile(null)
         setValidationError(null)
+        setImportError(null)
         if (fileInputRef.current) {
             fileInputRef.current.value = ""
         }
@@ -226,6 +228,11 @@ export function ImportModal({ runId, isOpen, onClose, onSuccess }: ImportModalPr
                             {validationError && (
                                 <div className="mt-3 text-[12px] text-destructive">
                                     {validationError}
+                                </div>
+                            )}
+                            {!validationError && importError && (
+                                <div className="mt-3 text-[12px] text-destructive">
+                                    {importError}
                                 </div>
                             )}
                         </div>

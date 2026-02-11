@@ -8,7 +8,7 @@ import {
 } from "@/components/ui/dialog"
 import { Card, CardContent, CardHeader, CardTitle, CardDescription, CardFooter } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
-import { CheckIcon, XIcon, Loader2 } from "lucide-react"
+import { XIcon, Loader2 } from "lucide-react"
 import { Address, Hex } from "viem"
 import { useConnection, useConnect, useConnectors, useSendTransactionSync } from "wagmi"
 import { executeRun, Item, PayrollRunStatus, submitTx } from "@/lib/api/runs"
@@ -128,13 +128,6 @@ export function ExecuteWizardModal({
     const [isRefreshing, setIsRefreshing] = useState(false)
 
 
-    const hasFailed = [
-        walletConnectStatus,
-        executingRunStatus,
-        executingTransactionStatus,
-        submittingTxHashStatus,
-    ].includes(ExecutionStepStatus.failed)
-
     const allSuccess = [
         walletConnectStatus,
         executingRunStatus,
@@ -197,27 +190,6 @@ export function ExecuteWizardModal({
         await refreshRun()
         onOpenChange(false)
     }, [onOpenChange, refreshRun])
-
-    const failedStepMessage = useMemo(() => {
-        if (submittingTxHashStatus === ExecutionStepStatus.failed) {
-            return 'tx hash submission failed'
-        }
-        if (executingTransactionStatus === ExecutionStepStatus.failed) {
-            return 'transaction execution failed'
-        }
-        if (executingRunStatus === ExecutionStepStatus.failed) {
-            return 'run execution failed'
-        }
-        if (walletConnectStatus === ExecutionStepStatus.failed) {
-            return 'wallet connect failed'
-        }
-        return 'execution failed'
-    }, [
-        executingRunStatus,
-        executingTransactionStatus,
-        submittingTxHashStatus,
-        walletConnectStatus,
-    ])
 
     const handleSubmitTxHash = useCallback(async () => {
         const txHash = submittedTxHashRef.current

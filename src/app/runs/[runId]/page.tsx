@@ -5,14 +5,6 @@ import { useParams, useRouter } from "next/navigation"
 import { Layout } from "@/components/layout/layout"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
-import {
-    Dialog,
-    DialogContent,
-    DialogDescription,
-    DialogFooter,
-    DialogHeader,
-    DialogTitle
-} from "@/components/ui/dialog"
 import { ExecuteWizardModal } from "@/components/execute/execute-wizard-modal"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Input } from "@/components/ui/input"
@@ -20,8 +12,9 @@ import { getRun, getRunTimeline, listItems, fetchAllItems, patchItems, BatchCrea
 import { useAuth } from "@/components/auth/auth-provider"
 import { useOrgStore } from "@/stores/use-org-store"
 import { ImportModal } from "@/components/items/import-modal"
+import { ClearItemsModal } from "@/components/items/clear-items-modal"
 import { PaginationSimple } from "@/components/ui/pagination-simple"
-import { RefreshCw, Download, Plus, Trash2, Eraser, Save, X, Loader2 } from "lucide-react"
+import { RefreshCw, Download, Plus, Trash2, Save, X, Loader2 } from "lucide-react"
 import { CopyButton } from "@/components/common/copy-button"
 import { Address, formatUnits, getAddress } from "viem"
 import { chainLabelById } from "@/constants/chains"
@@ -1180,47 +1173,13 @@ export default function RunDetailPage() {
                         </div>
                         <div className="flex items-center gap-2">
                             {!isItemsLocked && !isEditMode && items.length > 0 && (
-                                <Dialog
-                                    open={isClearItemsDialogOpen}
+                                <ClearItemsModal
+                                    isOpen={isClearItemsDialogOpen}
                                     onOpenChange={setIsClearItemsDialogOpen}
-                                >
-                                    <Button
-                                        onClick={() => setIsClearItemsDialogOpen(true)}
-                                        variant="ghost"
-                                        size="sm"
-                                        disabled={isClearingItems || isExecutionInProgress}
-                                        className="text-muted-foreground hover:text-destructive cursor-pointer"
-                                    >
-                                        <Eraser className="w-4 h-4 mr-2" />
-                                        Clear Items
-                                    </Button>
-                                    <DialogContent>
-                                        <DialogHeader>
-                                            <DialogTitle>Clear all items</DialogTitle>
-                                            <DialogDescription>
-                                                This will permanently remove all draft items in this run. Executed items will not be affected.
-                                            </DialogDescription>
-                                        </DialogHeader>
-                                        <DialogFooter>
-                                            <Button
-                                                variant="outline"
-                                                onClick={() => setIsClearItemsDialogOpen(false)}
-                                                disabled={isClearingItems}
-                                                className="cursor-pointer"
-                                            >
-                                                Cancel
-                                            </Button>
-                                            <Button
-                                                onClick={handleClearItems}
-                                                disabled={isClearingItems}
-                                                variant="destructive"
-                                                className="cursor-pointer"
-                                            >
-                                                {isClearingItems ? "Clearing..." : "Clear All"}
-                                            </Button>
-                                        </DialogFooter>
-                                    </DialogContent>
-                                </Dialog>
+                                    onConfirm={handleClearItems}
+                                    isClearing={isClearingItems}
+                                    isExecutionInProgress={isExecutionInProgress}
+                                />
                             )}
 
                             {!isItemsLocked && !isEditMode && (
