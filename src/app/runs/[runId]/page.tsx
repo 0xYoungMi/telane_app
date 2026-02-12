@@ -8,7 +8,31 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { ExecuteWizardModal } from "@/components/execute/execute-wizard-modal"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Input } from "@/components/ui/input"
-import { getRun, getRunTimeline, listItems, fetchAllItems, patchRunEditSession, BatchCreateItemPayload, BatchUpdateItemPayload, cancelExecute, submitReinspect, clearDraftItems, Run, Item, CreateItemPayload, RunTimelineLog, PayrollRunStatus, markRunReady, startRunEditSession, getRunEditSessionPage, commitRunEditSession, cancelRunEditSession, DraftEditItem } from "@/lib/api/runs"
+import {
+    getRun,
+    getRunTimeline,
+    listItems,
+    fetchAllItems,
+    patchRunEditSession,
+    cancelExecute,
+    submitReinspect,
+    clearDraftItems,
+    PayrollRunStatus,
+    markRunReady,
+    startRunEditSession,
+    getRunEditSessionPage,
+    commitRunEditSession,
+    cancelRunEditSession,
+} from "@/lib/api/runs"
+import type {
+    BatchCreateItemPayload,
+    BatchUpdateItemPayload,
+    Run,
+    Item,
+    CreateItemPayload,
+    RunTimelineLog,
+    DraftEditItem,
+} from "@/lib/api/runs"
 import { useAuth } from "@/components/auth/auth-provider"
 import { useOrgStore } from "@/stores/use-org-store"
 import { ImportModal } from "@/components/items/import-modal"
@@ -244,6 +268,56 @@ export default function RunDetailPage() {
         }
     }, [ITEMS_PER_PAGE, runId])
 
+    const resetEditSessionState = useCallback(() => {
+        setStagingItems([])
+        setEditBaseItems([])
+        setValidationErrors({})
+        setIsEditMode(false)
+        setEditSessionId(null)
+        setEditModePage(1)
+        setPendingEditPage(null)
+        setIsEditPageSwitchDialogOpen(false)
+        setEditModeTotalItems(0)
+        setEditModeTotalPages(1)
+    }, [])
+
+    const isEditSessionStateError = (error: unknown): boolean => {
+        const axiosMessage = (error as { response?: { data?: { message?: string } } })?.response?.data?.message
+        const directMessage = (error as { message?: string })?.message
+        const message = String(axiosMessage ?? directMessage ?? '')
+        return (
+            message.includes('conflict:edit_session_expired')
+            || message.includes('conflict:invalid_edit_session_status')
+        )
+    }
+
+    const refreshRunData = useCallback(async () => {
+        if (!runId) return
+
+        try {
+            // Refresh run info and items (keeping current page)
+            const offset = (viewModePage - 1) * ITEMS_PER_PAGE
+            const [runData, itemsData, timelineData] = await Promise.all([
+                getRun(runId),
+                listItems(runId, { limit: ITEMS_PER_PAGE, offset }),
+                getRunTimeline(runId)
+            ])
+            setRun(runData)
+            setItems(itemsData.items)
+            setViewModeHasMore(itemsData.hasMore)
+            setTimelineLogs(timelineData.logs)
+        } catch (error) {
+            console.error('Failed to refresh run data:', error)
+        }
+    }, [runId, viewModePage])
+
+    const handleEditSessionStateError = useCallback((error: unknown): boolean => {
+        if (!isEditSessionStateError(error)) return false
+        resetEditSessionState()
+        void refreshRunData()
+        return true
+    }, [refreshRunData, resetEditSessionState])
+
     const handleEditModePageChange = (newPage: number) => {
         if (isEditPageLoading) return
         if (!isEditMode) {
@@ -259,6 +333,7 @@ export default function RunDetailPage() {
                     setEditModePage(newPage)
                 })
                 .catch((error) => {
+                    if (handleEditSessionStateError(error)) return
                     console.error("Failed to switch edit page:", error)
                 })
             return
@@ -290,26 +365,6 @@ export default function RunDetailPage() {
             setIsReinspecting(false)
         }
     }
-
-    const refreshRunData = useCallback(async () => {
-        if (!runId) return
-
-        try {
-            // Refresh run info and items (keeping current page)
-            const offset = (viewModePage - 1) * ITEMS_PER_PAGE
-            const [runData, itemsData, timelineData] = await Promise.all([
-                getRun(runId),
-                listItems(runId, { limit: ITEMS_PER_PAGE, offset }),
-                getRunTimeline(runId)
-            ])
-            setRun(runData)
-            setItems(itemsData.items)
-            setViewModeHasMore(itemsData.hasMore)
-            setTimelineLogs(timelineData.logs)
-        } catch (error) {
-            console.error('Failed to refresh run data:', error)
-        }
-    }, [runId, viewModePage])
 
     const handleMarkReady = async () => {
         if (!runId || isMarkingReady) return
@@ -480,7 +535,7 @@ export default function RunDetailPage() {
                 limit: ITEMS_PER_PAGE,
             })
 
-            const pageItemsAsItem: Item[] = pageData.items.map((item) => ({
+            const pageItemsAsItem: Item[] = pageData.items.map((item: DraftEditItem) => ({
                 id: item.id,
                 runId: item.runId,
                 itemIndex: item.itemIndex,
@@ -497,10 +552,15 @@ export default function RunDetailPage() {
             setStagingItems(pageData.items.map(mapDraftItemToStaging))
             setEditModeTotalItems(pageData.total)
             setEditModeTotalPages(Math.max(1, pageData.totalPages))
+        } catch (error) {
+            if (handleEditSessionStateError(error)) {
+                throw error
+            }
+            throw error
         } finally {
             setIsEditPageLoading(false)
         }
-    }, [ITEMS_PER_PAGE, mapDraftItemToStaging, runId])
+    }, [ITEMS_PER_PAGE, handleEditSessionStateError, mapDraftItemToStaging, runId])
 
     const buildCurrentPagePatch = useCallback(() => {
         const baseItems = editBaseItems
@@ -651,6 +711,7 @@ export default function RunDetailPage() {
             setIsEditMode(true)
             setEditModePage(1)
         } catch (error) {
+            if (handleEditSessionStateError(error)) return
             console.error("Failed to start edit session:", error)
         } finally {
             setIsEnteringEditMode(false)
@@ -667,15 +728,9 @@ export default function RunDetailPage() {
             await commitRunEditSession(runId, editSessionId)
             await refreshRunData()
 
-            setStagingItems([])
-            setEditBaseItems([])
-            setValidationErrors({})
-            setIsEditMode(false)
-            setEditSessionId(null)
-            setEditModePage(1)
-            setEditModeTotalItems(0)
-            setEditModeTotalPages(1)
+            resetEditSessionState()
         } catch (error) {
+            if (handleEditSessionStateError(error)) return
             console.error('Failed to save items:', error)
         } finally {
             setIsSaving(false)
@@ -718,6 +773,7 @@ export default function RunDetailPage() {
             setPendingEditPage(null)
             setIsEditPageSwitchDialogOpen(false)
         } catch (error) {
+            if (handleEditSessionStateError(error)) return
             console.error("Failed to save current page before switch:", error)
         } finally {
             setIsSaving(false)
@@ -735,6 +791,7 @@ export default function RunDetailPage() {
                 setIsEditPageSwitchDialogOpen(false)
             })
             .catch((error) => {
+                if (handleEditSessionStateError(error)) return
                 console.error("Failed to switch page:", error)
             })
     }

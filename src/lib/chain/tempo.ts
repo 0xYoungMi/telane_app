@@ -1,7 +1,7 @@
-import { encodeFunctionData, type Abi, Address, isHash, Hex, createPublicClient } from 'viem'
+import { encodeFunctionData, type Abi, Address, isHash, Hex, } from 'viem'
 import type { TempoTransferWithMemoCallInput } from './types'
 import { createTempoWalletClient } from './tempo-client'
-import { tempo } from 'wagmi/chains'
+
 
 // Minimal TIP-20 ABI fragment required for batch transfers with memos.
 // Source: Tempo docs (TIP-20 contracts expose transferWithMemo).
@@ -67,15 +67,14 @@ export async function submitTempoBatchTransfers(params: {
 }) {
     const { to, calls: raws } = params
 
-    const client = createTempoWalletClient()
-
+    // const client = createTempoWalletClient()
 
     const calls = raws.map(call => buildTransferWithMemoCall(to, call))
 
     // const receipt = await client.sendTransactionSync({ calls })
-    console.log('receipt:', receipt)
+    console.log('receipt:', calls)
 
-    return receipt
+    return calls
 }
 
 

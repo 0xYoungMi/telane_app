@@ -120,9 +120,9 @@ export function ExecuteWizardModal({
     const hasBroadcastedTxRef = useRef(false)
     const enteredExecutingTransactionRef = useRef(false)
     const pauseFlagInitializedRef = useRef(false)
+    const successCountdownRef = useRef(3)
     const [isPaused, setIsPaused] = useState(false)
     const successIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null)
-    const [successCountdown, setSuccessCountdown] = useState(3)
     const [showSendConfirm, setShowSendConfirm] = useState(false)
     const hasInitializedFreshRef = useRef(false)
     const [isRefreshing, setIsRefreshing] = useState(false)
@@ -416,7 +416,7 @@ export function ExecuteWizardModal({
             setSubmittingTxHashStatus(ExecutionStepStatus.pending)
             setShowSendConfirm(false)
             setExecutingRunFailureReason(null)
-            setSuccessCountdown(3)
+            successCountdownRef.current = 3
         }, 0)
     }, [open, wizardMode, address, connection.status])
 
@@ -430,19 +430,16 @@ export function ExecuteWizardModal({
         }
 
         setTimeout(() => {
-            setSuccessCountdown(3)
+            successCountdownRef.current = 3
             successIntervalRef.current = setInterval(() => {
-                setSuccessCountdown((prev) => {
-                    if (prev <= 1) {
-                        if (successIntervalRef.current) {
-                            clearInterval(successIntervalRef.current)
-                            successIntervalRef.current = null
-                        }
-                        void handleSuccessfulClose()
-                        return 0
+                successCountdownRef.current -= 1
+                if (successCountdownRef.current <= 0) {
+                    if (successIntervalRef.current) {
+                        clearInterval(successIntervalRef.current)
+                        successIntervalRef.current = null
                     }
-                    return prev - 1
-                })
+                    void handleSuccessfulClose()
+                }
             }, 1000)
         }, 0)
 
@@ -487,14 +484,6 @@ export function ExecuteWizardModal({
                                     && executingRunFailureReason === 'wallet_mismatch'
                                     ? 'Connected wallet does not match run wallet'
                                     : step.failedMessage
-                                const textTone = isFailed
-                                    ? "tempo-status-error"
-                                    : isActive
-                                        ? "text-[var(--tempo-fg)]"
-                                        : isSuccess
-                                            ? "text-[var(--tempo-fg)]"
-                                            : "tempo-muted"
-
                                 const statusLabel = isFailed
                                     ? "Failed"
                                     : isSuccess

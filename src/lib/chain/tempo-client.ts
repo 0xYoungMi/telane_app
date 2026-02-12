@@ -25,17 +25,17 @@ export function createTempoWalletClient() {
 }
 
 
-export function createTempoClient() {
-    const client = createClient({
-        chain: tempoModerato,
-        transport: http(),
-        connectors: [webAuthn({
-            grantAccessKey: true,
-            keyManager: KeyManager.http('/passkeys'),
-        })],
-    })
+// export function createTempoClient() {
+//     const client = createClient({
+//         chain: tempoModerato,
+//         transport: http(),
+//         connectors: [webAuthn({
+//             grantAccessKey: true,
+//             keyManager: KeyManager.http('/passkeys'),
+//         })],
+//     })
     
 
-    console.log(client)
-    return client
-}
+//     console.log(client)
+//     return client
+// }

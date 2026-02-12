@@ -84,7 +84,7 @@ export interface RunEditSession {
     sessionId: string
     runId: string
     orgId?: string
-    status: 'active' | 'committed' | 'canceled' | 'expired'
+    status: 'active' | 'committed' | 'canceled'
     reused?: boolean
     expiresAt?: string
 }
@@ -117,6 +117,9 @@ export interface RunEditSessionCommitResponse {
     sessionId: string
     runId: string
     appliedCount: number
+    created: number
+    updated: number
+    deleted: number
     status: 'committed'
 }
 
