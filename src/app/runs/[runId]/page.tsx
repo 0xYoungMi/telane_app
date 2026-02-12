@@ -8,7 +8,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { ExecuteWizardModal } from "@/components/execute/execute-wizard-modal"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Input } from "@/components/ui/input"
-import { getRun, getRunTimeline, listItems, fetchAllItems, patchItems, BatchCreateItemPayload, BatchUpdateItemPayload, cancelExecute, submitReinspect, clearDraftItems, Run, Item, CreateItemPayload, RunTimelineLog, PayrollRunStatus, markRunReady } from "@/lib/api/runs"
+import { getRun, getRunTimeline, listItems, fetchAllItems, patchRunEditSession, BatchCreateItemPayload, BatchUpdateItemPayload, cancelExecute, submitReinspect, clearDraftItems, Run, Item, CreateItemPayload, RunTimelineLog, PayrollRunStatus, markRunReady, startRunEditSession, getRunEditSessionPage, commitRunEditSession, cancelRunEditSession, DraftEditItem } from "@/lib/api/runs"
 import { useAuth } from "@/components/auth/auth-provider"
 import { useOrgStore } from "@/stores/use-org-store"
 import { ImportModal } from "@/components/items/import-modal"
@@ -17,7 +17,7 @@ import { PaginationSimple } from "@/components/ui/pagination-simple"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { RefreshCw, Download, Plus, Trash2, Save, X, Loader2 } from "lucide-react"
 import { CopyButton } from "@/components/common/copy-button"
-import { Address, formatUnits, getAddress } from "viem"
+import { Address, formatUnits, getAddress, parseUnits } from "viem"
 import { chainLabelById } from "@/constants/chains"
 
 
@@ -52,9 +52,13 @@ export default function RunDetailPage() {
     const refreshCooldownRef = useRef<ReturnType<typeof setTimeout> | null>(null)
     // Edit mode state
     const [isEditMode, setIsEditMode] = useState(false)
-    type StagingItem = CreateItemPayload & { id?: string }
+    type StagingItem = CreateItemPayload & { id?: string; rowVersion?: number }
     const [stagingItems, setStagingItems] = useState<StagingItem[]>([])
     const [editBaseItems, setEditBaseItems] = useState<Item[]>([])
+    const [editSessionId, setEditSessionId] = useState<string | null>(null)
+    const [editModeTotalItems, setEditModeTotalItems] = useState(0)
+    const [editModeTotalPages, setEditModeTotalPages] = useState(1)
+    const [isEditPageLoading, setIsEditPageLoading] = useState(false)
     const [isSaving, setIsSaving] = useState(false)
     const [validationErrors, setValidationErrors] = useState<Record<string, string>>({})
     const [isEditPageSwitchDialogOpen, setIsEditPageSwitchDialogOpen] = useState(false)
@@ -139,6 +143,9 @@ export default function RunDetailPage() {
         setValidationErrors({})
         setViewModePage(1)
         setEditModePage(1)
+        setEditSessionId(null)
+        setEditModeTotalItems(0)
+        setEditModeTotalPages(1)
     }, [runId, currentOrgId])
 
     // Load run and items data
@@ -238,6 +245,7 @@ export default function RunDetailPage() {
     }, [ITEMS_PER_PAGE, runId])
 
     const handleEditModePageChange = (newPage: number) => {
+        if (isEditPageLoading) return
         if (!isEditMode) {
             setEditModePage(newPage)
             return
@@ -245,7 +253,14 @@ export default function RunDetailPage() {
         if (newPage === editModePage) return
 
         if (!hasUnsavedChangesOnCurrentPage()) {
-            setEditModePage(newPage)
+            if (!editSessionId) return
+            loadEditSessionPage(editSessionId, newPage)
+                .then(() => {
+                    setEditModePage(newPage)
+                })
+                .catch((error) => {
+                    console.error("Failed to switch edit page:", error)
+                })
             return
         }
 
@@ -256,11 +271,10 @@ export default function RunDetailPage() {
     useEffect(() => {
         if (!isEditMode) return
 
-        const totalPages = Math.max(1, Math.ceil(stagingItems.length / ITEMS_PER_PAGE))
-        if (editModePage > totalPages) {
-            setEditModePage(totalPages)
+        if (editModePage > editModeTotalPages) {
+            setEditModePage(editModeTotalPages)
         }
-    }, [ITEMS_PER_PAGE, editModePage, isEditMode, stagingItems.length])
+    }, [editModePage, editModeTotalPages, isEditMode])
 
     // TODO: Add user-facing feedback (toast/banner) for reinspect trigger result and pending reconciliation state
     const handleReinspectRun = async () => {
@@ -362,10 +376,22 @@ export default function RunDetailPage() {
 
     // Handle import success
     const handleImportSuccess = async () => {
+        if (editSessionId) {
+            try {
+                await cancelRunEditSession(runId, editSessionId)
+            } catch (error) {
+                console.error("Failed to cancel edit session on import:", error)
+            }
+        }
         await refreshRunData()
         setStagingItems([])
+        setEditBaseItems([])
         setValidationErrors({})
         setIsEditMode(false) // Exit edit mode if active
+        setEditSessionId(null)
+        setEditModePage(1)
+        setEditModeTotalItems(0)
+        setEditModeTotalPages(1)
     }
 
     const handleClearItems = async () => {
@@ -399,6 +425,7 @@ export default function RunDetailPage() {
 
     // Handle adding a new staging item
     const handleAddStagingItem = () => {
+        if (isEditPageLoading) return
         setStagingItems(prev => [...prev, {
             payeeAddress: "",
             amount: "",
@@ -409,6 +436,7 @@ export default function RunDetailPage() {
 
     // Handle input change for staging item
     const handleStagingItemChange = (index: number, field: keyof CreateItemPayload, value: string) => {
+        if (isEditPageLoading) return
         setStagingItems(prev => {
             const newItems = [...prev]
             newItems[index] = {
@@ -433,32 +461,55 @@ export default function RunDetailPage() {
         handleStagingItemChange(index, "amount", value)
     }
 
-    const mapItemToStaging = useCallback((item: Item): StagingItem => ({
+    const mapDraftItemToStaging = useCallback((item: DraftEditItem): StagingItem => ({
         id: item.id,
         payeeAddress: item.payeeAddress,
-        amount: item.amount && run ? formatUnits(BigInt(item.amount), run.tokenDecimals) : "",
+        amount: run ? formatUnits(BigInt(item.amount), run.tokenDecimals) : "",
         reference: item.reference || "",
         note: item.note || "",
+        rowVersion: item.rowVersion,
     }), [run])
 
-    const getEditPageRange = useCallback((page: number) => {
-        const start = (page - 1) * ITEMS_PER_PAGE
-        const end = start + ITEMS_PER_PAGE
-        return { start, end }
-    }, [ITEMS_PER_PAGE])
+    const loadEditSessionPage = useCallback(async (sessionId: string, page: number) => {
+        if (!runId) return
+        setIsEditPageLoading(true)
+        try {
+            const pageData = await getRunEditSessionPage(runId, {
+                sessionId,
+                page,
+                limit: ITEMS_PER_PAGE,
+            })
+
+            const pageItemsAsItem: Item[] = pageData.items.map((item) => ({
+                id: item.id,
+                runId: item.runId,
+                itemIndex: item.itemIndex,
+                payeeAddress: item.payeeAddress,
+                amount: item.amount,
+                reference: item.reference || "",
+                note: item.note || "",
+                status: "draft",
+                createdAt: item.createdAt,
+                updatedAt: item.updatedAt,
+            }))
+
+            setEditBaseItems(pageItemsAsItem)
+            setStagingItems(pageData.items.map(mapDraftItemToStaging))
+            setEditModeTotalItems(pageData.total)
+            setEditModeTotalPages(Math.max(1, pageData.totalPages))
+        } finally {
+            setIsEditPageLoading(false)
+        }
+    }, [ITEMS_PER_PAGE, mapDraftItemToStaging, runId])
 
     const buildCurrentPagePatch = useCallback(() => {
-        const { start, end } = getEditPageRange(editModePage)
-        const baseItems = editBaseItems.length > 0 ? editBaseItems : items
-        const basePageItems = baseItems.slice(start, end)
-        const stagingPageItems = stagingItems.slice(start, end)
+        const baseItems = editBaseItems
+        const stagingPageItems = stagingItems
 
-        const basePageIdSet = new Set(basePageItems.map((item) => item.id))
-        const stagingPageIdSet = new Set(
-            stagingPageItems.filter((item) => item.id).map((item) => item.id as string)
-        )
+        const basePageIdSet = new Set(baseItems.map((item) => item.id))
+        const stagingPageIdSet = new Set(stagingPageItems.filter((item) => item.id).map((item) => item.id as string))
 
-        const toDeleteIds = basePageItems
+        const toDeleteIds = baseItems
             .filter((item) => !stagingPageIdSet.has(item.id))
             .map((item) => item.id)
 
@@ -471,7 +522,7 @@ export default function RunDetailPage() {
                 note: item.note,
             }))
 
-        const toUpdate: BatchUpdateItemPayload[] = []
+        const toUpdate: (BatchUpdateItemPayload & { rowVersion?: number })[] = []
 
         stagingPageItems.forEach((stagingItem) => {
             if (!stagingItem.id || !basePageIdSet.has(stagingItem.id)) return
@@ -480,6 +531,7 @@ export default function RunDetailPage() {
             if (!originalItem || !run) return
 
             const changes: Partial<CreateItemPayload> = {}
+            let rowVersion: number | undefined
             let hasChanges = false
 
             if (stagingItem.payeeAddress !== originalItem.payeeAddress) {
@@ -506,27 +558,22 @@ export default function RunDetailPage() {
             }
 
             if (hasChanges) {
+                rowVersion = stagingItem.rowVersion
                 toUpdate.push({
                     id: stagingItem.id,
+                    ...(rowVersion !== undefined ? { rowVersion } : {}),
                     ...changes,
                 })
             }
         })
 
         return { toCreate, toUpdate, toDeleteIds }
-    }, [editBaseItems, editModePage, getEditPageRange, items, run, stagingItems])
+    }, [editBaseItems, run, stagingItems])
 
     const hasUnsavedChangesOnCurrentPage = useCallback(() => {
         const { toCreate, toUpdate, toDeleteIds } = buildCurrentPagePatch()
         return toCreate.length > 0 || toUpdate.length > 0 || toDeleteIds.length > 0
     }, [buildCurrentPagePatch])
-
-    const reloadEditItems = useCallback(async () => {
-        if (!runId || !run) return
-        const allItems = await fetchAllItems(runId)
-        setEditBaseItems(allItems)
-        setStagingItems(allItems.map(mapItemToStaging))
-    }, [mapItemToStaging, run, runId])
 
     // Validate staging items
     const validateStagingItems = (): boolean => {
@@ -544,6 +591,12 @@ export default function RunDetailPage() {
                 errors[`staging_${index}_amount`] = "Amount is required"
             } else if (!/^[0-9]+(\.[0-9]+)?$/.test(item.amount.trim())) {
                 errors[`staging_${index}_amount`] = "Amount must be a positive number"
+            } else if (run) {
+                try {
+                    parseUnits(item.amount.trim(), run.tokenDecimals)
+                } catch {
+                    errors[`staging_${index}_amount`] = `Amount precision exceeds token decimals (${run.tokenDecimals})`
+                }
             }
         })
 
@@ -553,8 +606,38 @@ export default function RunDetailPage() {
 
     // Handle removing a staging item
     const handleRemoveStagingItem = (index: number) => {
+        if (isEditPageLoading) return
         setStagingItems(prev => prev.filter((_, i) => i !== index))
     }
+
+    const applyCurrentPagePatch = useCallback(async () => {
+        if (!runId || !editSessionId) return false
+        const { toCreate, toUpdate, toDeleteIds } = buildCurrentPagePatch()
+        if (toCreate.length === 0 && toUpdate.length === 0 && toDeleteIds.length === 0) {
+            return false
+        }
+
+        const normalizedCreate = toCreate.map((item) => ({
+            ...item,
+            amount: run ? parseUnits(item.amount || "0", run.tokenDecimals).toString() : item.amount,
+        }))
+
+        const normalizedUpdate = toUpdate.map((item) => ({
+            ...item,
+            ...(item.amount !== undefined
+                ? { amount: run ? parseUnits(item.amount || "0", run.tokenDecimals).toString() : item.amount }
+                : {}),
+        }))
+
+        await patchRunEditSession(runId, {
+            sessionId: editSessionId,
+            create: normalizedCreate,
+            update: normalizedUpdate,
+            delete: toDeleteIds,
+        })
+
+        return true
+    }, [buildCurrentPagePatch, editSessionId, run, runId])
 
     const handleEnterEditMode = async () => {
         if (!run) return
@@ -562,116 +645,36 @@ export default function RunDetailPage() {
 
         setIsEnteringEditMode(true)
         try {
-            // Load ALL items for editing to ensure we don't lose data during pagination
-            // This is the "Load All" strategy for Edit Mode
-            const allItems = await fetchAllItems(runId)
-
-            setEditBaseItems(allItems)
-            setStagingItems(allItems.map(mapItemToStaging))
+            const session = await startRunEditSession(runId)
+            setEditSessionId(session.sessionId)
+            await loadEditSessionPage(session.sessionId, 1)
             setIsEditMode(true)
             setEditModePage(1)
         } catch (error) {
-            console.error("Failed to load all items for editing:", error)
+            console.error("Failed to start edit session:", error)
         } finally {
             setIsEnteringEditMode(false)
         }
     }
 
-    // Handle saving all staging items
     const handleSaveItems = async () => {
-        // if (stagingItems.length === 0) return // Allow saving empty list (which deletes all)
-        if (isItemsLocked) return
-
+        if (isItemsLocked || !editSessionId) return
         if (!validateStagingItems()) return
 
         setIsSaving(true)
         try {
-            const baseItems = editBaseItems.length > 0 ? editBaseItems : items
-            const originalIds = new Set(baseItems.map(i => i.id))
-            const stagingIds = new Set(stagingItems.filter(i => i.id).map(i => i.id as string))
-
-            // 1. Identify Deletions: Items in original but not in staging
-            const toDeleteIds = baseItems
-                .filter(i => !stagingIds.has(i.id))
-                .map(i => i.id)
-
-            // 2. Identify Creations: Items in staging without id
-            const toCreate: BatchCreateItemPayload[] = stagingItems
-                .filter(i => !i.id)
-                .map(item => ({
-                    payeeAddress: item.payeeAddress,
-                    amount: item.amount,
-                    reference: item.reference,
-                    note: item.note
-                }))
-
-            // 3. Identify Updates: Items in staging with id that exist in original
-            const toUpdate: BatchUpdateItemPayload[] = []
-
-            stagingItems.forEach(stagingItem => {
-                if (!stagingItem.id || !originalIds.has(stagingItem.id)) return
-
-                // Conflict Resolution: If strict backend rule forbids updating deleted items,
-                // we must ensure this ID is NOT in toDeleteIds.
-                // Logic above (filtering stagingIds) ensures that if an item is in staging, 
-                // it is NOT in toDeleteIds. So this implicit check is safe, but we double-check logic.
-                // toDeleteIds = original items NOT in staging.
-                // toUpdate = staging items WITH id (so they are in staging).
-                // Thus intersection is empty by definition. 
-
-                const originalItem = baseItems.find(i => i.id === stagingItem.id)
-                if (!originalItem) return
-
-                const changes: Partial<CreateItemPayload> = {}
-                let hasChanges = false
-
-                if (stagingItem.payeeAddress !== originalItem.payeeAddress) {
-                    changes.payeeAddress = stagingItem.payeeAddress
-                    hasChanges = true
-                }
-                const originalAmount = originalItem.amount
-                    ? formatUnits(BigInt(originalItem.amount), run.tokenDecimals)
-                    : ""
-                if (stagingItem.amount !== originalAmount) {
-                    changes.amount = stagingItem.amount
-                    hasChanges = true
-                }
-                if (stagingItem.reference !== originalItem.reference) {
-                    changes.reference = stagingItem.reference
-                    hasChanges = true
-                }
-                const originalNote = originalItem.note || ""
-                const stagingNote = stagingItem.note || ""
-                if (stagingNote !== originalNote) {
-                    changes.note = stagingItem.note
-                    hasChanges = true
-                }
-
-                if (hasChanges) {
-                    toUpdate.push({
-                        id: stagingItem.id!,
-                        ...changes
-                    })
-                }
-            })
-
-            // Double safety check: ensure no ID in toUpdate is also in toDeleteIds
-            const deleteSet = new Set(toDeleteIds)
-            const finalUpdates = toUpdate.filter(u => !deleteSet.has(u.id))
-
-            if (toCreate.length > 0 || finalUpdates.length > 0 || toDeleteIds.length > 0) {
-                await patchItems(runId, {
-                    create: toCreate,
-                    update: finalUpdates,
-                    delete: toDeleteIds
-                })
-                await refreshRunData()
-            }
+            await applyCurrentPagePatch()
+            await commitRunEditSession(runId, editSessionId)
+            await refreshRunData()
 
             setStagingItems([])
             setEditBaseItems([])
             setValidationErrors({})
             setIsEditMode(false)
+            setEditSessionId(null)
+            setEditModePage(1)
+            setEditModeTotalItems(0)
+            setEditModeTotalPages(1)
         } catch (error) {
             console.error('Failed to save items:', error)
         } finally {
@@ -680,7 +683,15 @@ export default function RunDetailPage() {
     }
 
     // Handle canceling edit mode
-    const handleCancelEdit = () => {
+    const handleCancelEdit = async () => {
+        if (editSessionId) {
+            try {
+                await cancelRunEditSession(runId, editSessionId)
+            } catch (error) {
+                console.error("Failed to cancel edit session:", error)
+            }
+        }
+
         setStagingItems([])
         setEditBaseItems([])
         setValidationErrors({})
@@ -688,29 +699,20 @@ export default function RunDetailPage() {
         setEditModePage(1)
         setPendingEditPage(null)
         setIsEditPageSwitchDialogOpen(false)
+        setEditSessionId(null)
+        setEditModeTotalItems(0)
+        setEditModeTotalPages(1)
     }
 
     const handleSaveCurrentPageAndSwitch = async () => {
-        if (!runId || pendingEditPage === null || isSaving) return
+        if (!runId || pendingEditPage === null || isSaving || !editSessionId) return
         if (!run) return
         if (!validateStagingItems()) return
 
-        const { toCreate, toUpdate, toDeleteIds } = buildCurrentPagePatch()
-        if (toCreate.length === 0 && toUpdate.length === 0 && toDeleteIds.length === 0) {
-            setEditModePage(pendingEditPage)
-            setPendingEditPage(null)
-            setIsEditPageSwitchDialogOpen(false)
-            return
-        }
-
         setIsSaving(true)
         try {
-            await patchItems(runId, {
-                create: toCreate,
-                update: toUpdate,
-                delete: toDeleteIds,
-            })
-            await reloadEditItems()
+            await applyCurrentPagePatch()
+            await loadEditSessionPage(editSessionId, pendingEditPage)
             setValidationErrors({})
             setEditModePage(pendingEditPage)
             setPendingEditPage(null)
@@ -723,14 +725,18 @@ export default function RunDetailPage() {
     }
 
     const handleDiscardCurrentPageAndSwitch = () => {
-        if (pendingEditPage === null) return
+        if (pendingEditPage === null || !editSessionId) return
 
-        const baseItems = editBaseItems.length > 0 ? editBaseItems : items
-        setStagingItems(baseItems.map(mapItemToStaging))
-        setValidationErrors({})
-        setEditModePage(pendingEditPage)
-        setPendingEditPage(null)
-        setIsEditPageSwitchDialogOpen(false)
+        loadEditSessionPage(editSessionId, pendingEditPage)
+            .then(() => {
+                setValidationErrors({})
+                setEditModePage(pendingEditPage)
+                setPendingEditPage(null)
+                setIsEditPageSwitchDialogOpen(false)
+            })
+            .catch((error) => {
+                console.error("Failed to switch page:", error)
+            })
     }
 
     const handleCancelPageSwitch = () => {
@@ -740,13 +746,12 @@ export default function RunDetailPage() {
 
     // Calculate items to display based on mode
     const editModeStartIndex = (editModePage - 1) * ITEMS_PER_PAGE
-    const editModePageItems = stagingItems.slice(editModeStartIndex, editModeStartIndex + ITEMS_PER_PAGE)
+    const editModePageItems = stagingItems
 
     // Pagination Component
     const renderPagination = () => {
         if (isEditMode) {
-            // Edit Mode: Client-side pagination
-            const totalPages = Math.ceil(stagingItems.length / ITEMS_PER_PAGE)
+            const totalPages = editModeTotalPages
             if (totalPages <= 1) return null
 
             return (
@@ -756,9 +761,10 @@ export default function RunDetailPage() {
                     hasNext={editModePage < totalPages}
                     hasPrev={editModePage > 1}
                     onPageChange={handleEditModePageChange}
+                    isLoading={isEditPageLoading}
                     rightContent={
                         <>
-                            <span className="text-foreground/90">{stagingItems.length.toLocaleString()}</span>
+                            <span className="text-foreground/90">{editModeTotalItems.toLocaleString()}</span>
                             <span className="tempo-muted ml-1">recipients</span>
                         </>
                     }
@@ -1480,6 +1486,9 @@ export default function RunDetailPage() {
                                 {/* Staging items */}
                                 {isEditMode && editModePageItems.map((item, index) => {
                                     const globalIndex = editModeStartIndex + index
+                                    const errorPayeeKey = `staging_${index}_payeeAddress`
+                                    const errorAmountKey = `staging_${index}_amount`
+                                    const errorReferenceKey = `staging_${index}_reference`
                                     return (
                                         <TableRow key={`staging-${globalIndex}`} className="bg-muted/30">
                                             <TableCell className="w-[72px] font-mono text-muted-foreground pl-6 border-b border-[var(--tempo-border)] tempo-divider-dashed">
@@ -1489,12 +1498,13 @@ export default function RunDetailPage() {
                                                 <div className="space-y-1">
                                                     <Input
                                                         value={item.payeeAddress}
-                                                        onChange={(e) => handleStagingItemChange(globalIndex, "payeeAddress", e.target.value)}
+                                                        onChange={(e) => handleStagingItemChange(index, "payeeAddress", e.target.value)}
                                                         placeholder="0x..."
-                                                        className={`h-8 font-mono text-[13px] ${validationErrors[`staging_${globalIndex}_payeeAddress`] ? "border-destructive focus-visible:ring-destructive" : ""}`}
+                                                        className={`h-8 font-mono text-[13px] ${validationErrors[errorPayeeKey] ? "border-destructive focus-visible:ring-destructive" : ""}`}
+                                                        disabled={isEditPageLoading}
                                                     />
-                                                    {validationErrors[`staging_${globalIndex}_payeeAddress`] && (
-                                                        <p className="text-[10px] text-destructive">{validationErrors[`staging_${globalIndex}_payeeAddress`]}</p>
+                                                    {validationErrors[errorPayeeKey] && (
+                                                        <p className="text-[10px] text-destructive">{validationErrors[errorPayeeKey]}</p>
                                                     )}
                                                 </div>
                                             </TableCell>
@@ -1502,9 +1512,10 @@ export default function RunDetailPage() {
                                                 <div className="space-y-1">
                                                     <Input
                                                         value={item.amount || ""}
-                                                        onChange={(e) => handleAmountChange(globalIndex, e.target.value)}
+                                                        onChange={(e) => handleAmountChange(index, e.target.value)}
                                                         placeholder="Amount"
-                                                        className={`h-8 text-[13px] font-mono ${validationErrors[`staging_${globalIndex}_amount`] ? "border-destructive focus-visible:ring-destructive" : ""}`}
+                                                        className={`h-8 text-[13px] font-mono ${validationErrors[errorAmountKey] ? "border-destructive focus-visible:ring-destructive" : ""}`}
+                                                        disabled={isEditPageLoading}
                                                     />
                                                 </div>
                                             </TableCell>
@@ -1512,9 +1523,10 @@ export default function RunDetailPage() {
                                                 <div className="space-y-1">
                                                     <Input
                                                         value={item.reference || ""}
-                                                        onChange={(e) => handleStagingItemChange(globalIndex, "reference", e.target.value)}
+                                                        onChange={(e) => handleStagingItemChange(index, "reference", e.target.value)}
                                                         placeholder="Reference"
-                                                        className={`h-8 font-mono text-[13px] ${validationErrors[`staging_${globalIndex}_reference`] ? "border-destructive focus-visible:ring-destructive" : ""}`}
+                                                        className={`h-8 font-mono text-[13px] ${validationErrors[errorReferenceKey] ? "border-destructive focus-visible:ring-destructive" : ""}`}
+                                                        disabled={isEditPageLoading}
                                                     />
                                                 </div>
                                             </TableCell>
@@ -1522,15 +1534,17 @@ export default function RunDetailPage() {
                                                 <div className="flex gap-2">
                                                     <Input
                                                         value={item.note || ""}
-                                                        onChange={(e) => handleStagingItemChange(globalIndex, "note", e.target.value)}
+                                                        onChange={(e) => handleStagingItemChange(index, "note", e.target.value)}
                                                         placeholder="Note"
                                                         className="h-8 text-[13px]"
+                                                        disabled={isEditPageLoading}
                                                     />
                                                     <Button
                                                         variant="ghost"
                                                         size="icon"
-                                                        onClick={() => handleRemoveStagingItem(globalIndex)}
+                                                        onClick={() => handleRemoveStagingItem(index)}
                                                         className="h-8 w-8 shrink-0 text-muted-foreground hover:text-destructive cursor-pointer"
+                                                        disabled={isEditPageLoading}
                                                     >
                                                         <Trash2 className="w-4 h-4" />
                                                     </Button>
@@ -1547,6 +1561,7 @@ export default function RunDetailPage() {
                                                 onClick={handleAddStagingItem}
                                                 variant="ghost"
                                                 className="w-full h-12 border-2 border-dashed border-muted-foreground/20 hover:border-primary/50 hover:bg-background text-muted-foreground cursor-pointer"
+                                                disabled={isEditPageLoading}
                                             >
                                                 <Plus className="w-4 h-4 mr-2" />
                                                 Add Item
