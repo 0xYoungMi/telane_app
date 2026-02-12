@@ -14,6 +14,7 @@ import { useOrgStore } from "@/stores/use-org-store"
 import { ImportModal } from "@/components/items/import-modal"
 import { ClearItemsModal } from "@/components/items/clear-items-modal"
 import { PaginationSimple } from "@/components/ui/pagination-simple"
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { RefreshCw, Download, Plus, Trash2, Save, X, Loader2 } from "lucide-react"
 import { CopyButton } from "@/components/common/copy-button"
 import { Address, formatUnits, getAddress } from "viem"
@@ -56,6 +57,8 @@ export default function RunDetailPage() {
     const [editBaseItems, setEditBaseItems] = useState<Item[]>([])
     const [isSaving, setIsSaving] = useState(false)
     const [validationErrors, setValidationErrors] = useState<Record<string, string>>({})
+    const [isEditPageSwitchDialogOpen, setIsEditPageSwitchDialogOpen] = useState(false)
+    const [pendingEditPage, setPendingEditPage] = useState<number | null>(null)
 
     const [executionItems, setExecutionItems] = useState<Item[]>([])
     const [isPreparingExecution, setIsPreparingExecution] = useState(false)
@@ -235,7 +238,19 @@ export default function RunDetailPage() {
     }, [ITEMS_PER_PAGE, runId])
 
     const handleEditModePageChange = (newPage: number) => {
-        setEditModePage(newPage)
+        if (!isEditMode) {
+            setEditModePage(newPage)
+            return
+        }
+        if (newPage === editModePage) return
+
+        if (!hasUnsavedChangesOnCurrentPage()) {
+            setEditModePage(newPage)
+            return
+        }
+
+        setPendingEditPage(newPage)
+        setIsEditPageSwitchDialogOpen(true)
     }
 
     useEffect(() => {
@@ -418,6 +433,101 @@ export default function RunDetailPage() {
         handleStagingItemChange(index, "amount", value)
     }
 
+    const mapItemToStaging = useCallback((item: Item): StagingItem => ({
+        id: item.id,
+        payeeAddress: item.payeeAddress,
+        amount: item.amount && run ? formatUnits(BigInt(item.amount), run.tokenDecimals) : "",
+        reference: item.reference || "",
+        note: item.note || "",
+    }), [run])
+
+    const getEditPageRange = useCallback((page: number) => {
+        const start = (page - 1) * ITEMS_PER_PAGE
+        const end = start + ITEMS_PER_PAGE
+        return { start, end }
+    }, [ITEMS_PER_PAGE])
+
+    const buildCurrentPagePatch = useCallback(() => {
+        const { start, end } = getEditPageRange(editModePage)
+        const baseItems = editBaseItems.length > 0 ? editBaseItems : items
+        const basePageItems = baseItems.slice(start, end)
+        const stagingPageItems = stagingItems.slice(start, end)
+
+        const basePageIdSet = new Set(basePageItems.map((item) => item.id))
+        const stagingPageIdSet = new Set(
+            stagingPageItems.filter((item) => item.id).map((item) => item.id as string)
+        )
+
+        const toDeleteIds = basePageItems
+            .filter((item) => !stagingPageIdSet.has(item.id))
+            .map((item) => item.id)
+
+        const toCreate: BatchCreateItemPayload[] = stagingPageItems
+            .filter((item) => !item.id)
+            .map((item) => ({
+                payeeAddress: item.payeeAddress,
+                amount: item.amount,
+                reference: item.reference,
+                note: item.note,
+            }))
+
+        const toUpdate: BatchUpdateItemPayload[] = []
+
+        stagingPageItems.forEach((stagingItem) => {
+            if (!stagingItem.id || !basePageIdSet.has(stagingItem.id)) return
+
+            const originalItem = baseItems.find((item) => item.id === stagingItem.id)
+            if (!originalItem || !run) return
+
+            const changes: Partial<CreateItemPayload> = {}
+            let hasChanges = false
+
+            if (stagingItem.payeeAddress !== originalItem.payeeAddress) {
+                changes.payeeAddress = stagingItem.payeeAddress
+                hasChanges = true
+            }
+
+            const originalAmount = originalItem.amount
+                ? formatUnits(BigInt(originalItem.amount), run.tokenDecimals)
+                : ""
+            if (stagingItem.amount !== originalAmount) {
+                changes.amount = stagingItem.amount
+                hasChanges = true
+            }
+
+            if ((stagingItem.reference || "") !== (originalItem.reference || "")) {
+                changes.reference = stagingItem.reference
+                hasChanges = true
+            }
+
+            if ((stagingItem.note || "") !== (originalItem.note || "")) {
+                changes.note = stagingItem.note
+                hasChanges = true
+            }
+
+            if (hasChanges) {
+                toUpdate.push({
+                    id: stagingItem.id,
+                    ...changes,
+                })
+            }
+        })
+
+        return { toCreate, toUpdate, toDeleteIds }
+    }, [editBaseItems, editModePage, getEditPageRange, items, run, stagingItems])
+
+    const hasUnsavedChangesOnCurrentPage = useCallback(() => {
+        const { toCreate, toUpdate, toDeleteIds } = buildCurrentPagePatch()
+        return toCreate.length > 0 || toUpdate.length > 0 || toDeleteIds.length > 0
+    }, [buildCurrentPagePatch])
+
+    const reloadEditItems = useCallback(async () => {
+        if (!runId || !run) return
+        const allItems = await fetchAllItems(runId)
+        setEditBaseItems(allItems)
+        setStagingItems(allItems.map(mapItemToStaging))
+    }, [mapItemToStaging, run, runId])
+
     // Validate staging items
     const validateStagingItems = (): boolean => {
         const errors: Record<string, string> = {}
@@ -456,16 +566,8 @@ export default function RunDetailPage() {
             // This is the "Load All" strategy for Edit Mode
             const allItems = await fetchAllItems(runId)
 
-            const mappedItems: StagingItem[] = allItems.map(item => ({
-                id: item.id,
-                payeeAddress: item.payeeAddress,
-                amount: item.amount ? formatUnits(BigInt(item.amount), run.tokenDecimals) : "",
-                reference: item.reference || "",
-                note: item.note || "",
-            }))
-
             setEditBaseItems(allItems)
-            setStagingItems(mappedItems)
+            setStagingItems(allItems.map(mapItemToStaging))
             setIsEditMode(true)
             setEditModePage(1)
         } catch (error) {
@@ -584,6 +686,56 @@ export default function RunDetailPage() {
         setValidationErrors({})
         setIsEditMode(false)
         setEditModePage(1)
+        setPendingEditPage(null)
+        setIsEditPageSwitchDialogOpen(false)
+    }
+
+    const handleSaveCurrentPageAndSwitch = async () => {
+        if (!runId || pendingEditPage === null || isSaving) return
+        if (!run) return
+        if (!validateStagingItems()) return
+
+        const { toCreate, toUpdate, toDeleteIds } = buildCurrentPagePatch()
+        if (toCreate.length === 0 && toUpdate.length === 0 && toDeleteIds.length === 0) {
+            setEditModePage(pendingEditPage)
+            setPendingEditPage(null)
+            setIsEditPageSwitchDialogOpen(false)
+            return
+        }
+
+        setIsSaving(true)
+        try {
+            await patchItems(runId, {
+                create: toCreate,
+                update: toUpdate,
+                delete: toDeleteIds,
+            })
+            await reloadEditItems()
+            setValidationErrors({})
+            setEditModePage(pendingEditPage)
+            setPendingEditPage(null)
+            setIsEditPageSwitchDialogOpen(false)
+        } catch (error) {
+            console.error("Failed to save current page before switch:", error)
+        } finally {
+            setIsSaving(false)
+        }
+    }
+
+    const handleDiscardCurrentPageAndSwitch = () => {
+        if (pendingEditPage === null) return
+
+        const baseItems = editBaseItems.length > 0 ? editBaseItems : items
+        setStagingItems(baseItems.map(mapItemToStaging))
+        setValidationErrors({})
+        setEditModePage(pendingEditPage)
+        setPendingEditPage(null)
+        setIsEditPageSwitchDialogOpen(false)
+    }
+
+    const handleCancelPageSwitch = () => {
+        setPendingEditPage(null)
+        setIsEditPageSwitchDialogOpen(false)
     }
 
     // Calculate items to display based on mode
@@ -604,6 +756,12 @@ export default function RunDetailPage() {
                     hasNext={editModePage < totalPages}
                     hasPrev={editModePage > 1}
                     onPageChange={handleEditModePageChange}
+                    rightContent={
+                        <>
+                            <span className="text-foreground/90">{stagingItems.length.toLocaleString()}</span>
+                            <span className="tempo-muted ml-1">recipients</span>
+                        </>
+                    }
                 />
             )
         } else {
@@ -627,6 +785,12 @@ export default function RunDetailPage() {
                     hasPrev={viewModePage > 1}
                     onPageChange={handleViewModePageChange}
                     isLoading={isItemsLoading}
+                    rightContent={run?.itemCount !== undefined ? (
+                        <>
+                            <span className="text-foreground/90">{run.itemCount.toLocaleString()}</span>
+                            <span className="tempo-muted ml-1">recipients</span>
+                        </>
+                    ) : undefined}
                 />
             )
         }
@@ -701,7 +865,7 @@ export default function RunDetailPage() {
                             <Table className="border-separate border-spacing-0">
                                 <TableHeader className="[&_tr]:border-none">
                                     <TableRow className="hover:bg-transparent border-none">
-                                        <TableHead className="w-[50px] h-10 bg-background border-t border-b border-[var(--tempo-border)] first:rounded-tl-xl"><Skeleton className="h-3 w-4" /></TableHead>
+                                        <TableHead className="w-[72px] h-10 bg-background border-t border-b border-[var(--tempo-border)] first:rounded-tl-xl"><Skeleton className="h-3 w-6" /></TableHead>
                                         <TableHead className="h-10 bg-background border-t border-b border-[var(--tempo-border)] min-w-[300px]"><Skeleton className="h-3 w-24" /></TableHead>
                                         <TableHead className="w-[140px] h-10 bg-background border-t border-b border-[var(--tempo-border)]"><Skeleton className="h-3 w-16" /></TableHead>
                                         <TableHead className="w-[140px] h-10 bg-background border-t border-b border-[var(--tempo-border)]"><Skeleton className="h-3 w-16" /></TableHead>
@@ -711,7 +875,7 @@ export default function RunDetailPage() {
                                 <TableBody>
                                     {[...Array(5)].map((_, i) => (
                                         <TableRow key={i} className="h-12 hover:bg-transparent">
-                                            <TableCell className="w-[50px] border-b border-[var(--tempo-border)]">
+                                            <TableCell className="w-[72px] border-b border-[var(--tempo-border)]">
                                                 <Skeleton className="h-3 w-4" />
                                             </TableCell>
                                             <TableCell className="min-w-[300px] border-b border-[var(--tempo-border)]">
@@ -749,7 +913,7 @@ export default function RunDetailPage() {
 
     return (
         <Layout>
-            <div className="p-6">
+            <div className="pt-6 px-6">
                 {/* Header & Actions */}
                 <div className="flex flex-col gap-6 mb-6">
                     <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
@@ -1160,8 +1324,8 @@ export default function RunDetailPage() {
                 </div>
 
                 {/* Items 列表 */}
-                <div className="space-y-4 -mx-6 p-6 tempo-t-border rounded-t-xl">
-                    <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+                <div className="-mx-6 pt-6 px-6 tempo-t-border rounded-t-xl">
+                    <div className="pb-4 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
                         <div>
                             <h2 className="text-[13px] font-semibold text-foreground tempo-mono">Items</h2>
                             <p className="text-[13px] tempo-muted">
@@ -1238,7 +1402,7 @@ export default function RunDetailPage() {
                         <Table className="border-separate border-spacing-0">
                             <TableHeader className="[&_tr]:border-none">
                                 <TableRow className="hover:bg-transparent border-none">
-                                    <TableHead className="w-[50px] h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background pl-6 border-t border-[var(--tempo-border)] first:rounded-tl-xl">#</TableHead>
+                                    <TableHead className="w-[72px] h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background pl-6 border-t border-[var(--tempo-border)] first:rounded-tl-xl">#</TableHead>
                                     <TableHead className="h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)] min-w-[300px]">Recipient Address</TableHead>
                                     <TableHead className="w-[140px] h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)]">Amount</TableHead>
                                     <TableHead className="w-[140px] h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)]">Reference</TableHead>
@@ -1258,7 +1422,7 @@ export default function RunDetailPage() {
                                 {/* Existing items */}
                                 {!isEditMode && items.map((item, index) => (
                                     <TableRow key={item.id} className="h-12 hover:bg-muted/50">
-                                        <TableCell className={`w-[50px] font-mono text-muted-foreground text-[13px] pl-6 ${index === 0 ? "border-t border-b first:rounded-tl-xl" : "border-b"} border-[var(--tempo-border)] tempo-divider-dashed`}>
+                                        <TableCell className={`w-[72px] font-mono text-muted-foreground text-[13px] pl-6 ${index === 0 ? "border-t border-b first:rounded-tl-xl" : "border-b"} border-[var(--tempo-border)] tempo-divider-dashed`}>
                                             {item.itemIndex}
                                         </TableCell>
                                         <TableCell className={`min-w-[300px] ${index === 0 ? "border-t border-b" : "border-b"} border-[var(--tempo-border)] tempo-divider-dashed`}>
@@ -1318,7 +1482,7 @@ export default function RunDetailPage() {
                                     const globalIndex = editModeStartIndex + index
                                     return (
                                         <TableRow key={`staging-${globalIndex}`} className="bg-muted/30">
-                                            <TableCell className="w-[50px] font-mono text-muted-foreground pl-6 border-b border-[var(--tempo-border)] tempo-divider-dashed">
+                                            <TableCell className="w-[72px] font-mono text-muted-foreground pl-6 border-b border-[var(--tempo-border)] tempo-divider-dashed">
                                                 {globalIndex + 1}
                                             </TableCell>
                                             <TableCell className="min-w-[300px] border-b border-[var(--tempo-border)] tempo-divider-dashed">
@@ -1420,6 +1584,49 @@ export default function RunDetailPage() {
                 items={executionItems.length > 0 ? executionItems : items}
                 refreshRun={refreshRunData}
             />
+
+            <Dialog open={isEditPageSwitchDialogOpen} onOpenChange={(open) => {
+                if (!open) {
+                    handleCancelPageSwitch()
+                    return
+                }
+                setIsEditPageSwitchDialogOpen(true)
+            }}>
+                <DialogContent className="max-w-md p-0 overflow-hidden tempo-border" showCloseButton={false}>
+                    <DialogHeader className="p-6 pb-4">
+                        <DialogTitle className="text-[22px] font-semibold text-foreground">Unsaved changes</DialogTitle>
+                        <p className="text-[13px] tempo-muted">
+                            Save or discard edits on this page before moving to another page.
+                        </p>
+                    </DialogHeader>
+                    <DialogFooter className="flex-row justify-end gap-2 p-6 border-t border-[var(--tempo-border)] rounded-t-xl bg-background">
+                        <Button
+                            variant="ghost"
+                            onClick={handleCancelPageSwitch}
+                            disabled={isSaving}
+                            className="cursor-pointer"
+                        >
+                            Cancel
+                        </Button>
+                        <Button
+                            variant="outline"
+                            onClick={handleDiscardCurrentPageAndSwitch}
+                            disabled={isSaving}
+                            className="tempo-btn-secondary cursor-pointer"
+                        >
+                            Discard and continue
+                        </Button>
+                        <Button
+                            onClick={handleSaveCurrentPageAndSwitch}
+                            disabled={isSaving}
+                            className="tempo-btn-primary cursor-pointer min-w-[144px]"
+                        >
+                            {isSaving ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : null}
+                            {isSaving ? "Saving..." : "Save and continue"}
+                        </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
         </Layout>
     )
 }
