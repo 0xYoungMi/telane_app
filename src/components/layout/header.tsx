@@ -1,6 +1,7 @@
 
 "use client"
 
+import { useRouter } from "next/navigation"
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
@@ -28,6 +29,7 @@ interface HeaderProps {
 }
 
 export function Header({ organizations = [] }: HeaderProps) {
+    const router = useRouter()
     usePublicPolicy()
 
     const { currentOrgId, setCurrentOrgId } = useOrgStore()
@@ -148,14 +150,19 @@ export function Header({ organizations = [] }: HeaderProps) {
         <>
             <header className="sticky top-0 bg-background flex items-center justify-between px-[24px] min-[1240px]:px-[84px] py-[48px] min-[1240px]:pt-[48px] min-h-16 select-none relative z-[1]">
                 <div className="flex items-center gap-4">
-                    <div className="flex items-center gap-2 mr-2">
+                    <button
+                        type="button"
+                        onClick={() => router.push('/')}
+                        className="flex items-center gap-2 mr-2 cursor-pointer"
+                        aria-label="Go to home"
+                    >
                         <div className="h-6 w-6 rounded-none bg-foreground flex items-center justify-center">
                             <span className="text-[14px] font-bold italic text-background leading-none">P</span>
                         </div>
                         <h1 className="text-[24px] font-bold tracking-tight text-foreground hidden sm:block">
                             Payrun
                         </h1>
-                    </div>
+                    </button>
 
                     <Separator orientation="vertical" className="h-5 tempo-divider" />
                     {/* Organization Identity UI */}
@@ -489,17 +496,23 @@ export function Header({ organizations = [] }: HeaderProps) {
 
                                 {/* Body Section */}
                                 <div className="p-4 bg-background space-y-4 tempo-t-border rounded-t-xl">
-                                    {/* Profile Section */}
-                                    <div className="space-y-2 cursor-pointer group">
+                                    {/* My Requests Section */}
+                                    <div className="space-y-2 cursor-pointer group" onClick={() => {
+                                        router.push('/join-requests')
+                                        setAccountOpen(false)
+                                    }}>
                                         <div className="flex items-center justify-between">
-                                            <span className="tempo-text-action tempo-muted group-hover:tempo-blue">Profile</span>
+                                            <span className="tempo-text-action tempo-muted group-hover:tempo-blue">My Requests</span>
                                             <ChevronRight className="h-3 w-3 opacity-0 group-hover:opacity-100 transition-opacity tempo-blue" />
                                         </div>
                                     </div>
 
                                     {/* Settings Section */}
                                     <div className="tempo-divider-dashed -mx-4" />
-                                    <div className="space-y-2 cursor-pointer group">
+                                    <div className="space-y-2 cursor-pointer group" onClick={() => {
+                                        router.push('/settings')
+                                        setAccountOpen(false)
+                                    }}>
                                         <div className="flex items-center justify-between">
                                             <span className="tempo-text-action tempo-muted group-hover:tempo-blue">Settings</span>
                                             <ChevronRight className="h-3 w-3 opacity-0 group-hover:opacity-100 transition-opacity tempo-blue" />

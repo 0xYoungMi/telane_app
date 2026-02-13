@@ -67,7 +67,7 @@ export function JoinOrgModal({ open, onOpenChange, onSuccess }: JoinOrgModalProp
 
                 // 2. Check Pending Request (Remote)
                 try {
-                    const { items } = await listMyJoinRequests()
+                    const { items } = await listMyJoinRequests({ status: 'pending' })
                     const pendingReq = items.find(r => r.orgId === org.id && r.status === 'pending')
                     if (pendingReq) {
                         setRelationStatus('pending')

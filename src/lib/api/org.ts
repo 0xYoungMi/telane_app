@@ -27,6 +27,8 @@ export interface SubmitJoinRequestPayload {
 export interface JoinRequestResponse {
     id: string
     orgId: string
+    orgName: string
+    orgSlug: string
     requesterUserId: string
     requesterName: string | null
     requesterEmail: string | null
@@ -69,8 +71,20 @@ export async function submitJoinRequest(orgId: string, payload: SubmitJoinReques
     return apiClient.post<{ id: string }>(`/orgs/${orgId}/join-requests`, payload)
 }
 
-export async function listMyJoinRequests(): Promise<JoinRequestsPaginatedResponse> {
-    return apiClient.get<JoinRequestsPaginatedResponse>('/join-requests')
+export async function listMyJoinRequests(params?: {
+    status?: JoinRequestResponse['status']
+    limit?: number
+    cursorCreatedAt?: string
+    cursorId?: string
+}): Promise<JoinRequestsPaginatedResponse> {
+    return apiClient.get<JoinRequestsPaginatedResponse>('/join-requests', {
+        params: {
+            status: params?.status,
+            limit: params?.limit,
+            cursorCreatedAt: params?.cursorCreatedAt,
+            cursorId: params?.cursorId,
+        },
+    })
 }
 
 export async function listOrgJoinRequests(orgId: string): Promise<JoinRequestsPaginatedResponse> {

@@ -1,5 +1,251 @@
-import { redirect } from "next/navigation"
+"use client"
 
-export default function JoinRequestsRedirectPage() {
-    redirect("/members")
+import React, { useCallback, useEffect, useState } from "react"
+import { useRouter } from "next/navigation"
+import { Header } from "@/components/layout/header"
+import { Button } from "@/components/ui/button"
+import { Skeleton } from "@/components/ui/skeleton"
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { Loader2 } from "lucide-react"
+import { cancelJoinRequest, JoinRequestResponse, listMyJoinRequests } from "@/lib/api/org"
+import { useOrgStore } from "@/stores/use-org-store"
+import { JoinOrgModal } from "@/components/orgs/join-org-modal"
+
+function formatDate(dateString: string | null | undefined): string {
+    if (!dateString) return "-"
+    return new Date(dateString).toLocaleDateString(undefined, {
+        year: "numeric",
+        month: "short",
+        day: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+    })
+}
+
+export default function JoinRequestsPage() {
+    const router = useRouter()
+    const { organizations } = useOrgStore()
+    const [requests, setRequests] = useState<JoinRequestResponse[]>([])
+    const [loading, setLoading] = useState<boolean>(false)
+    const [actionInProgressId, setActionInProgressId] = useState<string | null>(null)
+    const [joinOrgOpen, setJoinOrgOpen] = useState(false)
+
+    const loadMyRequests = useCallback(async () => {
+        setLoading(true)
+        try {
+            const res = await listMyJoinRequests()
+            setRequests(res.items)
+        } catch (error) {
+            console.error("Failed to fetch my join requests:", error)
+            setRequests([])
+        } finally {
+            setLoading(false)
+        }
+    }, [])
+
+    useEffect(() => {
+        void loadMyRequests()
+    }, [loadMyRequests])
+
+    const handleCancel = async (requestId: string) => {
+        if (actionInProgressId) return
+
+        setActionInProgressId(requestId)
+        try {
+            await cancelJoinRequest(requestId)
+            await loadMyRequests()
+        } catch (error) {
+            console.error("Failed to cancel join request:", error)
+        } finally {
+            setActionInProgressId(null)
+        }
+    }
+
+    const renderRows = () => {
+        if (loading) {
+            return Array.from({ length: 3 }).map((_, index) => (
+                <React.Fragment key={`join-requests-skeleton-${index}`}>
+                    <TableRow className="h-12 border-none">
+                        <TableCell className={`px-4 ${index === 0 ? "border-t border-[var(--tempo-border)] first:rounded-tl-xl" : ""}`}>
+                            <Skeleton className="h-4 w-[80%]" />
+                        </TableCell>
+                        <TableCell className={`px-4 ${index === 0 ? "border-t border-[var(--tempo-border)]" : ""}`}>
+                            <Skeleton className="h-4 w-[70%]" />
+                        </TableCell>
+                        <TableCell className={`px-4 ${index === 0 ? "border-t border-[var(--tempo-border)]" : ""}`}>
+                            <Skeleton className="h-4 w-[70%]" />
+                        </TableCell>
+                        <TableCell className={`px-4 ${index === 0 ? "border-t border-[var(--tempo-border)]" : ""}`}>
+                            <Skeleton className="h-4 w-[65%]" />
+                        </TableCell>
+                        <TableCell className={`px-4 ${index === 0 ? "border-t border-[var(--tempo-border)]" : ""}`}>
+                            <Skeleton className="h-4 w-[90%]" />
+                        </TableCell>
+                        <TableCell className={`px-4 ${index === 0 ? "border-t border-[var(--tempo-border)]" : ""}`}>
+                            <Skeleton className="h-4 w-[65%]" />
+                        </TableCell>
+                        <TableCell className={`px-4 ${index === 0 ? "border-t border-[var(--tempo-border)] last:rounded-tr-xl" : ""}`}>
+                            <Skeleton className="ml-auto h-4 w-14" />
+                        </TableCell>
+                    </TableRow>
+                    {index < 2 ? (
+                        <tr>
+                            <td colSpan={7} className="p-0">
+                                <div className="tempo-divider-dashed" />
+                            </td>
+                        </tr>
+                    ) : null}
+                </React.Fragment>
+            ))
+        }
+
+        if (requests.length === 0) {
+            return (
+                <TableRow className="h-12 border-none hover:bg-transparent">
+                    <TableCell
+                        colSpan={7}
+                        className="px-4 py-10 text-center text-[12px] tempo-mono tempo-muted border-t border-[var(--tempo-border)] first:rounded-tl-xl last:rounded-tr-xl"
+                    >
+                        No join requests found.
+                    </TableCell>
+                </TableRow>
+            )
+        }
+
+        return requests.map((req, index) => {
+            const isFirstRow = index === 0
+            const borderClass = isFirstRow ? "border-t border-[var(--tempo-border)]" : ""
+            const inProgress = actionInProgressId === req.id
+
+            const statusClass = req.status === "approved"
+                ? "tempo-status-success"
+                : req.status === "pending"
+                    ? "tempo-status-warning"
+                    : req.status === "rejected"
+                        ? "tempo-status-error"
+                        : "tempo-status-neutral"
+
+            return (
+                <React.Fragment key={req.id}>
+                    <TableRow className="h-12 border-none hover:bg-muted/80">
+                        <TableCell className={`px-4 text-[13px] tempo-mono tempo-muted ${borderClass} ${isFirstRow ? "first:rounded-tl-xl" : ""}`}>
+                            <span className="text-[13px] text-foreground/85">{req.orgName}</span>
+                        </TableCell>
+                        <TableCell className={`px-4 text-[13px] tempo-mono tempo-muted ${borderClass}`}>
+                            {req.orgSlug}
+                        </TableCell>
+                        <TableCell className={`px-4 ${borderClass}`}>
+                            <span className={`inline-flex items-center text-[10px] font-medium uppercase tracking-wide ${statusClass}`}>
+                                {req.status}
+                            </span>
+                        </TableCell>
+                        <TableCell className={`px-4 text-[13px] tempo-mono tempo-muted ${borderClass}`}>
+                            {formatDate(req.createdAt)}
+                        </TableCell>
+                        <TableCell
+                            className={`px-4 text-[13px] tempo-muted max-w-[280px] truncate ${borderClass}`}
+                            title={req.message || ""}
+                        >
+                            {req.message || "—"}
+                        </TableCell>
+                        <TableCell className={`px-4 text-[13px] tempo-mono tempo-muted ${borderClass}`}>
+                            {formatDate(req.decidedAt)}
+                        </TableCell>
+                        <TableCell className={`px-4 text-right ${borderClass} ${isFirstRow ? "last:rounded-tr-xl" : ""}`}>
+                            {req.status === "pending" ? (
+                                <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    onClick={() => handleCancel(req.id)}
+                                    disabled={inProgress}
+                                    className="h-8 px-2 text-red-600 hover:text-red-700 cursor-pointer"
+                                >
+                                    {inProgress ? <Loader2 className="h-4 w-4 animate-spin" /> : "Cancel"}
+                                </Button>
+                            ) : (
+                                <span className="text-[12px] tempo-muted">-</span>
+                            )}
+                        </TableCell>
+                    </TableRow>
+                    {index < requests.length - 1 ? (
+                        <tr>
+                            <td colSpan={7} className="p-0">
+                                <div className="tempo-divider-dashed" />
+                            </td>
+                        </tr>
+                    ) : null}
+                </React.Fragment>
+            )
+        })
+    }
+
+    return (
+        <div className="flex min-h-screen flex-col bg-background">
+            <Header organizations={organizations || []} />
+            <div className="w-full min-w-0 mx-auto max-w-[800px] min-[1240px]:max-w-[1400px] pb-16 px-4">
+                <main className="bg-background tempo-border rounded-xl overflow-hidden">
+                    <div className="h-14 flex items-center justify-between px-4 bg-background">
+                        <h1 className="tempo-text-card-title">My Requests</h1>
+                        <div className="flex items-center gap-2">
+                            <Button
+                                variant="ghost"
+                                className="h-8 px-3 tempo-text-action hover:bg-muted/30 cursor-pointer"
+                                onClick={() => {
+                                    if (window.history.length > 1) {
+                                        router.back()
+                                    } else {
+                                        router.push('/')
+                                    }
+                                }}
+                            >
+                                Back
+                            </Button>
+                            <Button
+                                className="h-8 px-3 tempo-text-action tempo-btn-primary cursor-pointer"
+                                onClick={() => setJoinOrgOpen(true)}
+                            >
+                                Join Organization
+                            </Button>
+                        </div>
+                    </div>
+
+                    <Table className="border-separate border-spacing-0 text-sm">
+                        <TableHeader className="[&_tr]:border-none">
+                            <TableRow className="hover:bg-transparent border-none">
+                                <TableHead className="px-4 h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)] first:rounded-tl-xl">
+                                    Name
+                                </TableHead>
+                                <TableHead className="px-4 h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)]">
+                                    Slug
+                                </TableHead>
+                                <TableHead className="px-4 h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)]">
+                                    Status
+                                </TableHead>
+                                <TableHead className="px-4 h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)]">
+                                    Requested At
+                                </TableHead>
+                                <TableHead className="px-4 h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)]">
+                                    Message
+                                </TableHead>
+                                <TableHead className="px-4 h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)]">
+                                    Decided At
+                                </TableHead>
+                                <TableHead className="px-4 h-10 tracking-wider text-[13px] text-right tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)] last:rounded-tr-xl">
+                                    Actions
+                                </TableHead>
+                            </TableRow>
+                        </TableHeader>
+                        <TableBody className="[&_tr]:border-none">{renderRows()}</TableBody>
+                    </Table>
+                </main>
+            </div>
+            <JoinOrgModal
+                open={joinOrgOpen}
+                onOpenChange={setJoinOrgOpen}
+                onSuccess={() => {
+                    void loadMyRequests()
+                }}
+            />
+        </div>
+    )
 }
