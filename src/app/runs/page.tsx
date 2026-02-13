@@ -141,7 +141,7 @@ export default function RunsPage() {
                                     ))
                                 ) : runs.length === 0 ? (
                                     <TableRow className="hover:bg-transparent border-none">
-                                        <TableCell colSpan={9} className="py-12 text-center text-[12px] tempo-mono tempo-muted bg-background border-t border-[var(--tempo-border)]">
+                                        <TableCell colSpan={9} className="py-12 text-center text-[12px] tempo-mono tempo-muted bg-background border-t border-[var(--tempo-border)] first:rounded-tl-xl last:rounded-tr-xl">
                                             <div className="space-y-4">
                                                 <p>No runs found</p>
                                                 <Button

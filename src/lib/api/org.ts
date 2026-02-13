@@ -144,3 +144,33 @@ export async function fetchOrgBillingSnapshot(orgId: string): Promise<BillingSna
         () => apiClient.get<BillingSnapshot>(`/orgs/${orgId}/billing`)
     )
 }
+
+
+export interface OrgMember {
+    userId: string
+    name: string | null
+    email: string | null
+    role: Role
+    status: 'active' | 'disabled'
+    joinedAt: string | null
+    createdAt: string
+}
+
+export async function fetchOrganizationMembers(orgId: string): Promise<OrgMember[]> {
+    return apiClient.get<OrgMember[]>(`/organizations/${orgId}/members`)
+}
+
+export async function updateOrganizationMemberRole(
+    orgId: string,
+    userId: string,
+    role: Role,
+): Promise<void> {
+    await apiClient.patch(`/organizations/${orgId}/members/${userId}/role`, { role })
+}
+
+export async function removeOrganizationMember(
+    orgId: string,
+    userId: string,
+): Promise<void> {
+    await apiClient.delete(`/organizations/${orgId}/members/${userId}`)
+}

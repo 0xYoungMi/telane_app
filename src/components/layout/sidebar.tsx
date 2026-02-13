@@ -8,7 +8,7 @@ import { cn } from "@/lib/utils"
 const navigation = [
     { name: "Runs", href: "/runs" },
     { name: "Payees", href: "/payees" },
-    { name: "Join Requests", href: "/join-requests" },
+    { name: "Members", href: "/members" },
     { name: "Settings", href: "/settings" },
 ]
 
