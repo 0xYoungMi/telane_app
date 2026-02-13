@@ -28,6 +28,8 @@ export interface JoinRequestResponse {
     id: string
     orgId: string
     requesterUserId: string
+    requesterName: string | null
+    requesterEmail: string | null
     status: 'pending' | 'approved' | 'rejected' | 'cancelled'
     message: string | null
     decidedAt: string | null
