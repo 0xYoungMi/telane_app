@@ -4,7 +4,7 @@ import React, { useCallback, useEffect, useState } from "react"
 import { Layout } from "@/components/layout/layout"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
-import { Loader2 } from "lucide-react"
+import { Check, ChevronsUpDown, Loader2 } from "lucide-react"
 import {
     approveJoinRequest,
     fetchOrganizationMembers,
@@ -20,6 +20,7 @@ import {
 import { useOrgStore } from "@/stores/use-org-store"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { useAuth } from "@/components/auth/auth-provider"
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 
 function formatDate(dateString: string | null | undefined): string {
     if (!dateString) return "-"
@@ -39,7 +40,12 @@ export default function MembersPage() {
 
     const [members, setMembers] = useState<OrgMember[]>([])
     const [loadingMembers, setLoadingMembers] = useState<boolean>(false)
-    const [memberActionUserId, setMemberActionUserId] = useState<string | null>(null)
+    const [editingUserId, setEditingUserId] = useState<string | null>(null)
+    const [editingRole, setEditingRole] = useState<Role | null>(null)
+    const [rolePopoverUserId, setRolePopoverUserId] = useState<string | null>(null)
+    const [confirmRemoveUserId, setConfirmRemoveUserId] = useState<string | null>(null)
+    const [memberSavingUserId, setMemberSavingUserId] = useState<string | null>(null)
+    const [memberRemovingUserId, setMemberRemovingUserId] = useState<string | null>(null)
 
     const [incomingRequests, setIncomingRequests] = useState<JoinRequestResponse[]>([])
     const [loadingIncoming, setLoadingIncoming] = useState<boolean>(false)
@@ -101,31 +107,43 @@ export default function MembersPage() {
         setRejectConfirmId(null)
     }, [incomingRequests, rejectConfirmId])
 
-    const handleMemberRoleChange = async (targetUserId: string, nextRole: Role) => {
-        if (!currentOrgId || memberActionUserId) return
-
-        setMemberActionUserId(targetUserId)
+    const handleMemberRoleSave = async (targetUserId: string) => {
+        if (!currentOrgId || memberSavingUserId || !editingRole) return
+        setMemberSavingUserId(targetUserId)
         try {
-            await updateOrganizationMemberRole(currentOrgId, targetUserId, nextRole)
-            await loadMembers()
+            await updateOrganizationMemberRole(currentOrgId, targetUserId, editingRole)
+            setMembers((prev) =>
+                prev.map((member) =>
+                    member.userId === targetUserId
+                        ? {
+                              ...member,
+                              role: editingRole,
+                          }
+                        : member,
+                ),
+            )
         } catch (error) {
             console.error("Failed to update member role:", error)
         } finally {
-            setMemberActionUserId(null)
+            setMemberSavingUserId(null)
+            setEditingUserId(null)
+            setEditingRole(null)
+            setRolePopoverUserId(null)
         }
     }
 
     const handleRemoveMember = async (targetUserId: string) => {
-        if (!currentOrgId || memberActionUserId) return
+        if (!currentOrgId || memberRemovingUserId) return
 
-        setMemberActionUserId(targetUserId)
+        setMemberRemovingUserId(targetUserId)
         try {
             await removeOrganizationMember(currentOrgId, targetUserId)
-            await loadMembers()
+            setMembers((prev) => prev.filter((member) => member.userId !== targetUserId))
         } catch (error) {
             console.error("Failed to remove member:", error)
         } finally {
-            setMemberActionUserId(null)
+            setMemberRemovingUserId(null)
+            setConfirmRemoveUserId(null)
         }
     }
 
@@ -173,19 +191,19 @@ export default function MembersPage() {
                 <React.Fragment key={`members-skeleton-${index}`}>
                     <TableRow className="h-12 border-none">
                         <TableCell className={`px-4 ${index === 0 ? "border-t border-[var(--tempo-border)] first:rounded-tl-xl" : ""}`}>
-                            <Skeleton className="h-4 w-[75%]" />
+                            <Skeleton className="h-4 w-[220px]" />
                         </TableCell>
                         <TableCell className={`px-4 ${index === 0 ? "border-t border-[var(--tempo-border)]" : ""}`}>
-                            <Skeleton className="h-4 w-[85%]" />
+                            <Skeleton className="h-4 w-[280px]" />
                         </TableCell>
                         <TableCell className={`px-4 ${index === 0 ? "border-t border-[var(--tempo-border)]" : ""}`}>
-                            <Skeleton className="h-4 w-[55%]" />
+                            <Skeleton className="h-4 w-[104px]" />
                         </TableCell>
                         <TableCell className={`px-4 ${index === 0 ? "border-t border-[var(--tempo-border)]" : ""}`}>
-                            <Skeleton className="h-4 w-[65%]" />
+                            <Skeleton className="h-4 w-[150px]" />
                         </TableCell>
                         <TableCell className={`px-4 ${index === 0 ? "border-t border-[var(--tempo-border)] last:rounded-tr-xl" : ""}`}>
-                            <Skeleton className="ml-auto h-4 w-12" />
+                            <Skeleton className="ml-auto h-4 w-[100px]" />
                         </TableCell>
                     </TableRow>
                     {index < 2 ? (
@@ -218,7 +236,9 @@ export default function MembersPage() {
             const borderClass = isFirstRow ? "border-t border-[var(--tempo-border)]" : ""
             const canEditRole = isOwner && !isSelf
             const canRemove = isOwner && !isSelf
-            const inProgress = memberActionUserId === member.userId
+            const isEditing = editingUserId === member.userId
+            const isSaving = memberSavingUserId === member.userId
+            const isRemoving = memberRemovingUserId === member.userId
 
             return (
                 <React.Fragment key={member.userId}>
@@ -230,19 +250,40 @@ export default function MembersPage() {
                             {member.email ?? "-"}
                         </TableCell>
                         <TableCell className={`px-4 ${borderClass}`}>
-                            {canEditRole ? (
-                                <select
-                                    value={member.role}
-                                    disabled={inProgress}
-                                    onChange={(e) => handleMemberRoleChange(member.userId, e.target.value as Role)}
-                                    className="h-8 rounded-md border border-[var(--tempo-border)] bg-background px-2 text-[12px] tempo-mono cursor-pointer"
+                            {canEditRole && isEditing ? (
+                                <Popover
+                                    open={rolePopoverUserId === member.userId}
+                                    onOpenChange={(open) => setRolePopoverUserId(open ? member.userId : null)}
                                 >
-                                    <option value="owner">owner</option>
-                                    <option value="executor">executor</option>
-                                    <option value="member">member</option>
-                                </select>
+                                    <PopoverTrigger asChild>
+                                        <button
+                                            type="button"
+                                            disabled={isSaving}
+                                            className="inline-flex h-8 w-[104px] items-center justify-between rounded-sm px-2 text-[10px] uppercase tracking-wide font-medium tempo-muted tempo-border hover:bg-muted/30 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                                        >
+                                            {editingRole ?? member.role}
+                                            <ChevronsUpDown className="h-3 w-3 opacity-50" />
+                                        </button>
+                                    </PopoverTrigger>
+                                    <PopoverContent align="start" className="w-40 p-1 tempo-popover rounded-lg shadow-none">
+                                        {(["owner", "executor", "member"] as Role[]).map((role) => (
+                                            <button
+                                                key={role}
+                                                type="button"
+                                                className="w-full h-8 px-2 flex items-center justify-between rounded-sm text-[12px] tempo-mono uppercase tracking-wide hover:bg-muted/30 cursor-pointer"
+                                                onClick={() => {
+                                                    setEditingRole(role)
+                                                    setRolePopoverUserId(null)
+                                                }}
+                                            >
+                                                <span>{role}</span>
+                                                {(editingRole ?? member.role) === role ? <Check className="h-3.5 w-3.5 opacity-70" /> : null}
+                                            </button>
+                                        ))}
+                                    </PopoverContent>
+                                </Popover>
                             ) : (
-                                <span className="inline-flex items-center text-[10px] font-medium uppercase tracking-wide tempo-status-neutral">
+                                <span className="inline-flex h-8 w-[104px] items-center text-[10px] font-medium uppercase tracking-wide tempo-status-neutral">
                                     {member.role}
                                 </span>
                             )}
@@ -252,15 +293,100 @@ export default function MembersPage() {
                         </TableCell>
                         <TableCell className={`px-4 text-right ${borderClass} ${isFirstRow ? "last:rounded-tr-xl" : ""}`}>
                             {canRemove ? (
-                                <Button
-                                    variant="ghost"
-                                    size="sm"
-                                    onClick={() => handleRemoveMember(member.userId)}
-                                    disabled={inProgress}
-                                    className="h-8 px-2 text-red-600 hover:text-red-700 cursor-pointer"
-                                >
-                                    {inProgress ? <Loader2 className="h-4 w-4 animate-spin" /> : "Remove"}
-                                </Button>
+                                <div className="inline-flex items-center gap-1">
+                                    {isEditing ? (
+                                        <>
+                                            <Button
+                                                variant="ghost"
+                                                size="sm"
+                                                disabled={isSaving}
+                                                onClick={() => void handleMemberRoleSave(member.userId)}
+                                                className="h-8 px-2 text-[12px] tempo-mono tempo-muted hover:bg-muted/30 hover:text-green-700 cursor-pointer"
+                                            >
+                                                {isSaving ? (
+                                                    <>
+                                                        <Loader2 className="mr-1 h-3 w-3 animate-spin" />
+                                                        Saving...
+                                                    </>
+                                                ) : (
+                                                    "Save"
+                                                )}
+                                            </Button>
+                                            <Button
+                                                variant="ghost"
+                                                size="sm"
+                                                disabled={isSaving}
+                                                onClick={() => {
+                                                    setEditingUserId(null)
+                                                    setEditingRole(null)
+                                                    setConfirmRemoveUserId(null)
+                                                    setRolePopoverUserId(null)
+                                                }}
+                                                className="h-8 px-2 text-[12px] tempo-mono tempo-muted hover:bg-muted/30 cursor-pointer"
+                                            >
+                                                Cancel
+                                            </Button>
+                                        </>
+                                    ) : (
+                                        <>
+                                            {confirmRemoveUserId === member.userId ? (
+                                                <>
+                                                    <Button
+                                                        variant="ghost"
+                                                        size="sm"
+                                                        disabled={isRemoving}
+                                                        onClick={() => void handleRemoveMember(member.userId)}
+                                                        className="h-8 px-2 text-[12px] tempo-mono tempo-muted hover:bg-muted/30 hover:text-red-600 cursor-pointer"
+                                                    >
+                                                        {isRemoving ? (
+                                                            <>
+                                                                <Loader2 className="mr-1 h-3 w-3 animate-spin" />
+                                                                Removing...
+                                                            </>
+                                                        ) : (
+                                                            "Confirm"
+                                                        )}
+                                                    </Button>
+                                                    <Button
+                                                        variant="ghost"
+                                                        size="sm"
+                                                        disabled={isRemoving}
+                                                        className="h-8 px-2 text-[12px] tempo-mono tempo-muted hover:bg-muted/30 cursor-pointer"
+                                                        onClick={() => setConfirmRemoveUserId(null)}
+                                                    >
+                                                        Cancel
+                                                    </Button>
+                                                </>
+                                            ) : (
+                                                <>
+                                                    <Button
+                                                        variant="ghost"
+                                                        size="sm"
+                                                        disabled={isRemoving}
+                                                        onClick={() => {
+                                                            setEditingUserId(member.userId)
+                                                            setEditingRole(member.role)
+                                                            setConfirmRemoveUserId(null)
+                                                            setRolePopoverUserId(null)
+                                                        }}
+                                                        className="h-8 px-2 text-[12px] tempo-mono tempo-muted hover:bg-muted/30 cursor-pointer"
+                                                    >
+                                                        Edit
+                                                    </Button>
+                                                    <Button
+                                                        variant="ghost"
+                                                        size="sm"
+                                                        disabled={isRemoving}
+                                                        onClick={() => setConfirmRemoveUserId(member.userId)}
+                                                        className="h-8 px-2 text-[12px] tempo-mono tempo-muted hover:bg-muted/30 hover:text-red-600 cursor-pointer"
+                                                    >
+                                                        Remove
+                                                    </Button>
+                                                </>
+                                            )}
+                                        </>
+                                    )}
+                                </div>
                             ) : (
                                 <span className="text-[12px] tempo-muted">-</span>
                             )}
@@ -297,19 +423,19 @@ export default function MembersPage() {
                 <React.Fragment key={`incoming-skeleton-${index}`}>
                     <TableRow className="h-12 border-none">
                         <TableCell className={`px-4 ${index === 0 ? "border-t border-[var(--tempo-border)] first:rounded-tl-xl" : ""}`}>
-                            <Skeleton className="h-4 w-[70%]" />
+                            <Skeleton className="h-4 w-[180px]" />
                         </TableCell>
                         <TableCell className={`px-4 ${index === 0 ? "border-t border-[var(--tempo-border)]" : ""}`}>
-                            <Skeleton className="h-4 w-[80%]" />
+                            <Skeleton className="h-4 w-[240px]" />
                         </TableCell>
                         <TableCell className={`px-4 ${index === 0 ? "border-t border-[var(--tempo-border)]" : ""}`}>
-                            <Skeleton className="h-4 w-[90%]" />
+                            <Skeleton className="h-4 w-[220px]" />
                         </TableCell>
                         <TableCell className={`px-4 ${index === 0 ? "border-t border-[var(--tempo-border)]" : ""}`}>
-                            <Skeleton className="h-4 w-[65%]" />
+                            <Skeleton className="h-4 w-[150px]" />
                         </TableCell>
                         <TableCell className={`px-4 ${index === 0 ? "border-t border-[var(--tempo-border)] last:rounded-tr-xl" : ""}`}>
-                            <Skeleton className="ml-auto h-4 w-16" />
+                            <Skeleton className="ml-auto h-4 w-[120px]" />
                         </TableCell>
                     </TableRow>
                     {index < 2 ? (
@@ -448,11 +574,11 @@ export default function MembersPage() {
                         <Table className="border-separate border-spacing-0 text-sm">
                             <TableHeader className="[&_tr]:border-none">
                                 <TableRow className="hover:bg-transparent border-none">
-                                    <TableHead className="px-4 h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)] first:rounded-tl-xl">Name</TableHead>
-                                    <TableHead className="px-4 h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)]">Email</TableHead>
-                                    <TableHead className="px-4 h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)]">Role</TableHead>
-                                    <TableHead className="px-4 h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)]">Joined At</TableHead>
-                                    <TableHead className="px-4 h-10 tracking-wider text-[13px] text-right tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)] last:rounded-tr-xl">Actions</TableHead>
+                                    <TableHead className="px-4 h-10 w-[240px] tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)] first:rounded-tl-xl">Name</TableHead>
+                                    <TableHead className="px-4 h-10 w-[300px] tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)]">Email</TableHead>
+                                    <TableHead className="px-4 h-10 w-[130px] tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)]">Role</TableHead>
+                                    <TableHead className="px-4 h-10 w-[180px] tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)]">Joined At</TableHead>
+                                    <TableHead className="px-4 h-10 w-[150px] tracking-wider text-[13px] text-right tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)] last:rounded-tr-xl">Actions</TableHead>
                                 </TableRow>
                             </TableHeader>
                             <TableBody className="[&_tr]:border-none">{renderMemberRows()}</TableBody>
