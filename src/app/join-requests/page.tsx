@@ -123,7 +123,9 @@ export default function JoinRequestsPage() {
                     ? "tempo-status-warning"
                     : req.status === "rejected"
                         ? "tempo-status-error"
-                        : "tempo-status-neutral"
+                        : req.status === "expired"
+                            ? "tempo-status-neutral"
+                            : "tempo-status-neutral"
 
             return (
                 <React.Fragment key={req.id}>

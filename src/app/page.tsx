@@ -4,7 +4,6 @@ import React from "react"
 import { useRouter } from "next/navigation"
 import { useEffect, useState } from "react"
 import { Layout } from "@/components/layout/layout"
-import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { CopyButton } from "@/components/common/copy-button"
@@ -13,6 +12,7 @@ import { listRuns, Run, PayrollRunStatus } from "@/lib/api/runs"
 import { useOrgStore } from "@/stores/use-org-store"
 import { OnboardingModal } from "@/components/onboarding/onboarding-modal"
 import { useBillingStore } from "@/stores/use-billing-store"
+import { useRequestStore } from "@/stores/use-request-store"
 import { formatUnits } from "viem"
 
 export default function HomePage() {
@@ -29,15 +29,26 @@ export default function HomePage() {
 
     const [onboardingDismissed, setOnboardingDismissed] = useState(false)
     const { billingSnapshot } = useBillingStore()
+    const { requests, requestsLoaded } = useRequestStore()
 
     useEffect(() => {
         console.log('billingSnapshot', billingSnapshot)
     }, [billingSnapshot])
 
+    const requestCount = (requests || []).length
+
+    const shouldRedirectToJoinRequests =
+        organizationsLoaded
+        && requestsLoaded
+        && (!organizations || organizations.length === 0)
+        && requestCount > 0
+
     const shouldShowOnboarding =
         !onboardingDismissed
         && organizationsLoaded
+        && requestsLoaded
         && (!organizations || organizations.length === 0)
+        && requestCount === 0
 
 
     // Effect B: Only initialize currentOrgId
@@ -52,6 +63,12 @@ export default function HomePage() {
             setCurrentOrgId(firstOrg.id)
         }
     }, [organizations, currentOrgId, setCurrentOrgId])
+
+    useEffect(() => {
+        if (shouldRedirectToJoinRequests) {
+            router.replace('/join-requests')
+        }
+    }, [shouldRedirectToJoinRequests, router])
 
     // Effect C: Load recent runs based on currentOrgId
     useEffect(() => {
@@ -93,7 +110,9 @@ export default function HomePage() {
         }
     }, [currentOrgId])
 
-    if (runsLoading) {
+    const isEntryLoading = runsLoading || (!organizationsLoaded) || (!requestsLoaded && (!organizations || organizations.length === 0))
+
+    if (isEntryLoading) {
         return (
             <Layout>
                 <div className="">

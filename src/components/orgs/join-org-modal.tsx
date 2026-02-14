@@ -1,13 +1,13 @@
 "use client"
 
 import React from "react"
-import { Dialog, DialogContent } from "@/components/ui/dialog"
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
 import { Card, CardContent, CardHeader, CardTitle, CardDescription, CardFooter } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Button } from "@/components/ui/button"
 import { Loader2 } from "lucide-react"
-import { fetchOrganizationBySlug, submitJoinRequest, listMyJoinRequests, Organization } from "@/lib/api/org"
+import { fetchOrganizationBySlug, submitJoinRequest, OrganizationLookupResponse } from "@/lib/api/org"
 import { useOrgStore } from "@/stores/use-org-store"
 
 interface JoinOrgModalProps {
@@ -28,10 +28,10 @@ export type LookupStatus =
     typeof LookupStatus[keyof typeof LookupStatus]
 
 export function JoinOrgModal({ open, onOpenChange, onSuccess }: JoinOrgModalProps) {
-    const { organizations, organizationsLoaded } = useOrgStore()
+    const { organizationsLoaded } = useOrgStore()
     const [slug, setSlug] = React.useState('')
     const [lookupStatus, setLookupStatus] = React.useState<LookupStatus>(LookupStatus.Idle)
-    const [orgPreview, setOrgPreview] = React.useState<Omit<Organization, 'role'> | null>(null)
+    const [orgPreview, setOrgPreview] = React.useState<OrganizationLookupResponse | null>(null)
     const [relationStatus, setRelationStatus] = React.useState<'none' | 'member' | 'pending'>('none')
     const [message, setMessage] = React.useState('')
     const [isSubmitting, setIsSubmitting] = React.useState(false)
@@ -55,31 +55,19 @@ export function JoinOrgModal({ open, onOpenChange, onSuccess }: JoinOrgModalProp
             const org = await fetchOrganizationBySlug(targetSlug)
             if (org) {
                 setOrgPreview(org)
-
-                // 1. Check Membership (Local)
-                // Use fail-close logic: Only trust 'not member' if organizations are loaded.
-                // If loaded and found in list -> Member.
-                if (organizationsLoaded && organizations?.some(o => o.id === org.id)) {
-                    setRelationStatus('member')
-                    setLookupStatus(LookupStatus.Found)
-                    return
-                }
-
-                // 2. Check Pending Request (Remote)
-                try {
-                    const { items } = await listMyJoinRequests({ status: 'pending' })
-                    const pendingReq = items.find(r => r.orgId === org.id && r.status === 'pending')
-                    if (pendingReq) {
+                if (!org.joinEligibility.canRequestJoin) {
+                    if (org.joinEligibility.reason === 'already_member') {
+                        setRelationStatus('member')
+                    } else if (org.joinEligibility.reason === 'request_pending') {
                         setRelationStatus('pending')
                     } else {
                         setRelationStatus('none')
                     }
                     setLookupStatus(LookupStatus.Found)
-                } catch (err) {
-                    console.error('Failed to check join requests:', err)
-                    // If we can't check requests, we shouldn't allow join to proceed blindly
-                    setLookupStatus(LookupStatus.Error)
+                    return
                 }
+                setRelationStatus('none')
+                setLookupStatus(LookupStatus.Found)
             } else {
                 setLookupStatus(LookupStatus.NotFound)
             }
@@ -112,6 +100,7 @@ export function JoinOrgModal({ open, onOpenChange, onSuccess }: JoinOrgModalProp
 
     const handleJoin = async () => {
         if (lookupStatus !== LookupStatus.Found || !orgPreview) return
+        if (!orgPreview.joinEligibility.canRequestJoin) return
         if (relationStatus !== 'none') return // Should be blocked by UI, but double check
         if (message.length > 200) return
 
@@ -132,11 +121,16 @@ export function JoinOrgModal({ open, onOpenChange, onSuccess }: JoinOrgModalProp
 
     const isInputDisabled = lookupStatus === LookupStatus.Loading || isSubmitting || !organizationsLoaded
     const isMessageInvalid = message.length > 200
-    const isSubmitDisabled = lookupStatus !== LookupStatus.Found || isSubmitting || isMessageInvalid || relationStatus !== 'none' || !organizationsLoaded
+    const canRequestJoin = orgPreview?.joinEligibility?.canRequestJoin ?? false
+    const isSubmitDisabled = lookupStatus !== LookupStatus.Found || isSubmitting || isMessageInvalid || relationStatus !== 'none' || !organizationsLoaded || !canRequestJoin
 
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
             <DialogContent showCloseButton={false} className="p-0 border-none bg-transparent shadow-none max-w-none w-full">
+                <DialogTitle className="sr-only">Join Organization</DialogTitle>
+                <DialogDescription className="sr-only">
+                    Enter organization slug and submit a join request.
+                </DialogDescription>
                 <Card className="w-full max-w-none tempo-popover shadow-none gap-0">
                     <CardHeader className="px-6 pb-5">
                         <CardTitle className="tempo-text-card-title">Join Organization</CardTitle>
@@ -195,6 +189,9 @@ export function JoinOrgModal({ open, onOpenChange, onSuccess }: JoinOrgModalProp
                                 {relationStatus === 'pending' && (
                                     <p className="text-[11px] tempo-muted mt-3">Join request already submitted and pending approval.</p>
                                 )}
+                                {lookupStatus === 'found' && orgPreview?.joinEligibility.reason === 'plan_free' && (
+                                    <p className="text-[11px] tempo-muted mt-3">This organization is on Free plan and does not accept join requests.</p>
+                                )}
                             </div>
 
                             <div className="tempo-divider-dashed -mx-6 my-6" />
@@ -205,7 +202,7 @@ export function JoinOrgModal({ open, onOpenChange, onSuccess }: JoinOrgModalProp
                                     id="message"
                                     value={message}
                                     onChange={(e) => setMessage(e.target.value)}
-                                    disabled={isSubmitting || lookupStatus !== LookupStatus.Found || relationStatus !== 'none'}
+                                    disabled={isSubmitting || lookupStatus !== LookupStatus.Found || relationStatus !== 'none' || !canRequestJoin}
                                     placeholder="Add a message to your request..."
                                     className="mt-2 flex min-h-[80px] w-full rounded-md tempo-border bg-background px-3 py-2 text-[13px] shadow-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
                                 />

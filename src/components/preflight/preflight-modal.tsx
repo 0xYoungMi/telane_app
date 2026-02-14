@@ -3,6 +3,7 @@
 import {
     Dialog,
     DialogContent,
+    DialogDescription,
     DialogFooter,
     DialogHeader,
     DialogTitle,
@@ -180,6 +181,9 @@ export function PreflightModal({ open, onOpenChange, onContinue }: PreflightModa
             <DialogContent>
                 <DialogHeader>
                     <DialogTitle>Preflight Check</DialogTitle>
+                    <DialogDescription className="sr-only">
+                        Check wallet and passkey prerequisites before continuing.
+                    </DialogDescription>
                 </DialogHeader>
 
                 <div className="space-y-4">

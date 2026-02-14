@@ -1,7 +1,7 @@
 "use client"
 
 import React from "react"
-import { Dialog, DialogContent } from "@/components/ui/dialog"
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -91,6 +91,10 @@ export function CreateOrgModal({ open, onOpenChange }: CreateOrgModalProps) {
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
             <DialogContent showCloseButton={false} className="p-0 border-none bg-transparent shadow-none max-w-none w-full">
+                <DialogTitle className="sr-only">Create Organization</DialogTitle>
+                <DialogDescription className="sr-only">
+                    Enter your organization name to get started.
+                </DialogDescription>
                 <Card className="w-full max-w-none tempo-popover shadow-none">
                     <CardHeader className="py-1 px-4">
                         <CardTitle className="tempo-text-card-title">Create Organization</CardTitle>

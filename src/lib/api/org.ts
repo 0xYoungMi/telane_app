@@ -32,7 +32,7 @@ export interface JoinRequestResponse {
     requesterUserId: string
     requesterName: string | null
     requesterEmail: string | null
-    status: 'pending' | 'approved' | 'rejected' | 'cancelled'
+    status: 'pending' | 'approved' | 'rejected' | 'cancelled' | 'expired'
     message: string | null
     decidedAt: string | null
     decidedBy: string | null
@@ -46,6 +46,25 @@ export interface JoinRequestsPaginatedResponse {
     hasMore: boolean
     nextCursorCreatedAt?: string
     nextCursorId?: string
+}
+
+export type JoinEligibilityReason =
+    | 'ok'
+    | 'plan_free'
+    | 'already_member'
+    | 'request_pending'
+
+export interface OrganizationLookupResponse {
+    id: string
+    name: string
+    slug: string
+    status: 'active' | 'suspended' | 'banned'
+    createdAt: string
+    plan: 'free' | 'pro' | 'unlimited'
+    joinEligibility: {
+        canRequestJoin: boolean
+        reason: JoinEligibilityReason
+    }
 }
 
 export interface RejectJoinRequestPayload {
@@ -103,10 +122,10 @@ export async function rejectJoinRequest(id: string, payload: RejectJoinRequestPa
     await apiClient.post(`/join-requests/${id}/reject`, payload)
 }
 
-export async function fetchOrganizationBySlug(slug: string): Promise<Omit<Organization, 'role'>> {
+export async function fetchOrganizationBySlug(slug: string): Promise<OrganizationLookupResponse> {
     return requestOnce(
         `fetchOrganizationBySlug:${slug}`,
-        () => apiClient.get<Organization>(`/organizations/slug/${slug}`),
+        () => apiClient.get<OrganizationLookupResponse>(`/organizations/slug/${slug}`),
     )
 }
 

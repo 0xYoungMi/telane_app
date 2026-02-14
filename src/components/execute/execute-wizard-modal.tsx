@@ -5,6 +5,8 @@ import {
     Dialog,
     DialogClose,
     DialogContent,
+    DialogDescription,
+    DialogTitle,
 } from "@/components/ui/dialog"
 import { Card, CardContent, CardHeader, CardTitle, CardDescription, CardFooter } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
@@ -457,6 +459,10 @@ export function ExecuteWizardModal({
             onOpenChange={handleDialogOpenChange}
         >
             <DialogContent showCloseButton={false} className="p-0 border-none bg-transparent shadow-none max-w-none w-full">
+                <DialogTitle className="sr-only">Execute Run</DialogTitle>
+                <DialogDescription className="sr-only">
+                    Complete each step to execute the current run.
+                </DialogDescription>
                 <Card className="w-full max-w-none tempo-popover shadow-none">
                     <DialogClose
                         className="ring-offset-background focus:ring-ring data-[state=open]:bg-accent data-[state=open]:text-muted-foreground absolute top-4 right-4 rounded-xs opacity-70 transition-opacity hover:opacity-100 focus:ring-2 focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 cursor-pointer z-50"

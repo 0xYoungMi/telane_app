@@ -38,7 +38,7 @@ import { useOrgStore } from "@/stores/use-org-store"
 import { ImportModal } from "@/components/items/import-modal"
 import { ClearItemsModal } from "@/components/items/clear-items-modal"
 import { PaginationSimple } from "@/components/ui/pagination-simple"
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { RefreshCw, Download, Plus, Trash2, Save, X, Loader2 } from "lucide-react"
 import { CopyButton } from "@/components/common/copy-button"
 import { Address, formatUnits, getAddress, parseUnits } from "viem"
@@ -1667,9 +1667,9 @@ export default function RunDetailPage() {
                 <DialogContent className="max-w-md p-0 overflow-hidden tempo-border" showCloseButton={false}>
                     <DialogHeader className="p-6 pb-4">
                         <DialogTitle className="text-[22px] font-semibold text-foreground">Unsaved changes</DialogTitle>
-                        <p className="text-[13px] tempo-muted">
+                        <DialogDescription className="text-[13px] tempo-muted">
                             Save or discard edits on this page before moving to another page.
-                        </p>
+                        </DialogDescription>
                     </DialogHeader>
                     <DialogFooter className="flex-row justify-end gap-2 p-6 border-t border-[var(--tempo-border)] rounded-t-xl bg-background">
                         <Button

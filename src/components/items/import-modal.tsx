@@ -6,6 +6,8 @@ import { Button } from "@/components/ui/button"
 import {
     Dialog,
     DialogContent,
+    DialogDescription,
+    DialogTitle,
 } from "@/components/ui/dialog"
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card"
 import { importItems } from "@/lib/api/runs"
@@ -179,6 +181,10 @@ export function ImportModal({ runId, isOpen, onClose, onSuccess }: ImportModalPr
             }
         }}>
             <DialogContent showCloseButton={false} className="p-0 border-none bg-transparent shadow-none max-w-none w-full">
+                <DialogTitle className="sr-only">Import Items</DialogTitle>
+                <DialogDescription className="sr-only">
+                    Upload a CSV file to import payroll items.
+                </DialogDescription>
                 <Card className="w-full max-w-md tempo-popover shadow-none">
                     <CardHeader className="py-1 px-4">
                         <CardTitle className="tempo-text-card-title">Import Items</CardTitle>

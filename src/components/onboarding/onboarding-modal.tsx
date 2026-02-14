@@ -9,6 +9,8 @@ import { useConnect, useConnectors } from "wagmi"
 import {
     Dialog,
     DialogContent,
+    DialogDescription,
+    DialogTitle,
 } from "@/components/ui/dialog"
 
 enum OnboardingStep {
@@ -225,6 +227,10 @@ export function OnboardingModal({ open, onClose, onFinished }: OnboardingModalPr
     return (
         <Dialog open={open}>
             <DialogContent showCloseButton={false} className="p-0 border-none bg-transparent shadow-none max-w-none w-full">
+                <DialogTitle className="sr-only">Onboarding</DialogTitle>
+                <DialogDescription className="sr-only">
+                    Complete the required onboarding steps.
+                </DialogDescription>
                 <Card className="w-full max-w-none tempo-popover shadow-none gap-0">
                     <CardHeader className="px-6 pb-6">
                         <CardTitle className="tempo-text-card-title">Onboarding</CardTitle>
