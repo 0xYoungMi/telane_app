@@ -29,7 +29,7 @@ export default function HomePage() {
 
     const [onboardingDismissed, setOnboardingDismissed] = useState(false)
     const { billingSnapshot } = useBillingStore()
-    const { requests, requestsLoaded } = useRequestStore()
+    const { requests, requestsLoaded, refreshRequests } = useRequestStore()
 
     useEffect(() => {
         console.log('billingSnapshot', billingSnapshot)
@@ -338,7 +338,12 @@ export default function HomePage() {
                     // open={true}
                     open={shouldShowOnboarding ?? false}
                     onClose={() => setOnboardingDismissed(true)}
-                    onFinished={async () => { await refreshOrganizations() }}
+                    onFinished={async () => {
+                        await Promise.all([
+                            refreshOrganizations(),
+                            refreshRequests(),
+                        ])
+                    }}
                 />
 
             </div>

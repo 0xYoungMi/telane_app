@@ -64,7 +64,7 @@ const onboardingSteps: Array<{
 export interface OnboardingModalProps {
     open: boolean
     onClose: () => void
-    onFinished: () => void
+    onFinished: () => void | Promise<void>
 }
 
 export function OnboardingModal({ open, onClose, onFinished }: OnboardingModalProps) {
@@ -176,9 +176,12 @@ export function OnboardingModal({ open, onClose, onFinished }: OnboardingModalPr
         }
     }, [connect, webAuthnConnector])
 
-    const handleFinish = useCallback(() => {
-        onFinished()
-        onClose()
+    const handleFinish = useCallback(async () => {
+        try {
+            await onFinished()
+        } finally {
+            onClose()
+        }
     }, [onFinished, onClose])
 
     useEffect(() => {
@@ -218,7 +221,7 @@ export function OnboardingModal({ open, onClose, onFinished }: OnboardingModalPr
             window.clearInterval(onboardingTimerRef.current)
             onboardingTimerRef.current = null
         }
-        handleFinish()
+        void handleFinish()
     }, [onboardingCountdown, isOnboardingCompleted, handleFinish])
 
 
