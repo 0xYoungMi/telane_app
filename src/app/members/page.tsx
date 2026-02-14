@@ -44,6 +44,8 @@ export default function MembersPage() {
     const [incomingRequests, setIncomingRequests] = useState<JoinRequestResponse[]>([])
     const [loadingIncoming, setLoadingIncoming] = useState<boolean>(false)
     const [requestActionId, setRequestActionId] = useState<string | null>(null)
+    const [requestActionType, setRequestActionType] = useState<"approve" | "reject" | null>(null)
+    const [rejectConfirmId, setRejectConfirmId] = useState<string | null>(null)
 
     const currentOrgRole = orgList.find((org: Organization) => org.id === currentOrgId)?.role
     const isOwner = currentOrgRole === "owner"
@@ -93,6 +95,12 @@ export default function MembersPage() {
         void loadIncomingRequests()
     }, [loadIncomingRequests])
 
+    useEffect(() => {
+        if (!rejectConfirmId) return
+        if (incomingRequests.some((req) => req.id === rejectConfirmId)) return
+        setRejectConfirmId(null)
+    }, [incomingRequests, rejectConfirmId])
+
     const handleMemberRoleChange = async (targetUserId: string, nextRole: Role) => {
         if (!currentOrgId || memberActionUserId) return
 
@@ -124,7 +132,9 @@ export default function MembersPage() {
     const handleApproveRequest = async (requestId: string) => {
         if (requestActionId) return
 
+        setRejectConfirmId(null)
         setRequestActionId(requestId)
+        setRequestActionType("approve")
         try {
             await approveJoinRequest(requestId)
             await Promise.all([loadIncomingRequests(), loadMembers()])
@@ -132,13 +142,19 @@ export default function MembersPage() {
             console.error("Failed to approve request:", error)
         } finally {
             setRequestActionId(null)
+            setRequestActionType(null)
         }
     }
 
     const handleRejectRequest = async (requestId: string) => {
         if (requestActionId) return
+        if (rejectConfirmId !== requestId) {
+            setRejectConfirmId(requestId)
+            return
+        }
 
         setRequestActionId(requestId)
+        setRequestActionType("reject")
         try {
             await rejectJoinRequest(requestId, { reason: "Rejected by owner" })
             await loadIncomingRequests()
@@ -146,6 +162,8 @@ export default function MembersPage() {
             console.error("Failed to reject request:", error)
         } finally {
             setRequestActionId(null)
+            setRequestActionType(null)
+            setRejectConfirmId(null)
         }
     }
 
@@ -322,6 +340,7 @@ export default function MembersPage() {
             const isFirstRow = index === 0
             const borderClass = isFirstRow ? "border-t border-[var(--tempo-border)]" : ""
             const inProgress = requestActionId === req.id
+            const isConfirmingReject = rejectConfirmId === req.id
             const requesterDisplayName = req.requesterName || req.requesterEmail || req.requesterUserId
 
             return (
@@ -350,25 +369,55 @@ export default function MembersPage() {
                         </TableCell>
                         <TableCell className={`px-4 text-right ${borderClass} ${isFirstRow ? "last:rounded-tr-xl" : ""}`}>
                             {req.status === "pending" ? (
-                                <div className="inline-flex gap-2">
+                                <div className="inline-flex items-center gap-2">
                                     <Button
                                         variant="ghost"
                                         size="sm"
                                         onClick={() => handleApproveRequest(req.id)}
                                         disabled={inProgress}
-                                        className="h-8 px-2 text-green-700 hover:text-green-800 cursor-pointer"
+                                        className="h-8 px-2 text-green-700 hover:text-green-800 disabled:text-muted-foreground cursor-pointer"
                                     >
-                                        {inProgress ? <Loader2 className="h-4 w-4 animate-spin" /> : "Approve"}
+                                        {inProgress && requestActionType === "approve" ? (
+                                            <>
+                                                <Loader2 className="mr-1 h-4 w-4 animate-spin" />
+                                                Approving...
+                                            </>
+                                        ) : (
+                                            "Approve"
+                                        )}
                                     </Button>
                                     <Button
                                         variant="ghost"
                                         size="sm"
                                         onClick={() => handleRejectRequest(req.id)}
                                         disabled={inProgress}
-                                        className="h-8 px-2 text-red-600 hover:text-red-700 cursor-pointer"
+                                        className={`h-8 px-2 cursor-pointer ${
+                                            isConfirmingReject
+                                                ? "bg-red-50 text-red-700 hover:bg-red-100"
+                                                : "text-red-600 hover:text-red-700"
+                                        } disabled:text-muted-foreground`}
                                     >
-                                        Reject
+                                        {inProgress && requestActionType === "reject" ? (
+                                            <>
+                                                <Loader2 className="mr-1 h-4 w-4 animate-spin" />
+                                                Rejecting...
+                                            </>
+                                        ) : isConfirmingReject ? (
+                                            "Confirm Reject"
+                                        ) : (
+                                            "Reject"
+                                        )}
                                     </Button>
+                                    {isConfirmingReject && !inProgress ? (
+                                        <Button
+                                            variant="ghost"
+                                            size="sm"
+                                            className="h-8 px-2 tempo-muted hover:bg-muted/30 cursor-pointer"
+                                            onClick={() => setRejectConfirmId(null)}
+                                        >
+                                            Cancel
+                                        </Button>
+                                    ) : null}
                                 </div>
                             ) : (
                                 <span className="text-[12px] tempo-muted">-</span>

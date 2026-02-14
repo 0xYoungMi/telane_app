@@ -1,6 +1,6 @@
 "use client"
 
-import React, { useCallback, useEffect, useState } from "react"
+import React, { useCallback, useEffect, useRef, useState } from "react"
 import { useRouter } from "next/navigation"
 import { Header } from "@/components/layout/header"
 import { Button } from "@/components/ui/button"
@@ -24,11 +24,13 @@ function formatDate(dateString: string | null | undefined): string {
 
 export default function JoinRequestsPage() {
     const router = useRouter()
-    const { organizations } = useOrgStore()
+    const { organizations, organizationsLoaded } = useOrgStore()
+    const initializedRef = useRef<boolean>(false)
     const [requests, setRequests] = useState<JoinRequestResponse[]>([])
     const [loading, setLoading] = useState<boolean>(false)
     const [actionInProgressId, setActionInProgressId] = useState<string | null>(null)
     const [joinOrgOpen, setJoinOrgOpen] = useState(false)
+    const [canNavigateBack, setCanNavigateBack] = useState(false)
 
     const loadMyRequests = useCallback(async () => {
         setLoading(true)
@@ -44,8 +46,29 @@ export default function JoinRequestsPage() {
     }, [])
 
     useEffect(() => {
+        if (!organizationsLoaded || initializedRef.current) return
+        initializedRef.current = true
         void loadMyRequests()
-    }, [loadMyRequests])
+    }, [organizationsLoaded, loadMyRequests])
+
+    useEffect(() => {
+        const referrer = document.referrer
+        const hasSameOriginReferrer =
+            !!referrer &&
+            referrer.startsWith(window.location.origin)
+
+        if (!hasSameOriginReferrer) {
+            setCanNavigateBack(false)
+            return
+        }
+
+        try {
+            const refPath = new URL(referrer).pathname
+            setCanNavigateBack(refPath !== '/')
+        } catch {
+            setCanNavigateBack(false)
+        }
+    }, [])
 
     const handleCancel = async (requestId: string) => {
         if (actionInProgressId) return
@@ -193,14 +216,18 @@ export default function JoinRequestsPage() {
                                 variant="ghost"
                                 className="h-8 px-3 tempo-text-action hover:bg-muted/30 cursor-pointer"
                                 onClick={() => {
-                                    if (window.history.length > 1) {
+                                    if (canNavigateBack) {
                                         router.back()
-                                    } else {
+                                        return
+                                    }
+
+                                    if ((organizations?.length ?? 0) > 0) {
                                         router.push('/')
                                     }
                                 }}
+                                disabled={!canNavigateBack && (organizations?.length ?? 0) === 0}
                             >
-                                Back
+                                {canNavigateBack ? 'Back' : 'Home'}
                             </Button>
                             <Button
                                 className="h-8 px-3 tempo-text-action tempo-btn-primary cursor-pointer"

@@ -1,48 +1,117 @@
 "use client"
 
-import { useEffect, useMemo } from "react"
+import { useEffect, useRef, useState } from "react"
 import { useRouter, usePathname } from "next/navigation"
 import { useAuth } from "./auth-provider"
 import { useOrgStore } from "@/stores/use-org-store"
 import { useRequestStore } from "@/stores/use-request-store"
+import { OnboardingModal } from "@/components/onboarding/onboarding-modal"
 
 export function AppGuard({ children }: { children: React.ReactNode }) {
     const { user, loading } = useAuth()
-    const { organizations, organizationsLoaded, refreshOrganizations } = useOrgStore()
-    const { requests, requestsLoaded, refreshRequests } = useRequestStore()
+    const { organizations, refreshOrganizations } = useOrgStore()
+    const { requests, refreshRequests } = useRequestStore()
     const router = useRouter()
     const pathname = usePathname()
-    const hasBootstrapData = useMemo(() => {
-        if (!user) return true
-        return organizationsLoaded && requestsLoaded
-    }, [user, organizationsLoaded, requestsLoaded])
+    const lastBackgroundSyncAtRef = useRef<number>(0)
+    const [isBootstrapping, setIsBootstrapping] = useState(false)
+    const bootstrappedUserIdRef = useRef<string | null>(null)
+    const [bootstrappedUserId, setBootstrappedUserId] = useState<string | null>(null)
 
     const organizationCount = organizations?.length ?? 0
     const requestCount = requests?.length ?? 0
     const shouldRedirectToJoinRequests =
         !!user
-        && hasBootstrapData
+        && !isBootstrapping
         && organizationCount === 0
         && requestCount > 0
         && pathname !== "/join-requests"
+    const shouldRedirectToHomeFromJoinRequests =
+        !!user
+        && !isBootstrapping
+        && organizationCount > 0
+        && pathname === "/join-requests"
+    const shouldShowOnboarding =
+        !!user
+        && !isBootstrapping
+        && organizationCount === 0
+        && requestCount === 0
+        && pathname !== "/login"
+    const shouldBlockForInitialBootstrap =
+        !!user
+        && pathname !== "/login"
+        && bootstrappedUserId !== user.id
 
     useEffect(() => {
-        if (loading || !user) return
-        if (pathname === "/login") return
-        if (hasBootstrapData) return
+        if (loading) return
+        if (!user || pathname === "/login") {
+            setIsBootstrapping(false)
+            bootstrappedUserIdRef.current = null
+            setBootstrappedUserId(null)
+            return
+        }
 
+        if (bootstrappedUserIdRef.current === user.id) return
+
+        let cancelled = false
+        setIsBootstrapping(true)
         void Promise.all([
             refreshOrganizations(),
             refreshRequests(),
-        ])
+        ]).finally(() => {
+            bootstrappedUserIdRef.current = user.id
+            setBootstrappedUserId(user.id)
+            if (!cancelled) {
+                setIsBootstrapping(false)
+            }
+        })
+
+        return () => {
+            cancelled = true
+        }
     }, [
         loading,
         user,
         pathname,
-        hasBootstrapData,
         refreshOrganizations,
         refreshRequests,
     ])
+
+    useEffect(() => {
+        if (loading || !user) return
+        if (pathname === "/login") return
+
+        let inFlight = false
+        const COOLDOWN_MS = 20_000
+
+        const syncOrgAndRequests = async () => {
+            if (inFlight) return
+            inFlight = true
+            try {
+                await Promise.all([
+                    refreshOrganizations(),
+                    refreshRequests(),
+                ])
+            } finally {
+                inFlight = false
+            }
+        }
+
+        const handleVisibilityChange = () => {
+            if (document.visibilityState !== "visible") return
+
+            const now = Date.now()
+            if (now - lastBackgroundSyncAtRef.current < COOLDOWN_MS) return
+            lastBackgroundSyncAtRef.current = now
+            void syncOrgAndRequests()
+        }
+
+        document.addEventListener("visibilitychange", handleVisibilityChange)
+
+        return () => {
+            document.removeEventListener("visibilitychange", handleVisibilityChange)
+        }
+    }, [loading, user, pathname, refreshOrganizations, refreshRequests])
 
     useEffect(() => {
         if (!loading) {
@@ -59,11 +128,14 @@ export function AppGuard({ children }: { children: React.ReactNode }) {
             if (shouldRedirectToJoinRequests) {
                 router.replace("/join-requests")
             }
+            if (shouldRedirectToHomeFromJoinRequests) {
+                router.replace("/")
+            }
         }
-    }, [user, loading, pathname, router, shouldRedirectToJoinRequests])
+    }, [user, loading, pathname, router, shouldRedirectToJoinRequests, shouldRedirectToHomeFromJoinRequests])
 
     // Show loading state while checking authentication or bootstrapping app data
-    if (loading || (user && pathname !== "/login" && !hasBootstrapData)) {
+    if (loading || isBootstrapping || shouldBlockForInitialBootstrap) {
         return (
             <div className="flex min-h-screen items-center justify-center bg-background">
                 <div className="w-full max-w-[420px] px-6">
@@ -95,6 +167,24 @@ export function AppGuard({ children }: { children: React.ReactNode }) {
     // Prevent flash of home content before global redirect to /join-requests.
     if (shouldRedirectToJoinRequests) {
         return null
+    }
+    if (shouldRedirectToHomeFromJoinRequests) {
+        return null
+    }
+
+    if (shouldShowOnboarding) {
+        return (
+            <OnboardingModal
+                open
+                onClose={() => { }}
+                onFinished={async () => {
+                    await Promise.all([
+                        refreshOrganizations(),
+                        refreshRequests(),
+                    ])
+                }}
+            />
+        )
     }
 
     // Otherwise, render children

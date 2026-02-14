@@ -10,9 +10,7 @@ import { CopyButton } from "@/components/common/copy-button"
 
 import { listRuns, Run, PayrollRunStatus } from "@/lib/api/runs"
 import { useOrgStore } from "@/stores/use-org-store"
-import { OnboardingModal } from "@/components/onboarding/onboarding-modal"
 import { useBillingStore } from "@/stores/use-billing-store"
-import { useRequestStore } from "@/stores/use-request-store"
 import { formatUnits } from "viem"
 
 export default function HomePage() {
@@ -23,23 +21,12 @@ export default function HomePage() {
         currentOrgId,
         setCurrentOrgId,
         organizations,
-        refreshOrganizations
     } = useOrgStore()
-
-    const [onboardingDismissed, setOnboardingDismissed] = useState(false)
     const { billingSnapshot } = useBillingStore()
-    const { requests, refreshRequests } = useRequestStore()
 
     useEffect(() => {
         console.log('billingSnapshot', billingSnapshot)
     }, [billingSnapshot])
-
-    const requestCount = (requests || []).length
-
-    const shouldShowOnboarding =
-        !onboardingDismissed
-        && (!organizations || organizations.length === 0)
-        && requestCount === 0
 
 
     // Effect B: Only initialize currentOrgId
@@ -317,20 +304,6 @@ export default function HomePage() {
                         </TableBody>
                     </Table>
                 </div>
-
-
-                <OnboardingModal
-                    // open={true}
-                    open={shouldShowOnboarding ?? false}
-                    onClose={() => setOnboardingDismissed(true)}
-                    onFinished={async () => {
-                        await Promise.all([
-                            refreshOrganizations(),
-                            refreshRequests(),
-                        ])
-                    }}
-                />
-
             </div>
         </Layout>
     )

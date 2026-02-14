@@ -22,15 +22,17 @@ const getOrCreateBillingStore = (orgId: string) => {
 }
 
 export const useBillingStore = () => {
-    const { currentOrgId } = useOrgStore()
+    const { currentOrgId, organizations } = useOrgStore()
+    const orgs = organizations ?? []
+    const isCurrentOrgValid = !!currentOrgId && orgs.some((org) => org.id === currentOrgId)
 
     const activeStore = useMemo(() => {
-        if (!currentOrgId) {
+        if (!currentOrgId || !isCurrentOrgValid) {
             return null
         }
 
         return getOrCreateBillingStore(currentOrgId)
-    }, [currentOrgId])
+    }, [currentOrgId, isCurrentOrgValid])
 
     const refreshBilling = useCallback(async () => {
         if (!activeStore || !currentOrgId) {
@@ -87,11 +89,11 @@ export const useBillingStore = () => {
     }, [activeStore])
 
     useEffect(() => {
-        if (!currentOrgId || !activeStore) return
+        if (!currentOrgId || !isCurrentOrgValid || !activeStore) return
 
         activeStore.getState().clearBilling()
-        refreshBilling()
-    }, [currentOrgId, activeStore, refreshBilling])
+        void refreshBilling()
+    }, [currentOrgId, isCurrentOrgValid, activeStore, refreshBilling])
 
 
     const billingSnapshot = useSyncExternalStore(

@@ -5,6 +5,8 @@ import { useAuth } from '@/components/auth/auth-provider'
 import { listMyJoinRequests, JoinRequestResponse } from '@/lib/api/org'
 import dayjs from 'dayjs'
 
+const EMPTY_REQUESTS: JoinRequestResponse[] = []
+
 let globalRequestStore: ReturnType<typeof createUserRequestStore> | null = null
 let currentUserId: string | null = null
 let refreshInFlight: Promise<void> | null = null
@@ -70,8 +72,8 @@ export const useRequestStore = () => {
             if (!activeStore) return () => { }
             return activeStore.subscribe(callback)
         },
-        () => activeStore?.getState().requests,
-        () => [],
+        () => activeStore?.getState().requests ?? EMPTY_REQUESTS,
+        () => EMPTY_REQUESTS,
     )
 
     const requestsLoaded = useSyncExternalStore(

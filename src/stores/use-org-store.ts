@@ -5,6 +5,8 @@ import { useAuth } from '@/components/auth/auth-provider'
 import { fetchOrganizations, ensureOrganizations, Organization } from '@/lib/api/org'
 import dayjs from 'dayjs'
 
+const EMPTY_ORGS: Organization[] = []
+
 // 模块级单例
 let globalOrgStore: ReturnType<typeof createUserOrgStore> | null = null
 let currentUserId: string | null = null
@@ -57,8 +59,8 @@ export const useOrgStore = () => {
             if (!activeStore) return () => { }
             return activeStore.subscribe(callback)
         },
-        () => activeStore?.getState().organizations,
-        () => []
+        () => activeStore?.getState().organizations ?? EMPTY_ORGS,
+        () => EMPTY_ORGS
     )
 
     const organizationsLoaded = useSyncExternalStore(
@@ -129,6 +131,22 @@ export const useOrgStore = () => {
                 const orgs = await fetchOrganizations()
                 const sortedOrgs = orgs.sort((a, b) => dayjs(a.created_at).isBefore(dayjs(b.created_at)) ? 1 : -1)
                 setOrganizations(sortedOrgs)
+
+                const state = activeStore.getState()
+                const currentSelectedOrgId = state.currentOrgId
+
+                if (sortedOrgs.length === 0) {
+                    if (currentSelectedOrgId) {
+                        state.clearCurrentOrgId()
+                    }
+                } else {
+                    const hasCurrentOrg = !!currentSelectedOrgId
+                        && sortedOrgs.some((org) => org.id === currentSelectedOrgId)
+
+                    if (!hasCurrentOrg) {
+                        state.setCurrentOrgId(sortedOrgs[0].id)
+                    }
+                }
             } catch (error) {
                 console.error('Failed to refresh organizations:', error)
             } finally {

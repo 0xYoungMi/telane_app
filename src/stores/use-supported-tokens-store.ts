@@ -11,17 +11,19 @@ export function useSupportedTokensStore() {
         activeOrgId,
         loadSupportedTokens,
     } = useSupportedTokens()
-    const { currentOrgId } = useOrgStore()
+    const { currentOrgId, organizations } = useOrgStore()
+    const orgs = organizations ?? []
+    const isCurrentOrgValid = !!currentOrgId && orgs.some((org) => org.id === currentOrgId)
 
     useEffect(() => {
-        if (!currentOrgId) {
+        if (!currentOrgId || !isCurrentOrgValid) {
             loadSupportedTokens(null)
             return
         }
         if (loaded === false || activeOrgId !== currentOrgId) {
-            loadSupportedTokens(currentOrgId)
+            void loadSupportedTokens(currentOrgId)
         }
-    }, [activeOrgId, currentOrgId, loaded, loadSupportedTokens])
+    }, [activeOrgId, currentOrgId, isCurrentOrgValid, loaded, loadSupportedTokens])
 
     return {
         supportedTokens,
