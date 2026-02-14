@@ -23,13 +23,12 @@ export default function HomePage() {
         currentOrgId,
         setCurrentOrgId,
         organizations,
-        organizationsLoaded,
         refreshOrganizations
     } = useOrgStore()
 
     const [onboardingDismissed, setOnboardingDismissed] = useState(false)
     const { billingSnapshot } = useBillingStore()
-    const { requests, requestsLoaded, refreshRequests } = useRequestStore()
+    const { requests, refreshRequests } = useRequestStore()
 
     useEffect(() => {
         console.log('billingSnapshot', billingSnapshot)
@@ -37,16 +36,8 @@ export default function HomePage() {
 
     const requestCount = (requests || []).length
 
-    const shouldRedirectToJoinRequests =
-        organizationsLoaded
-        && requestsLoaded
-        && (!organizations || organizations.length === 0)
-        && requestCount > 0
-
     const shouldShowOnboarding =
         !onboardingDismissed
-        && organizationsLoaded
-        && requestsLoaded
         && (!organizations || organizations.length === 0)
         && requestCount === 0
 
@@ -63,12 +54,6 @@ export default function HomePage() {
             setCurrentOrgId(firstOrg.id)
         }
     }, [organizations, currentOrgId, setCurrentOrgId])
-
-    useEffect(() => {
-        if (shouldRedirectToJoinRequests) {
-            router.replace('/join-requests')
-        }
-    }, [shouldRedirectToJoinRequests, router])
 
     // Effect C: Load recent runs based on currentOrgId
     useEffect(() => {
@@ -110,7 +95,7 @@ export default function HomePage() {
         }
     }, [currentOrgId])
 
-    const isEntryLoading = runsLoading || (!organizationsLoaded) || (!requestsLoaded && (!organizations || organizations.length === 0))
+    const isEntryLoading = runsLoading
 
     if (isEntryLoading) {
         return (

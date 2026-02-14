@@ -108,6 +108,7 @@ export const useOrgStore = () => {
             setOrganizationsLoaded(true)
         } catch (error) {
             console.error('Failed to ensure organizations:', error)
+            setOrganizationsLoaded(true)
             throw error
         }
     }, [activeStore, organizationsLoaded, setOrganizations, setOrganizationsLoaded])
@@ -128,10 +129,10 @@ export const useOrgStore = () => {
                 const orgs = await fetchOrganizations()
                 const sortedOrgs = orgs.sort((a, b) => dayjs(a.created_at).isBefore(dayjs(b.created_at)) ? 1 : -1)
                 setOrganizations(sortedOrgs)
-                setOrganizationsLoaded(true)
             } catch (error) {
                 console.error('Failed to refresh organizations:', error)
             } finally {
+                setOrganizationsLoaded(true)
                 if (refreshInFlightUserId === user.id) {
                     refreshInFlight = null
                     refreshInFlightUserId = null
@@ -141,14 +142,6 @@ export const useOrgStore = () => {
 
         return refreshInFlight
     }, [activeStore, setOrganizations, setOrganizationsLoaded, user])
-
-    useEffect(() => {
-        if (!user || !activeStore || organizationsLoaded) {
-            return
-        }
-
-        refreshOrganizations()
-    }, [user, activeStore, organizationsLoaded, refreshOrganizations])
 
     return {
         currentOrgId,

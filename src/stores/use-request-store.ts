@@ -107,6 +107,7 @@ export const useRequestStore = () => {
             setRequestsLoaded(true)
         } catch (error) {
             console.error('Failed to ensure join requests:', error)
+            setRequestsLoaded(true)
             throw error
         }
     }, [activeStore, requestsLoaded, setRequests, setRequestsLoaded])
@@ -126,10 +127,10 @@ export const useRequestStore = () => {
                 const items = await fetchAllMyJoinRequests()
                 const sortedItems = items.sort((a, b) => dayjs(a.createdAt).isBefore(dayjs(b.createdAt)) ? 1 : -1)
                 setRequests(sortedItems)
-                setRequestsLoaded(true)
             } catch (error) {
                 console.error('Failed to refresh join requests:', error)
             } finally {
+                setRequestsLoaded(true)
                 if (refreshInFlightUserId === user.id) {
                     refreshInFlight = null
                     refreshInFlightUserId = null
@@ -139,14 +140,6 @@ export const useRequestStore = () => {
 
         return refreshInFlight
     }, [activeStore, setRequests, setRequestsLoaded, user])
-
-    useEffect(() => {
-        if (!user || !activeStore || requestsLoaded) {
-            return
-        }
-
-        refreshRequests()
-    }, [user, activeStore, requestsLoaded, refreshRequests])
 
     return {
         requests,
