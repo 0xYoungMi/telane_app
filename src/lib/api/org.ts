@@ -209,3 +209,13 @@ export async function removeOrganizationMember(
 ): Promise<void> {
     await apiClient.delete(`/organizations/${orgId}/members/${userId}`)
 }
+
+
+export async function transferOrganizationOwnership(
+    orgId: string,
+    targetUserId: string,
+): Promise<void> {
+    await apiClient.post(`/organizations/${orgId}/ownership/transfer`, {
+        targetUserId,
+    })
+}

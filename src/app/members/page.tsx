@@ -14,6 +14,7 @@ import {
     Organization,
     rejectJoinRequest,
     removeOrganizationMember,
+    transferOrganizationOwnership,
     Role,
     updateOrganizationMemberRole,
 } from "@/lib/api/org"
@@ -21,7 +22,9 @@ import { useOrgStore } from "@/stores/use-org-store"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { useAuth } from "@/components/auth/auth-provider"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip"
 import { useToastStore } from "@/stores/toast-store"
+import { TransferOwnershipModal } from "@/components/orgs/transfer-ownership-modal"
 
 function formatDate(dateString: string | null | undefined): string {
     if (!dateString) return "-"
@@ -32,6 +35,27 @@ function formatDate(dateString: string | null | undefined): string {
         hour: "2-digit",
         minute: "2-digit",
     })
+}
+
+function TruncatedWithTooltip({
+    value,
+    fallback = "-",
+}: {
+    value: string | null | undefined
+    fallback?: string
+}) {
+    const text = value && value.trim().length > 0 ? value : fallback
+
+    return (
+        <Tooltip>
+            <TooltipTrigger asChild>
+                <span className="block w-full truncate">{text}</span>
+            </TooltipTrigger>
+            <TooltipContent side="bottom" align="start" className="tempo-popover">
+                {text}
+            </TooltipContent>
+        </Tooltip>
+    )
 }
 
 export default function MembersPage() {
@@ -48,12 +72,14 @@ export default function MembersPage() {
     const [confirmRemoveUserId, setConfirmRemoveUserId] = useState<string | null>(null)
     const [memberSavingUserId, setMemberSavingUserId] = useState<string | null>(null)
     const [memberRemovingUserId, setMemberRemovingUserId] = useState<string | null>(null)
+    const [transferTargetMember, setTransferTargetMember] = useState<OrgMember | null>(null)
+    const [transferingOwnership, setTransferingOwnership] = useState<boolean>(false)
 
     const [incomingRequests, setIncomingRequests] = useState<JoinRequestResponse[]>([])
     const [loadingIncoming, setLoadingIncoming] = useState<boolean>(false)
     const [requestActionId, setRequestActionId] = useState<string | null>(null)
     const [requestActionType, setRequestActionType] = useState<"approve" | "reject" | null>(null)
-    const [rejectConfirmId, setRejectConfirmId] = useState<string | null>(null)
+    const [confirmRequestAction, setConfirmRequestAction] = useState<{ id: string; type: "approve" | "reject" } | null>(null)
 
     const currentOrgRole = orgList.find((org: Organization) => org.id === currentOrgId)?.role
     const isOwner = currentOrgRole === "owner"
@@ -104,10 +130,10 @@ export default function MembersPage() {
     }, [loadIncomingRequests])
 
     useEffect(() => {
-        if (!rejectConfirmId) return
-        if (incomingRequests.some((req) => req.id === rejectConfirmId)) return
-        setRejectConfirmId(null)
-    }, [incomingRequests, rejectConfirmId])
+        if (!confirmRequestAction) return
+        if (incomingRequests.some((req) => req.id === confirmRequestAction.id)) return
+        setConfirmRequestAction(null)
+    }, [incomingRequests, confirmRequestAction])
 
     const handleMemberRoleSave = async (targetUserId: string) => {
         if (!currentOrgId || memberSavingUserId || !editingRole) return
@@ -159,10 +185,34 @@ export default function MembersPage() {
         }
     }
 
+    const handleTransferOwnership = async () => {
+        if (!currentOrgId || !transferTargetMember || transferingOwnership) return
+
+        setTransferingOwnership(true)
+        try {
+            await transferOrganizationOwnership(currentOrgId, transferTargetMember.userId)
+            await loadMembers()
+            setTransferTargetMember(null)
+            pushToast({
+                tone: "success",
+                title: "Ownership transferred",
+                description: "Organization owner has been updated.",
+            })
+        } catch (error) {
+            console.error("Failed to transfer ownership:", error)
+            pushToast({
+                tone: "error",
+                title: "Failed to transfer ownership",
+                description: "This action is not available yet.",
+            })
+        } finally {
+            setTransferingOwnership(false)
+        }
+    }
+
     const handleApproveRequest = async (requestId: string) => {
         if (requestActionId) return
 
-        setRejectConfirmId(null)
         setRequestActionId(requestId)
         setRequestActionType("approve")
         try {
@@ -178,10 +228,6 @@ export default function MembersPage() {
 
     const handleRejectRequest = async (requestId: string) => {
         if (requestActionId) return
-        if (rejectConfirmId !== requestId) {
-            setRejectConfirmId(requestId)
-            return
-        }
 
         setRequestActionId(requestId)
         setRequestActionType("reject")
@@ -193,7 +239,6 @@ export default function MembersPage() {
         } finally {
             setRequestActionId(null)
             setRequestActionType(null)
-            setRejectConfirmId(null)
         }
     }
 
@@ -202,20 +247,20 @@ export default function MembersPage() {
             return Array.from({ length: 3 }).map((_, index) => (
                 <React.Fragment key={`members-skeleton-${index}`}>
                     <TableRow className="h-12 border-none">
-                        <TableCell className={`px-4 ${index === 0 ? "border-t border-[var(--tempo-border)] first:rounded-tl-xl" : ""}`}>
+                        <TableCell className={`w-[180px] px-4 ${index === 0 ? "border-t border-[var(--tempo-border)] first:rounded-tl-xl" : ""}`}>
+                            <Skeleton className="h-4 w-[170px]" />
+                        </TableCell>
+                        <TableCell className={`w-[240px] px-4 ${index === 0 ? "border-t border-[var(--tempo-border)]" : ""}`}>
+                            <Skeleton className="h-4 w-[230px]" />
+                        </TableCell>
+                        <TableCell className={`w-[240px] px-4 ${index === 0 ? "border-t border-[var(--tempo-border)]" : ""}`}>
                             <Skeleton className="h-4 w-[220px]" />
                         </TableCell>
-                        <TableCell className={`px-4 ${index === 0 ? "border-t border-[var(--tempo-border)]" : ""}`}>
-                            <Skeleton className="h-4 w-[280px]" />
+                        <TableCell className={`w-[140px] px-4 ${index === 0 ? "border-t border-[var(--tempo-border)]" : ""}`}>
+                            <Skeleton className="h-4 w-[130px]" />
                         </TableCell>
-                        <TableCell className={`px-4 ${index === 0 ? "border-t border-[var(--tempo-border)]" : ""}`}>
-                            <Skeleton className="h-4 w-[104px]" />
-                        </TableCell>
-                        <TableCell className={`px-4 ${index === 0 ? "border-t border-[var(--tempo-border)]" : ""}`}>
-                            <Skeleton className="h-4 w-[150px]" />
-                        </TableCell>
-                        <TableCell className={`px-4 ${index === 0 ? "border-t border-[var(--tempo-border)] last:rounded-tr-xl" : ""}`}>
-                            <Skeleton className="ml-auto h-4 w-[100px]" />
+                        <TableCell className={`w-[280px] px-4 ${index === 0 ? "border-t border-[var(--tempo-border)] last:rounded-tr-xl" : ""}`}>
+                            <Skeleton className="ml-auto h-4 w-[250px]" />
                         </TableCell>
                     </TableRow>
                     {index < 2 ? (
@@ -255,13 +300,17 @@ export default function MembersPage() {
             return (
                 <React.Fragment key={member.userId}>
                     <TableRow className="h-12 border-none hover:bg-muted/80">
-                        <TableCell className={`px-4 text-[13px] text-foreground/85 ${borderClass} ${isFirstRow ? "first:rounded-tl-xl" : ""}`}>
-                            {member.name ?? "Unknown User"}
+                        <TableCell
+                            className={`w-[180px] px-4 text-[13px] text-foreground/85 truncate ${borderClass} ${isFirstRow ? "first:rounded-tl-xl" : ""}`}
+                        >
+                            <TruncatedWithTooltip value={member.name ?? "Unknown User"} />
                         </TableCell>
-                        <TableCell className={`px-4 text-[13px] tempo-mono tempo-muted ${borderClass}`}>
-                            {member.email ?? "-"}
+                        <TableCell
+                            className={`w-[240px] px-4 text-[13px] tempo-mono tempo-muted truncate ${borderClass}`}
+                        >
+                            <TruncatedWithTooltip value={member.email} />
                         </TableCell>
-                        <TableCell className={`px-4 ${borderClass}`}>
+                        <TableCell className={`w-[240px] px-4 ${borderClass}`}>
                             {canEditRole && isEditing ? (
                                 <Popover
                                     open={rolePopoverUserId === member.userId}
@@ -278,7 +327,7 @@ export default function MembersPage() {
                                         </button>
                                     </PopoverTrigger>
                                     <PopoverContent align="start" className="w-40 p-1 tempo-popover rounded-lg shadow-none">
-                                        {(["owner", "executor", "member"] as Role[]).map((role) => (
+                                        {(["executor", "member"] as Role[]).map((role) => (
                                             <button
                                                 key={role}
                                                 type="button"
@@ -300,10 +349,10 @@ export default function MembersPage() {
                                 </span>
                             )}
                         </TableCell>
-                        <TableCell className={`px-4 text-[13px] tempo-mono tempo-muted ${borderClass}`}>
+                        <TableCell className={`w-[140px] px-4 text-[13px] tempo-mono tempo-muted ${borderClass}`}>
                             {formatDate(member.joinedAt ?? member.createdAt)}
                         </TableCell>
-                        <TableCell className={`px-4 text-right ${borderClass} ${isFirstRow ? "last:rounded-tr-xl" : ""}`}>
+                        <TableCell className={`w-[280px] px-4 text-right ${borderClass} ${isFirstRow ? "last:rounded-tr-xl" : ""}`}>
                             {canRemove ? (
                                 <div className="inline-flex items-center gap-1">
                                     {isEditing ? (
@@ -394,6 +443,15 @@ export default function MembersPage() {
                                                     >
                                                         Remove
                                                     </Button>
+                                                    <Button
+                                                        variant="ghost"
+                                                        size="sm"
+                                                        disabled={isRemoving}
+                                                        onClick={() => setTransferTargetMember(member)}
+                                                        className="h-7 px-2 text-[11px] tempo-mono tempo-muted tempo-border rounded-sm hover:bg-muted/30 cursor-pointer"
+                                                    >
+                                                        Transfer Owner
+                                                    </Button>
                                                 </>
                                             )}
                                         </>
@@ -434,20 +492,20 @@ export default function MembersPage() {
             return Array.from({ length: 3 }).map((_, index) => (
                 <React.Fragment key={`incoming-skeleton-${index}`}>
                     <TableRow className="h-12 border-none">
-                        <TableCell className={`px-4 ${index === 0 ? "border-t border-[var(--tempo-border)] first:rounded-tl-xl" : ""}`}>
+                        <TableCell className={`w-[180px] px-4 ${index === 0 ? "border-t border-[var(--tempo-border)] first:rounded-tl-xl" : ""}`}>
                             <Skeleton className="h-4 w-[180px]" />
                         </TableCell>
-                        <TableCell className={`px-4 ${index === 0 ? "border-t border-[var(--tempo-border)]" : ""}`}>
+                        <TableCell className={`w-[240px] px-4 ${index === 0 ? "border-t border-[var(--tempo-border)]" : ""}`}>
                             <Skeleton className="h-4 w-[240px]" />
                         </TableCell>
-                        <TableCell className={`px-4 ${index === 0 ? "border-t border-[var(--tempo-border)]" : ""}`}>
+                        <TableCell className={`w-[240px] px-4 ${index === 0 ? "border-t border-[var(--tempo-border)]" : ""}`}>
                             <Skeleton className="h-4 w-[220px]" />
                         </TableCell>
-                        <TableCell className={`px-4 ${index === 0 ? "border-t border-[var(--tempo-border)]" : ""}`}>
-                            <Skeleton className="h-4 w-[150px]" />
+                        <TableCell className={`w-[140px] px-4 ${index === 0 ? "border-t border-[var(--tempo-border)]" : ""}`}>
+                            <Skeleton className="h-4 w-[130px]" />
                         </TableCell>
-                        <TableCell className={`px-4 ${index === 0 ? "border-t border-[var(--tempo-border)] last:rounded-tr-xl" : ""}`}>
-                            <Skeleton className="ml-auto h-4 w-[120px]" />
+                        <TableCell className={`w-[280px] px-4 ${index === 0 ? "border-t border-[var(--tempo-border)] last:rounded-tr-xl" : ""}`}>
+                            <Skeleton className="ml-auto h-4 w-[250px]" />
                         </TableCell>
                     </TableRow>
                     {index < 2 ? (
@@ -478,84 +536,93 @@ export default function MembersPage() {
             const isFirstRow = index === 0
             const borderClass = isFirstRow ? "border-t border-[var(--tempo-border)]" : ""
             const inProgress = requestActionId === req.id
-            const isConfirmingReject = rejectConfirmId === req.id
+            const isConfirming = confirmRequestAction?.id === req.id
             const requesterDisplayName = req.requesterName || req.requesterEmail || req.requesterUserId
 
             return (
                 <React.Fragment key={req.id}>
                     <TableRow className="h-12 border-none hover:bg-muted/80">
                         <TableCell
-                            className={`px-4 text-[13px] text-foreground/85 max-w-[180px] truncate ${borderClass} ${isFirstRow ? "first:rounded-tl-xl" : ""}`}
-                            title={requesterDisplayName}
+                            className={`w-[180px] px-4 text-[13px] text-foreground/85 truncate ${borderClass} ${isFirstRow ? "first:rounded-tl-xl" : ""}`}
                         >
-                            {requesterDisplayName}
+                            <TruncatedWithTooltip value={requesterDisplayName} />
                         </TableCell>
                         <TableCell
-                            className={`px-4 text-[13px] tempo-mono tempo-muted max-w-[220px] truncate ${borderClass}`}
-                            title={req.requesterEmail || ""}
+                            className={`w-[240px] px-4 text-[13px] tempo-mono tempo-muted truncate ${borderClass}`}
                         >
-                            {req.requesterEmail || "-"}
+                            <TruncatedWithTooltip value={req.requesterEmail} />
                         </TableCell>
                         <TableCell
-                            className={`px-4 text-[13px] tempo-muted max-w-[240px] truncate ${borderClass}`}
-                            title={req.message || ""}
+                            className={`w-[240px] px-4 text-[13px] tempo-muted truncate ${borderClass}`}
                         >
-                            {req.message || "—"}
+                            <TruncatedWithTooltip value={req.message} fallback="—" />
                         </TableCell>
-                        <TableCell className={`px-4 text-[13px] tempo-mono tempo-muted ${borderClass}`}>
+                        <TableCell className={`w-[140px] px-4 text-[13px] tempo-mono tempo-muted ${borderClass}`}>
                             {formatDate(req.createdAt)}
                         </TableCell>
-                        <TableCell className={`px-4 text-right ${borderClass} ${isFirstRow ? "last:rounded-tr-xl" : ""}`}>
+                        <TableCell className={`w-[280px] px-4 text-right ${borderClass} ${isFirstRow ? "last:rounded-tr-xl" : ""}`}>
                             {req.status === "pending" ? (
                                 <div className="inline-flex items-center gap-2">
-                                    <Button
-                                        variant="ghost"
-                                        size="sm"
-                                        onClick={() => handleApproveRequest(req.id)}
-                                        disabled={inProgress}
-                                        className="h-8 px-2 text-green-700 hover:text-green-800 disabled:text-muted-foreground cursor-pointer"
-                                    >
-                                        {inProgress && requestActionType === "approve" ? (
-                                            <>
-                                                <Loader2 className="mr-1 h-4 w-4 animate-spin" />
-                                                Approving...
-                                            </>
-                                        ) : (
-                                            "Approve"
-                                        )}
-                                    </Button>
-                                    <Button
-                                        variant="ghost"
-                                        size="sm"
-                                        onClick={() => handleRejectRequest(req.id)}
-                                        disabled={inProgress}
-                                        className={`h-8 px-2 cursor-pointer ${
-                                            isConfirmingReject
-                                                ? "bg-red-50 text-red-700 hover:bg-red-100"
-                                                : "text-red-600 hover:text-red-700"
-                                        } disabled:text-muted-foreground`}
-                                    >
-                                        {inProgress && requestActionType === "reject" ? (
-                                            <>
-                                                <Loader2 className="mr-1 h-4 w-4 animate-spin" />
-                                                Rejecting...
-                                            </>
-                                        ) : isConfirmingReject ? (
-                                            "Confirm Reject"
-                                        ) : (
-                                            "Reject"
-                                        )}
-                                    </Button>
-                                    {isConfirmingReject && !inProgress ? (
-                                        <Button
-                                            variant="ghost"
-                                            size="sm"
-                                            className="h-8 px-2 tempo-muted hover:bg-muted/30 cursor-pointer"
-                                            onClick={() => setRejectConfirmId(null)}
-                                        >
-                                            Cancel
-                                        </Button>
-                                    ) : null}
+                                    {isConfirming ? (
+                                        <>
+                                            <Button
+                                                variant="ghost"
+                                                size="sm"
+                                                onClick={() => {
+                                                    if (confirmRequestAction?.type === "approve") {
+                                                        void handleApproveRequest(req.id)
+                                                        return
+                                                    }
+                                                    void handleRejectRequest(req.id)
+                                                }}
+                                                disabled={inProgress}
+                                                className={`h-8 px-2 text-[12px] tempo-mono tempo-muted hover:bg-muted/30 ${
+                                                    confirmRequestAction?.type === "approve"
+                                                        ? "hover:text-green-700"
+                                                        : "hover:text-red-600"
+                                                } disabled:text-muted-foreground cursor-pointer`}
+                                            >
+                                                {inProgress ? (
+                                                    <>
+                                                        <Loader2 className="mr-1 h-4 w-4 animate-spin" />
+                                                        {requestActionType === "approve" ? "Approving..." : "Rejecting..."}
+                                                    </>
+                                                ) : (
+                                                    "Confirm"
+                                                )}
+                                            </Button>
+                                            <Button
+                                                variant="ghost"
+                                                size="sm"
+                                                onClick={() => setConfirmRequestAction(null)}
+                                                disabled={inProgress}
+                                                className="h-8 px-2 text-[12px] tempo-mono tempo-muted hover:bg-muted/30 cursor-pointer"
+                                            >
+                                                Cancel
+                                            </Button>
+                                        </>
+                                    ) : (
+                                        <>
+                                            <Button
+                                                variant="ghost"
+                                                size="sm"
+                                                onClick={() => setConfirmRequestAction({ id: req.id, type: "approve" })}
+                                                disabled={inProgress}
+                                                className="h-8 px-2 text-[12px] tempo-mono tempo-muted hover:bg-muted/30 hover:text-green-700 disabled:text-muted-foreground cursor-pointer"
+                                            >
+                                                Approve
+                                            </Button>
+                                            <Button
+                                                variant="ghost"
+                                                size="sm"
+                                                onClick={() => setConfirmRequestAction({ id: req.id, type: "reject" })}
+                                                disabled={inProgress}
+                                                className="h-8 px-2 text-[12px] tempo-mono tempo-muted hover:bg-muted/30 hover:text-red-600 disabled:text-muted-foreground cursor-pointer"
+                                            >
+                                                Reject
+                                            </Button>
+                                        </>
+                                    )}
                                 </div>
                             ) : (
                                 <span className="text-[12px] tempo-muted">-</span>
@@ -575,47 +642,60 @@ export default function MembersPage() {
     }
 
     return (
-        <Layout>
-            <div>
-                <div className="h-14 flex items-center justify-between px-4 bg-background">
-                    <h1 className="tempo-text-card-title">Members</h1>
-                </div>
-
-                <div className="space-y-4">
+        <>
+            <Layout>
+                <TooltipProvider delayDuration={100} skipDelayDuration={0}>
                     <div>
-                        <Table className="border-separate border-spacing-0 text-sm">
-                            <TableHeader className="[&_tr]:border-none">
-                                <TableRow className="hover:bg-transparent border-none">
-                                    <TableHead className="px-4 h-10 w-[240px] tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)] first:rounded-tl-xl">Name</TableHead>
-                                    <TableHead className="px-4 h-10 w-[300px] tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)]">Email</TableHead>
-                                    <TableHead className="px-4 h-10 w-[130px] tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)]">Role</TableHead>
-                                    <TableHead className="px-4 h-10 w-[180px] tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)]">Joined At</TableHead>
-                                    <TableHead className="px-4 h-10 w-[150px] tracking-wider text-[13px] text-right tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)] last:rounded-tr-xl">Actions</TableHead>
-                                </TableRow>
-                            </TableHeader>
-                            <TableBody className="[&_tr]:border-none">{renderMemberRows()}</TableBody>
-                        </Table>
-                    </div>
-
-                    <div>
-                        <div className="h-10 px-4 bg-background flex items-center border-t border-[var(--tempo-border)] rounded-t-xl">
-                            <h2 className="text-[13px] tracking-wider tempo-mono tempo-muted uppercase">Incoming Requests</h2>
+                        <div className="h-14 flex items-center justify-between px-4 bg-background">
+                            <h1 className="tempo-text-card-title">Members</h1>
                         </div>
-                        <Table className="border-separate border-spacing-0 text-sm">
-                            <TableHeader className="[&_tr]:border-none">
-                                <TableRow className="hover:bg-transparent border-none">
-                                    <TableHead className="px-4 h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)] first:rounded-tl-xl">Name</TableHead>
-                                    <TableHead className="px-4 h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)]">Email</TableHead>
-                                    <TableHead className="px-4 h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)]">Message</TableHead>
-                                    <TableHead className="px-4 h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)]">Submitted At</TableHead>
-                                    <TableHead className="px-4 h-10 tracking-wider text-[13px] text-right tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)] last:rounded-tr-xl">Actions</TableHead>
-                                </TableRow>
-                            </TableHeader>
-                            <TableBody className="[&_tr]:border-none">{renderIncomingRows()}</TableBody>
-                        </Table>
+
+                        <div className="space-y-4">
+                            <div>
+                        <Table className="table-fixed border-separate border-spacing-0 text-sm">
+                                    <TableHeader className="[&_tr]:border-none">
+                                        <TableRow className="hover:bg-transparent border-none">
+                                            <TableHead className="px-4 h-10 w-[180px] tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)] first:rounded-tl-xl">Name</TableHead>
+                                            <TableHead className="px-4 h-10 w-[240px] tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)]">Email</TableHead>
+                                            <TableHead className="px-4 h-10 w-[240px] tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)]">Role</TableHead>
+                                            <TableHead className="px-4 h-10 w-[140px] tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)]">Joined At</TableHead>
+                                            <TableHead className="px-4 h-10 w-[280px] tracking-wider text-[13px] text-right tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)] last:rounded-tr-xl">Actions</TableHead>
+                                        </TableRow>
+                                    </TableHeader>
+                                    <TableBody className="[&_tr]:border-none">{renderMemberRows()}</TableBody>
+                                </Table>
+                            </div>
+
+                            <div>
+                                <div className="h-10 px-4 bg-background flex items-center border-t border-[var(--tempo-border)] rounded-t-xl">
+                                    <h2 className="text-[13px] tracking-wider tempo-mono tempo-muted uppercase">Incoming Requests</h2>
+                                </div>
+                        <Table className="table-fixed border-separate border-spacing-0 text-sm">
+                                    <TableHeader className="[&_tr]:border-none">
+                                        <TableRow className="hover:bg-transparent border-none">
+                                    <TableHead className="px-4 h-10 w-[180px] tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)] first:rounded-tl-xl">Name</TableHead>
+                                    <TableHead className="px-4 h-10 w-[240px] tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)]">Email</TableHead>
+                                    <TableHead className="px-4 h-10 w-[240px] tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)]">Message</TableHead>
+                                    <TableHead className="px-4 h-10 w-[140px] tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)]">Submitted At</TableHead>
+                                            <TableHead className="px-4 h-10 w-[280px] tracking-wider text-[13px] text-right tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)] last:rounded-tr-xl">Actions</TableHead>
+                                        </TableRow>
+                                    </TableHeader>
+                                    <TableBody className="[&_tr]:border-none">{renderIncomingRows()}</TableBody>
+                                </Table>
+                            </div>
+                        </div>
                     </div>
-                </div>
-            </div>
-        </Layout>
+                </TooltipProvider>
+            </Layout>
+            <TransferOwnershipModal
+                open={Boolean(transferTargetMember)}
+                targetMember={transferTargetMember}
+                isSubmitting={transferingOwnership}
+                onOpenChange={(open) => {
+                    if (!open) setTransferTargetMember(null)
+                }}
+                onConfirm={() => void handleTransferOwnership()}
+            />
+        </>
     )
 }
