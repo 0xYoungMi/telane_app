@@ -10,6 +10,7 @@ import { Loader2 } from "lucide-react"
 import { cancelJoinRequest, JoinRequestResponse, listMyJoinRequests } from "@/lib/api/org"
 import { useOrgStore } from "@/stores/use-org-store"
 import { JoinOrgModal } from "@/components/orgs/join-org-modal"
+import { useToastStore } from "@/stores/toast-store"
 
 function formatDate(dateString: string | null | undefined): string {
     if (!dateString) return "-"
@@ -25,6 +26,7 @@ function formatDate(dateString: string | null | undefined): string {
 export default function JoinRequestsPage() {
     const router = useRouter()
     const { organizations, organizationsLoaded } = useOrgStore()
+    const pushToast = useToastStore((state) => state.pushToast)
     const initializedRef = useRef<boolean>(false)
     const [requests, setRequests] = useState<JoinRequestResponse[]>([])
     const [loading, setLoading] = useState<boolean>(false)
@@ -79,6 +81,11 @@ export default function JoinRequestsPage() {
             await loadMyRequests()
         } catch (error) {
             console.error("Failed to cancel join request:", error)
+            pushToast({
+                tone: "error",
+                title: "Failed to cancel request",
+                description: error instanceof Error ? error.message : "Please try again.",
+            })
         } finally {
             setActionInProgressId(null)
         }

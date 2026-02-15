@@ -220,6 +220,11 @@ export default function MembersPage() {
             await Promise.all([loadIncomingRequests(), loadMembers()])
         } catch (error) {
             console.error("Failed to approve request:", error)
+            pushToast({
+                tone: "error",
+                title: "Failed to approve request",
+                description: error instanceof Error ? error.message : "Please try again.",
+            })
         } finally {
             setRequestActionId(null)
             setRequestActionType(null)
@@ -236,6 +241,11 @@ export default function MembersPage() {
             await loadIncomingRequests()
         } catch (error) {
             console.error("Failed to reject request:", error)
+            pushToast({
+                tone: "error",
+                title: "Failed to reject request",
+                description: error instanceof Error ? error.message : "Please try again.",
+            })
         } finally {
             setRequestActionId(null)
             setRequestActionType(null)
