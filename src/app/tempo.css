@@ -302,3 +302,39 @@
 .tempo-status-error-soft {
   color: oklch(0.62 0.18 30);
 }
+
+
+/* -------------------------
+   Toast (tempo-like)
+   ------------------------- */
+.tempo-toast {
+  background: var(--tempo-surface);
+  color: var(--tempo-fg);
+  border: 1px solid var(--tempo-border);
+  border-radius: var(--tempo-radius-xl);
+}
+
+.tempo-toast-title {
+  font-size: 13px;
+  line-height: 1.1;
+  font-weight: 500;
+  color: var(--tempo-fg);
+}
+
+.tempo-toast-body {
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  color: var(--tempo-fg-muted);
+}
+
+.tempo-toast-success {
+  color: var(--tempo-success);
+}
+
+.tempo-toast-warning {
+  color: var(--tempo-warning);
+}
+
+.tempo-toast-error {
+  color: var(--tempo-error);
+}

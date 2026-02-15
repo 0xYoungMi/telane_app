@@ -5,6 +5,7 @@ import "./tempo.css"
 import { AuthProvider } from "@/components/auth/auth-provider"
 import { AppGuard } from "@/components/auth/app-guard"
 import { WalletProvider } from "@/components/wallet/wallet-provider"
+import { ToastViewport } from "@/components/common/toast-viewport"
 
 export const metadata: Metadata = {
   title: "Payrun",
@@ -25,6 +26,7 @@ export default function RootLayout({
             <AppGuard>
               {children}
             </AppGuard>
+            <ToastViewport />
           </WalletProvider>
         </AuthProvider>
       </body>

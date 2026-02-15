@@ -21,6 +21,7 @@ import { useOrgStore } from "@/stores/use-org-store"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { useAuth } from "@/components/auth/auth-provider"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
+import { useToastStore } from "@/stores/toast-store"
 
 function formatDate(dateString: string | null | undefined): string {
     if (!dateString) return "-"
@@ -37,6 +38,7 @@ export default function MembersPage() {
     const { currentOrgId, organizations } = useOrgStore()
     const orgList = organizations ?? []
     const { user } = useAuth()
+    const pushToast = useToastStore((state) => state.pushToast)
 
     const [members, setMembers] = useState<OrgMember[]>([])
     const [loadingMembers, setLoadingMembers] = useState<boolean>(false)
@@ -124,6 +126,11 @@ export default function MembersPage() {
             )
         } catch (error) {
             console.error("Failed to update member role:", error)
+            pushToast({
+                tone: "error",
+                title: "Failed to save role",
+                description: "Please try again.",
+            })
         } finally {
             setMemberSavingUserId(null)
             setEditingUserId(null)
@@ -141,6 +148,11 @@ export default function MembersPage() {
             setMembers((prev) => prev.filter((member) => member.userId !== targetUserId))
         } catch (error) {
             console.error("Failed to remove member:", error)
+            pushToast({
+                tone: "error",
+                title: "Failed to remove member",
+                description: "Please try again.",
+            })
         } finally {
             setMemberRemovingUserId(null)
             setConfirmRemoveUserId(null)
