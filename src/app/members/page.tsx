@@ -1,6 +1,7 @@
 "use client"
 
 import React, { useCallback, useEffect, useState } from "react"
+import dayjs from "dayjs"
 import { Layout } from "@/components/layout/layout"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -28,13 +29,7 @@ import { TransferOwnershipModal } from "@/components/orgs/transfer-ownership-mod
 
 function formatDate(dateString: string | null | undefined): string {
     if (!dateString) return "-"
-    return new Date(dateString).toLocaleDateString(undefined, {
-        year: "numeric",
-        month: "short",
-        day: "numeric",
-        hour: "2-digit",
-        minute: "2-digit",
-    })
+    return dayjs(dateString).format("YYYY年M月D日 HH:mm")
 }
 
 function TruncatedWithTooltip({
