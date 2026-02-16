@@ -16,6 +16,9 @@ import { Loader2 } from "lucide-react"
 import { ImportPayeesModal } from "@/components/payees/import-payees-modal"
 import { AddPayeeModal } from "@/components/payees/add-payee-modal"
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip"
+import { PaginationSimple } from "@/components/ui/pagination-simple"
+
+const PAYEES_PER_PAGE = 50
 
 function formatDate(dateString: string | null | undefined): string {
     if (!dateString) return "-"
@@ -27,6 +30,8 @@ export default function PayeesPage() {
     const pushToast = useToastStore((state) => state.pushToast)
     const [payees, setPayees] = useState<Payee[]>([])
     const [loading, setLoading] = useState(false)
+    const [currentPage, setCurrentPage] = useState(1)
+    const [totalPayees, setTotalPayees] = useState(0)
     const [editingAddress, setEditingAddress] = useState<string | null>(null)
     const [editingLabel, setEditingLabel] = useState("")
     const [savingAddress, setSavingAddress] = useState<string | null>(null)
@@ -42,9 +47,19 @@ export default function PayeesPage() {
 
     const canManagePayees = currentOrgRole === "owner" || currentOrgRole === "executor"
 
-    const refreshPayees = async (orgId: string) => {
-        const response = await listPayees(orgId)
+    useEffect(() => {
+        setCurrentPage(1)
+    }, [currentOrgId])
+
+    const refreshPayees = async (orgId: string, page: number = currentPage) => {
+        const offset = (page - 1) * PAYEES_PER_PAGE
+        const response = await listPayees({
+            orgId,
+            limit: PAYEES_PER_PAGE,
+            offset,
+        })
         setPayees(response.items)
+        setTotalPayees(response.total)
     }
 
     useEffect(() => {
@@ -53,19 +68,34 @@ export default function PayeesPage() {
         const load = async () => {
             if (!currentOrgId) {
                 setPayees([])
+                setTotalPayees(0)
+                setCurrentPage(1)
                 return
             }
 
             setLoading(true)
             try {
-                const response = await listPayees(currentOrgId)
-                if (!cancelled) {
-                    setPayees(response.items)
+                const offset = (currentPage - 1) * PAYEES_PER_PAGE
+                const response = await listPayees({
+                    orgId: currentOrgId,
+                    limit: PAYEES_PER_PAGE,
+                    offset,
+                })
+                if (cancelled) return
+
+                const totalPages = Math.max(1, Math.ceil((response.total || 0) / PAYEES_PER_PAGE))
+                if (response.total > 0 && currentPage > totalPages) {
+                    setCurrentPage(totalPages)
+                    return
                 }
+
+                setPayees(response.items)
+                setTotalPayees(response.total)
             } catch (error) {
                 console.error("Failed to fetch payees:", error)
                 if (!cancelled) {
                     setPayees([])
+                    setTotalPayees(0)
                     pushToast({
                         tone: "error",
                         title: "Failed to load payees",
@@ -81,7 +111,7 @@ export default function PayeesPage() {
         return () => {
             cancelled = true
         }
-    }, [currentOrgId, pushToast])
+    }, [currentOrgId, currentPage, pushToast])
 
     const startEdit = (payee: Payee) => {
         setEditingAddress(payee.address)
@@ -165,6 +195,9 @@ export default function PayeesPage() {
             setRemovingAddress(null)
         }
     }
+
+    const totalPages = Math.max(1, Math.ceil(totalPayees / PAYEES_PER_PAGE))
+    const shouldShowPagination = Boolean(currentOrgId) && totalPages > 1
 
     return (
         <Layout>
@@ -267,7 +300,7 @@ export default function PayeesPage() {
                                                         </div>
                                                         <CopyButton
                                                             value={payee.address}
-                                                            label="Copy payee address"
+                                                            ariaLabel="Copy payee address"
                                                             title="Copy payee address"
                                                         />
                                                     </div>
@@ -384,6 +417,24 @@ export default function PayeesPage() {
                                 )}
                                 </TableBody>
                             </Table>
+                            {shouldShowPagination ? (
+                                <div className="px-4">
+                                    <PaginationSimple
+                                        currentPage={currentPage}
+                                        totalPages={totalPages}
+                                        hasNext={currentPage < totalPages}
+                                        hasPrev={currentPage > 1}
+                                        onPageChange={setCurrentPage}
+                                        isLoading={loading}
+                                        rightContent={
+                                            <>
+                                                <span className="text-foreground/90">{totalPayees.toLocaleString()}</span>
+                                                <span className="tempo-muted ml-1">payees</span>
+                                            </>
+                                        }
+                                    />
+                                </div>
+                            ) : null}
                         </TooltipProvider>
                     
             </div>
@@ -393,7 +444,8 @@ export default function PayeesPage() {
                     isOpen={isImportModalOpen}
                     onClose={() => setIsImportModalOpen(false)}
                     onSuccess={async (created) => {
-                        await refreshPayees(currentOrgId)
+                        setCurrentPage(1)
+                        await refreshPayees(currentOrgId, 1)
                         pushToast({
                             tone: "success",
                             title: "Payees imported",
@@ -408,7 +460,8 @@ export default function PayeesPage() {
                     isOpen={isAddModalOpen}
                     onClose={() => setIsAddModalOpen(false)}
                     onSuccess={() => {
-                        void refreshPayees(currentOrgId)
+                        setCurrentPage(1)
+                        void refreshPayees(currentOrgId, 1)
                         pushToast({
                             tone: "success",
                             title: "Payee created",

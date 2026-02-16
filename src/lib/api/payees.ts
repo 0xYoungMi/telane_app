@@ -18,8 +18,9 @@ export interface Payee {
 export interface ListPayeesResponse {
     items: Payee[]
     limit: number
-    offset?: number
+    offset: number
     hasMore: boolean
+    total: number
 }
 
 export interface CreatePayeeItemInput {
@@ -44,8 +45,6 @@ export interface UpdatePayeeItemInput {
     label?: string
     tags?: string[]
     metadata?: Record<string, unknown>
-    isActive?: boolean
-    disabledReason?: string
 }
 
 export interface UpdatePayeesPayload {
@@ -68,11 +67,20 @@ export interface DeletePayeesResponse {
     deleted: number
 }
 
-export async function listPayees(orgId: string): Promise<ListPayeesResponse> {
+export async function listPayees(params: {
+    orgId: string
+    limit?: number
+    offset?: number
+}): Promise<ListPayeesResponse> {
+    const { orgId, limit, offset } = params
     return requestOnce(
-        `listPayees:${orgId}`,
+        `listPayees:${orgId}:${limit ?? 50}:${offset ?? 0}`,
         () => apiClient.get<ListPayeesResponse>('/payees', {
-            params: { orgId }
+            params: {
+                orgId,
+                limit,
+                offset,
+            }
         }),
     )
 }
