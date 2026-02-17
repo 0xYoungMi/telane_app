@@ -219,3 +219,58 @@ export async function transferOrganizationOwnership(
         targetUserId,
     })
 }
+
+export interface OrgSupportedToken {
+    id: string
+    orgId: string
+    chainId: number
+    symbol: string
+    address: string
+    decimals: number
+    name?: string
+    isActive: boolean
+    createdBy?: string
+    createdAt: string
+    updatedAt: string
+}
+
+export interface OrgSupportedTokensPaginatedResponse {
+    items: OrgSupportedToken[]
+    limit: number
+    offset: number
+    hasMore: boolean
+}
+
+export interface AddOrgSupportedTokenPayload {
+    chainId: number
+    symbol: string
+    tokenAddress: string
+    decimals: number
+    name?: string
+}
+
+export async function listOrgSupportedTokens(
+    orgId: string,
+    params?: { limit?: number; offset?: number },
+): Promise<OrgSupportedTokensPaginatedResponse> {
+    return apiClient.get<OrgSupportedTokensPaginatedResponse>(`/organizations/${orgId}/supported-tokens`, {
+        params: {
+            limit: params?.limit,
+            offset: params?.offset,
+        },
+    })
+}
+
+export async function addOrgSupportedToken(
+    orgId: string,
+    payload: AddOrgSupportedTokenPayload,
+): Promise<OrgSupportedToken> {
+    return apiClient.post<OrgSupportedToken>(`/organizations/${orgId}/supported-tokens`, payload)
+}
+
+export async function removeOrgSupportedToken(
+    orgId: string,
+    tokenId: string,
+): Promise<OrgSupportedToken> {
+    return apiClient.delete<OrgSupportedToken>(`/organizations/${orgId}/supported-tokens/${tokenId}`)
+}
