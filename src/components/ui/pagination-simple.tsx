@@ -34,7 +34,7 @@ export function PaginationSimple({
                     onClick={() => onPageChange(1)}
                     disabled={isFirstDisabled}
                 >
-                    <svg viewBox="0 0 24 24" width="1.2em" height="1.2em" className="size-[14px]"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="m17 18l-6-6l6-6M7 6v12"></path></svg>
+                    <svg viewBox="0 0 24 24" width="1.2em" height="1.2em" className="size-[14px]"><path fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="m17 18l-6-6l6-6M7 6v12"></path></svg>
                     <span className="sr-only">First page</span>
                 </Button>
                 <Button
@@ -44,7 +44,7 @@ export function PaginationSimple({
                     onClick={() => onPageChange(currentPage - 1)}
                     disabled={!hasPrev || isLoading}
                 >
-                    <svg viewBox="0 0 24 24" width="1.2em" height="1.2em" className="size-[14px]"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="m15 18l-6-6l6-6"></path></svg>
+                    <svg viewBox="0 0 24 24" width="1.2em" height="1.2em" className="size-[14px]"><path fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="m15 18l-6-6l6-6"></path></svg>
                     <span className="sr-only">Previous page</span>
                 </Button>
                 <div className="px-2 text-[12px] leading-none">
@@ -60,7 +60,7 @@ export function PaginationSimple({
                     onClick={() => onPageChange(currentPage + 1)}
                     disabled={!hasNext || isLoading}
                 >
-                    <svg viewBox="0 0 24 24" width="1.2em" height="1.2em" className="size-[14px]"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="m9 18l6-6l-6-6"></path></svg>
+                    <svg viewBox="0 0 24 24" width="1.2em" height="1.2em" className="size-[14px]"><path fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="m9 18l6-6l-6-6"></path></svg>
                     <span className="sr-only">Next page</span>
                 </Button>
                 <Button
@@ -70,7 +70,7 @@ export function PaginationSimple({
                     onClick={() => normalizedTotalPages && onPageChange(normalizedTotalPages)}
                     disabled={isLastDisabled}
                 >
-                    <svg viewBox="0 0 24 24" width="1.2em" height="1.2em" className="size-[14px]"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="m7 18l6-6l-6-6m10 0v12"></path></svg>
+                    <svg viewBox="0 0 24 24" width="1.2em" height="1.2em" className="size-[14px]"><path fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="m7 18l6-6l-6-6m10 0v12"></path></svg>
                     <span className="sr-only">Last page</span>
                 </Button>
             </div>

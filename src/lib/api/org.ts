@@ -58,7 +58,7 @@ export interface OrganizationLookupResponse {
     id: string
     name: string
     slug: string
-    status: 'active' | 'suspended' | 'banned'
+    status: 'active' | 'suspended' | 'deleted'
     createdAt: string
     plan: 'free' | 'pro' | 'unlimited'
     joinEligibility: {
@@ -220,6 +220,10 @@ export async function transferOrganizationOwnership(
     })
 }
 
+export async function deleteOrganization(orgId: string): Promise<void> {
+    await apiClient.delete(`/organizations/${orgId}`)
+}
+
 export interface OrgSupportedToken {
     id: string
     orgId: string
@@ -273,4 +277,48 @@ export async function removeOrgSupportedToken(
     tokenId: string,
 ): Promise<OrgSupportedToken> {
     return apiClient.delete<OrgSupportedToken>(`/organizations/${orgId}/supported-tokens/${tokenId}`)
+}
+
+export interface OrgSpendingLimitResponse {
+    runLimit: string | null
+    itemLimit: string | null
+}
+
+export interface UpdateOrgSpendingLimitPayload {
+    runLimit?: string | null
+    itemLimit?: string | null
+}
+
+export interface OrgPolicyTogglesResponse {
+    spendingLimit: boolean
+    assetAllowlist: boolean
+    addressAllowlist: boolean
+}
+
+export interface UpdateOrgPolicyTogglesPayload {
+    spendingLimit?: boolean
+    assetAllowlist?: boolean
+    addressAllowlist?: boolean
+}
+
+export async function getOrgSpendingLimit(orgId: string): Promise<OrgSpendingLimitResponse> {
+    return apiClient.get<OrgSpendingLimitResponse>(`/organizations/${orgId}/spending-limit`)
+}
+
+export async function updateOrgSpendingLimit(
+    orgId: string,
+    payload: UpdateOrgSpendingLimitPayload,
+): Promise<OrgSpendingLimitResponse> {
+    return apiClient.patch<OrgSpendingLimitResponse>(`/organizations/${orgId}/spending-limit`, payload)
+}
+
+export async function getOrgPolicyToggles(orgId: string): Promise<OrgPolicyTogglesResponse> {
+    return apiClient.get<OrgPolicyTogglesResponse>(`/organizations/${orgId}/policy-toggles`)
+}
+
+export async function updateOrgPolicyToggles(
+    orgId: string,
+    payload: UpdateOrgPolicyTogglesPayload,
+): Promise<OrgPolicyTogglesResponse> {
+    return apiClient.patch<OrgPolicyTogglesResponse>(`/organizations/${orgId}/policy-toggles`, payload)
 }

@@ -15,7 +15,6 @@ import {
     Organization,
     rejectJoinRequest,
     removeOrganizationMember,
-    transferOrganizationOwnership,
     Role,
     updateOrganizationMemberRole,
 } from "@/lib/api/org"
@@ -25,7 +24,6 @@ import { useAuth } from "@/components/auth/auth-provider"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip"
 import { useToastStore } from "@/stores/toast-store"
-import { TransferOwnershipModal } from "@/components/orgs/transfer-ownership-modal"
 
 function formatDate(dateString: string | null | undefined): string {
     if (!dateString) return "-"
@@ -67,8 +65,6 @@ export default function MembersPage() {
     const [confirmRemoveUserId, setConfirmRemoveUserId] = useState<string | null>(null)
     const [memberSavingUserId, setMemberSavingUserId] = useState<string | null>(null)
     const [memberRemovingUserId, setMemberRemovingUserId] = useState<string | null>(null)
-    const [transferTargetMember, setTransferTargetMember] = useState<OrgMember | null>(null)
-    const [transferingOwnership, setTransferingOwnership] = useState<boolean>(false)
 
     const [incomingRequests, setIncomingRequests] = useState<JoinRequestResponse[]>([])
     const [loadingIncoming, setLoadingIncoming] = useState<boolean>(false)
@@ -177,31 +173,6 @@ export default function MembersPage() {
         } finally {
             setMemberRemovingUserId(null)
             setConfirmRemoveUserId(null)
-        }
-    }
-
-    const handleTransferOwnership = async () => {
-        if (!currentOrgId || !transferTargetMember || transferingOwnership) return
-
-        setTransferingOwnership(true)
-        try {
-            await transferOrganizationOwnership(currentOrgId, transferTargetMember.userId)
-            await loadMembers()
-            setTransferTargetMember(null)
-            pushToast({
-                tone: "success",
-                title: "Ownership transferred",
-                description: "Organization owner has been updated.",
-            })
-        } catch (error) {
-            console.error("Failed to transfer ownership:", error)
-            pushToast({
-                tone: "error",
-                title: "Failed to transfer ownership",
-                description: "This action is not available yet.",
-            })
-        } finally {
-            setTransferingOwnership(false)
         }
     }
 
@@ -448,15 +419,6 @@ export default function MembersPage() {
                                                     >
                                                         Remove
                                                     </Button>
-                                                    <Button
-                                                        variant="ghost"
-                                                        size="sm"
-                                                        disabled={isRemoving}
-                                                        onClick={() => setTransferTargetMember(member)}
-                                                        className="h-7 px-2 text-[11px] tempo-mono tempo-muted tempo-border rounded-sm hover:bg-muted/30 cursor-pointer"
-                                                    >
-                                                        Transfer Owner
-                                                    </Button>
                                                 </>
                                             )}
                                         </>
@@ -692,15 +654,6 @@ export default function MembersPage() {
                     </div>
                 </TooltipProvider>
             </Layout>
-            <TransferOwnershipModal
-                open={Boolean(transferTargetMember)}
-                targetMember={transferTargetMember}
-                isSubmitting={transferingOwnership}
-                onOpenChange={(open) => {
-                    if (!open) setTransferTargetMember(null)
-                }}
-                onConfirm={() => void handleTransferOwnership()}
-            />
         </>
     )
 }
