@@ -76,14 +76,13 @@ const HIDDEN_CAPABILITY_KEYS = new Set([
 
 export default function SettingsPage() {
     const router = useRouter()
-    const { currentOrgId, organizations, organizationsLoaded, refreshOrganizations } = useOrgStore()
+    const { currentOrgId, organizations, refreshOrganizations } = useOrgStore()
     const { billingSnapshot, billingLoaded } = useBillingStore()
     const pushToast = useToastStore((state) => state.pushToast)
 
     const currentOrg = organizations.find((org) => org.id === currentOrgId)
     const isOwner = currentOrg?.role === "owner"
-    const loadingGeneral = !organizationsLoaded
-    const loadingBilling = organizationsLoaded && !!currentOrgId && !billingLoaded
+    const loadingOverview = Boolean(currentOrgId) && !billingLoaded
     const [spendingLimitEnabled, setSpendingLimitEnabled] = useState(false)
     const [runSpendingLimit, setRunSpendingLimit] = useState("0")
     const [itemSpendingLimit, setItemSpendingLimit] = useState("0")
@@ -105,12 +104,12 @@ export default function SettingsPage() {
     const settingsRequestIdRef = useRef(0)
 
     const renderGeneralValue = (value: string | null | undefined, className = "") => {
-        if (loadingGeneral) return <Skeleton className="h-5 w-[220px]" />
+        if (loadingOverview) return <Skeleton className="h-5 w-[220px]" />
         return <span className={className}>{value && value.length > 0 ? value : "—"}</span>
     }
 
     const renderBillingValue = (value: string | null | undefined, className = "") => {
-        if (loadingBilling) return <Skeleton className="h-5 w-[180px]" />
+        if (loadingOverview) return <Skeleton className="h-5 w-[180px]" />
         return <span className={className}>{value && value.length > 0 ? value : "—"}</span>
     }
 
@@ -156,6 +155,7 @@ export default function SettingsPage() {
     const canUseSpendingLimit = currentPlan === "pro" || currentPlan === "unlimited"
     const canUseAssetAllowlist = currentPlan === "unlimited"
     const canUseAddressAllowlist = currentPlan === "unlimited"
+    const canUseOwnershipTransfer = currentPlan !== "free"
 
     const effectiveSpendingLimitEnabled = canUseSpendingLimit && spendingLimitEnabled
     const effectiveAssetAllowlistEnabled = canUseAssetAllowlist && assetAllowlistEnabled
@@ -337,7 +337,7 @@ export default function SettingsPage() {
     }
 
     const openTransferModal = () => {
-        if (!currentOrgId || !isOwner) return
+        if (!currentOrgId || !isOwner || !canUseOwnershipTransfer) return
         setTransferModalOpen(true)
         void loadTransferCandidates()
     }
@@ -421,14 +421,26 @@ export default function SettingsPage() {
         return renderCapabilityValue(value, key)
     }
 
-    const isCurrentPlanColumn = (plan: PlanKey) => !loadingBilling && plan === currentPlan
+    const renderRunsUsageValue = () => {
+        const used = billingSnapshot?.quotaUsage?.runs
+        const maxRuns = billingSnapshot?.capabilities?.["quota:max_runs_per_month"]
+        if (typeof used !== "number" || typeof maxRuns !== "number") {
+            return "—"
+        }
+        if (maxRuns === -1) {
+            return `${used} / Unlimited`
+        }
+        return `${used} / ${maxRuns}`
+    }
+
+    const isCurrentPlanColumn = (plan: PlanKey) => !loadingOverview && plan === currentPlan
     const currentPlanColumnClass = (plan: PlanKey) =>
         isCurrentPlanColumn(plan) ? "bg-muted/30 border-x border-[var(--tempo-border)]" : ""
 
     return (
         <Layout>
             <div className="space-y-4">
-                <div className="h-14 flex items-center justify-between px-4 bg-background">
+                <div className="h-14 flex items-center justify-between px-4 pt-4 bg-background">
                     <h1 className="tempo-text-card-title">Settings</h1>
                     <div className="flex items-center gap-3">
                         <Button variant="outline" className="tempo-btn cursor-pointer" disabled>
@@ -439,20 +451,20 @@ export default function SettingsPage() {
 
                 <div>
                     <div className="h-10 px-4 bg-background flex items-center border-t border-[var(--tempo-border)] rounded-t-xl">
-                        <h2 className="text-[13px] tracking-wider tempo-mono tempo-muted uppercase">General</h2>
+                        <h2 className="text-[13px] tracking-wider tempo-mono tempo-muted uppercase">General & Plan</h2>
                     </div>
                     <Table className="table-fixed border-separate border-spacing-0 text-sm">
-                        <TableHeader className="[&_tr]:border-none">
+                        {/* <TableHeader className="[&_tr]:border-none">
                             <TableRow className="hover:bg-transparent border-none">
                                 <TableHead className="px-4 h-10 w-[260px] tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)] first:rounded-tl-xl">Field</TableHead>
                                 <TableHead className="px-4 h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)] last:rounded-tr-xl">Value</TableHead>
                             </TableRow>
-                        </TableHeader>
+                        </TableHeader> */}
                         <TableBody className="[&_tr]:border-none">
                             <TableRow className="h-14 border-none hover:bg-transparent">
                                 <TableCell className="px-4 text-[13px] tempo-mono tempo-muted border-t border-[var(--tempo-border)] first:rounded-tl-xl">Organization Name</TableCell>
                                 <TableCell className="px-4 border-t border-[var(--tempo-border)] last:rounded-tr-xl">
-                                    {loadingGeneral ? (
+                                    {loadingOverview ? (
                                         <Skeleton className="h-5 w-[220px]" />
                                     ) : (
                                         <div className="inline-flex items-center gap-2 max-w-full">
@@ -467,7 +479,7 @@ export default function SettingsPage() {
                             <TableRow className="h-14 border-none hover:bg-transparent">
                                 <TableCell className="px-4 text-[13px] tempo-mono tempo-muted border-t border-dashed border-[var(--tempo-border)]">Slug</TableCell>
                                 <TableCell className="px-4 tempo-mono tabular-nums border-t border-dashed border-[var(--tempo-border)]">
-                                    {loadingGeneral ? (
+                                    {loadingOverview ? (
                                         <Skeleton className="h-5 w-[220px]" />
                                     ) : (
                                         <div className="inline-flex items-center gap-2 max-w-full">
@@ -485,32 +497,16 @@ export default function SettingsPage() {
                                     {renderGeneralValue(currentOrg?.id, "tempo-mono tabular-nums tempo-muted")}
                                 </TableCell>
                             </TableRow>
-                        </TableBody>
-                    </Table>
-                </div>
-
-                <div>
-                    <div className="h-10 px-4 bg-background flex items-center border-t border-[var(--tempo-border)] rounded-t-xl">
-                        <h2 className="text-[13px] tracking-wider tempo-mono tempo-muted uppercase">Plan & Billing</h2>
-                    </div>
-                    <Table className="table-fixed border-separate border-spacing-0 text-sm">
-                        <TableHeader className="[&_tr]:border-none">
-                            <TableRow className="hover:bg-transparent border-none">
-                                <TableHead className="px-4 h-10 w-[260px] tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)] first:rounded-tl-xl">Field</TableHead>
-                                <TableHead className="px-4 h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)] last:rounded-tr-xl">Value</TableHead>
-                            </TableRow>
-                        </TableHeader>
-                        <TableBody className="[&_tr]:border-none">
                             <TableRow className="h-14 border-none hover:bg-transparent">
-                                <TableCell className="px-4 text-[13px] tempo-mono tempo-muted border-t border-[var(--tempo-border)] first:rounded-tl-xl">Plan</TableCell>
-                                <TableCell className="px-4 uppercase border-t border-[var(--tempo-border)] last:rounded-tr-xl">
+                                <TableCell className="px-4 text-[13px] tempo-mono tempo-muted border-t border-dashed border-[var(--tempo-border)]">Plan</TableCell>
+                                <TableCell className="px-4 uppercase border-t border-dashed border-[var(--tempo-border)]">
                                     {renderBillingValue(billingSnapshot?.plan, "uppercase")}
                                 </TableCell>
                             </TableRow>
                             <TableRow className="h-14 border-none hover:bg-transparent">
                                 <TableCell className="px-4 text-[13px] tempo-mono tempo-muted border-t border-dashed border-[var(--tempo-border)]">Period</TableCell>
                                 <TableCell className="px-4 tempo-muted tempo-mono tabular-nums border-t border-dashed border-[var(--tempo-border)]">
-                                    {loadingBilling ? (
+                                    {loadingOverview ? (
                                         <Skeleton className="h-5 w-[260px]" />
                                     ) : (
                                         `${formatDateTime(billingSnapshot?.period?.start)} ~ ${formatDateTime(billingSnapshot?.period?.end)}`
@@ -520,7 +516,7 @@ export default function SettingsPage() {
                             <TableRow className="h-14 border-none hover:bg-transparent">
                                 <TableCell className="px-4 text-[13px] tempo-mono tempo-muted border-t border-dashed border-[var(--tempo-border)]">Runs Usage</TableCell>
                                 <TableCell className="px-4 tempo-muted tempo-mono tabular-nums border-t border-dashed border-[var(--tempo-border)]">
-                                    {loadingBilling ? <Skeleton className="h-5 w-[120px]" /> : `${billingSnapshot?.quotaUsage?.runs ?? "—"}`}
+                                    {loadingOverview ? <Skeleton className="h-5 w-[180px]" /> : renderRunsUsageValue()}
                                 </TableCell>
                             </TableRow>
                         </TableBody>
@@ -541,63 +537,63 @@ export default function SettingsPage() {
                             </TableRow>
                         </TableHeader>
                         <TableBody className="[&_tr]:border-none">
-                            {loadingBilling
+                            {loadingOverview
                                 ? Array.from({ length: 8 }).map((_, index) => (
-                                      <TableRow key={`capability-skeleton-${index}`} className="h-14 border-none hover:bg-transparent">
-                                          <TableCell
-                                              className={`px-4 ${index === 0 ? "border-t border-[var(--tempo-border)] first:rounded-tl-xl" : "border-t border-dashed border-[var(--tempo-border)]"}`}
-                                          >
-                                              <Skeleton className="h-4 w-[320px]" />
-                                          </TableCell>
-                                          <TableCell
-                                              className={`px-4 text-center ${index === 0 ? "border-t border-[var(--tempo-border)]" : "border-t border-dashed border-[var(--tempo-border)]"} ${currentPlanColumnClass("free")}`}
-                                          >
-                                              <Skeleton className="mx-auto h-4 w-[40px]" />
-                                          </TableCell>
-                                          <TableCell
-                                              className={`px-4 text-center ${index === 0 ? "border-t border-[var(--tempo-border)]" : "border-t border-dashed border-[var(--tempo-border)]"} ${currentPlanColumnClass("pro")}`}
-                                          >
-                                              <Skeleton className="mx-auto h-4 w-[40px]" />
-                                          </TableCell>
-                                          <TableCell
-                                              className={`px-4 text-center ${index === 0 ? "border-t border-[var(--tempo-border)] last:rounded-tr-xl" : "border-t border-dashed border-[var(--tempo-border)]"} ${currentPlanColumnClass("unlimited")}`}
-                                          >
-                                              <Skeleton className="mx-auto h-4 w-[40px]" />
-                                          </TableCell>
-                                      </TableRow>
-                                  ))
+                                    <TableRow key={`capability-skeleton-${index}`} className="h-14 border-none hover:bg-transparent">
+                                        <TableCell
+                                            className={`px-4 ${index === 0 ? "border-t border-[var(--tempo-border)] first:rounded-tl-xl" : "border-t border-dashed border-[var(--tempo-border)]"}`}
+                                        >
+                                            <Skeleton className="h-4 w-[320px]" />
+                                        </TableCell>
+                                        <TableCell
+                                            className={`px-4 text-center ${index === 0 ? "border-t border-[var(--tempo-border)]" : "border-t border-dashed border-[var(--tempo-border)]"} ${currentPlanColumnClass("free")}`}
+                                        >
+                                            <Skeleton className="mx-auto h-4 w-[40px]" />
+                                        </TableCell>
+                                        <TableCell
+                                            className={`px-4 text-center ${index === 0 ? "border-t border-[var(--tempo-border)]" : "border-t border-dashed border-[var(--tempo-border)]"} ${currentPlanColumnClass("pro")}`}
+                                        >
+                                            <Skeleton className="mx-auto h-4 w-[40px]" />
+                                        </TableCell>
+                                        <TableCell
+                                            className={`px-4 text-center ${index === 0 ? "border-t border-[var(--tempo-border)] last:rounded-tr-xl" : "border-t border-dashed border-[var(--tempo-border)]"} ${currentPlanColumnClass("unlimited")}`}
+                                        >
+                                            <Skeleton className="mx-auto h-4 w-[40px]" />
+                                        </TableCell>
+                                    </TableRow>
+                                ))
                                 : capabilityEntries.length === 0
-                                  ? (
-                                      <TableRow className="h-14 border-none hover:bg-transparent">
-                                          <TableCell className="px-4 border-t border-[var(--tempo-border)] first:rounded-tl-xl last:rounded-tr-xl" colSpan={4}>
-                                              <span className="tempo-muted">No capabilities available.</span>
-                                          </TableCell>
-                                      </TableRow>
-                                  )
-                                  : capabilityEntries.map(([key], index) => (
-                                      <TableRow key={key} className="h-14 border-none hover:bg-transparent">
-                                          <TableCell
-                                              className={`px-4 ${index === 0 ? "border-t border-[var(--tempo-border)] first:rounded-tl-xl" : "border-t border-dashed border-[var(--tempo-border)]"}`}
-                                          >
-                                              {capabilityLabelMap[key] || key}
-                                          </TableCell>
-                                          <TableCell
-                                              className={`px-4 text-center ${index === 0 ? "border-t border-[var(--tempo-border)]" : "border-t border-dashed border-[var(--tempo-border)]"} ${currentPlanColumnClass("free")}`}
-                                          >
-                                              {renderPlanCapabilityValue(key, "free")}
-                                          </TableCell>
-                                          <TableCell
-                                              className={`px-4 text-center ${index === 0 ? "border-t border-[var(--tempo-border)]" : "border-t border-dashed border-[var(--tempo-border)]"} ${currentPlanColumnClass("pro")}`}
-                                          >
-                                              {renderPlanCapabilityValue(key, "pro")}
-                                          </TableCell>
-                                          <TableCell
-                                              className={`px-4 text-center ${index === 0 ? "border-t border-[var(--tempo-border)] last:rounded-tr-xl" : "border-t border-dashed border-[var(--tempo-border)]"} ${currentPlanColumnClass("unlimited")}`}
-                                          >
-                                              {renderPlanCapabilityValue(key, "unlimited")}
-                                          </TableCell>
-                                      </TableRow>
-                                  ))}
+                                    ? (
+                                        <TableRow className="h-14 border-none hover:bg-transparent">
+                                            <TableCell className="px-4 border-t border-[var(--tempo-border)] first:rounded-tl-xl last:rounded-tr-xl" colSpan={4}>
+                                                <span className="tempo-muted">No capabilities available.</span>
+                                            </TableCell>
+                                        </TableRow>
+                                    )
+                                    : capabilityEntries.map(([key], index) => (
+                                        <TableRow key={key} className="h-14 border-none hover:bg-transparent">
+                                            <TableCell
+                                                className={`px-4 ${index === 0 ? "border-t border-[var(--tempo-border)] first:rounded-tl-xl" : "border-t border-dashed border-[var(--tempo-border)]"}`}
+                                            >
+                                                {capabilityLabelMap[key] || key}
+                                            </TableCell>
+                                            <TableCell
+                                                className={`px-4 text-center ${index === 0 ? "border-t border-[var(--tempo-border)]" : "border-t border-dashed border-[var(--tempo-border)]"} ${currentPlanColumnClass("free")}`}
+                                            >
+                                                {renderPlanCapabilityValue(key, "free")}
+                                            </TableCell>
+                                            <TableCell
+                                                className={`px-4 text-center ${index === 0 ? "border-t border-[var(--tempo-border)]" : "border-t border-dashed border-[var(--tempo-border)]"} ${currentPlanColumnClass("pro")}`}
+                                            >
+                                                {renderPlanCapabilityValue(key, "pro")}
+                                            </TableCell>
+                                            <TableCell
+                                                className={`px-4 text-center ${index === 0 ? "border-t border-[var(--tempo-border)] last:rounded-tr-xl" : "border-t border-dashed border-[var(--tempo-border)]"} ${currentPlanColumnClass("unlimited")}`}
+                                            >
+                                                {renderPlanCapabilityValue(key, "unlimited")}
+                                            </TableCell>
+                                        </TableRow>
+                                    ))}
                         </TableBody>
                     </Table>
                 </div>
@@ -607,11 +603,6 @@ export default function SettingsPage() {
                         <h2 className="text-[13px] tracking-wider tempo-mono tempo-muted uppercase">Organization Controls</h2>
                     </div>
                     <Table className="table-fixed border-separate border-spacing-0 text-sm">
-                        <TableHeader className="[&_tr]:border-none">
-                            <TableRow className="hover:bg-transparent border-none">
-                                <TableHead className="px-4 h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)] first:rounded-tl-xl last:rounded-tr-xl">Control</TableHead>
-                            </TableRow>
-                        </TableHeader>
                         <TableBody className="[&_tr]:border-none">
                             <TableRow className="h-16 border-none hover:bg-transparent">
                                 <TableCell className="px-4 border-t border-[var(--tempo-border)] first:rounded-tl-xl last:rounded-tr-xl">
@@ -786,7 +777,7 @@ export default function SettingsPage() {
                                         <Button
                                             variant="outline"
                                             className="tempo-btn cursor-pointer shrink-0"
-                                            disabled={!isOwner || !currentOrgId}
+                                            disabled={!isOwner || !currentOrgId || !canUseOwnershipTransfer}
                                             onClick={openTransferModal}
                                         >
                                             Transfer
