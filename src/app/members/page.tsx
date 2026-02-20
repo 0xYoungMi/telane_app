@@ -279,7 +279,16 @@ export default function MembersPage() {
                         <TableCell
                             className={`w-[180px] px-4 text-[13px] text-foreground/85 truncate ${borderClass} ${isFirstRow ? "first:rounded-tl-xl" : ""}`}
                         >
-                            <TruncatedWithTooltip value={member.name ?? "Unknown User"} />
+                            <div className="inline-flex items-center gap-1 min-w-0 max-w-full">
+                                <span className="truncate" title={member.name ?? "Unknown User"}>
+                                    {member.name ?? "Unknown User"}
+                                </span>
+                                {isSelf ? (
+                                    <span className="inline-flex h-4 items-center rounded-sm border border-[var(--tempo-border)] px-1 text-[9px] uppercase tracking-wide tempo-mono tempo-muted shrink-0">
+                                        You
+                                    </span>
+                                ) : null}
+                            </div>
                         </TableCell>
                         <TableCell
                             className={`w-[240px] px-4 text-[13px] tempo-mono tempo-muted truncate ${borderClass}`}

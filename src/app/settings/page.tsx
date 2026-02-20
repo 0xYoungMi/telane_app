@@ -439,8 +439,8 @@ export default function SettingsPage() {
 
     return (
         <Layout>
-            <div className="space-y-4">
-                <div className="h-14 flex items-center justify-between px-4 pt-4 bg-background">
+            <div>
+                <div className="h-14 flex items-center justify-between px-4 bg-background">
                     <h1 className="tempo-text-card-title">Settings</h1>
                     <div className="flex items-center gap-3">
                         <Button variant="outline" className="tempo-btn cursor-pointer" disabled>

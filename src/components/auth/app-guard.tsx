@@ -14,6 +14,7 @@ export function AppGuard({ children }: { children: React.ReactNode }) {
     const router = useRouter()
     const pathname = usePathname()
     const lastBackgroundSyncAtRef = useRef<number>(0)
+    const autoRedirectedToJoinRef = useRef<boolean>(false)
     const [isBootstrapping, setIsBootstrapping] = useState(false)
     const bootstrappedUserIdRef = useRef<string | null>(null)
     const [bootstrappedUserId, setBootstrappedUserId] = useState<string | null>(null)
@@ -26,11 +27,6 @@ export function AppGuard({ children }: { children: React.ReactNode }) {
         && organizationCount === 0
         && requestCount > 0
         && pathname !== "/join-requests"
-    const shouldRedirectToHomeFromJoinRequests =
-        !!user
-        && !isBootstrapping
-        && organizationCount > 0
-        && pathname === "/join-requests"
     const shouldShowOnboarding =
         !!user
         && !isBootstrapping
@@ -114,6 +110,12 @@ export function AppGuard({ children }: { children: React.ReactNode }) {
     }, [loading, user, pathname, refreshOrganizations, refreshRequests])
 
     useEffect(() => {
+        if (pathname !== "/join-requests") {
+            autoRedirectedToJoinRef.current = false
+        }
+    }, [pathname])
+
+    useEffect(() => {
         if (!loading) {
             // If not authenticated and not on login page, redirect to login
             if (!user && pathname !== "/login") {
@@ -126,13 +128,21 @@ export function AppGuard({ children }: { children: React.ReactNode }) {
             }
 
             if (shouldRedirectToJoinRequests) {
+                autoRedirectedToJoinRef.current = true
                 router.replace("/join-requests")
             }
-            if (shouldRedirectToHomeFromJoinRequests) {
+            if (
+                autoRedirectedToJoinRef.current
+                && !!user
+                && !isBootstrapping
+                && organizationCount > 0
+                && pathname === "/join-requests"
+            ) {
+                autoRedirectedToJoinRef.current = false
                 router.replace("/")
             }
         }
-    }, [user, loading, pathname, router, shouldRedirectToJoinRequests, shouldRedirectToHomeFromJoinRequests])
+    }, [user, loading, pathname, router, shouldRedirectToJoinRequests, isBootstrapping, organizationCount])
 
     // Show loading state while checking authentication or bootstrapping app data
     if (loading || isBootstrapping || shouldBlockForInitialBootstrap) {
@@ -168,10 +178,6 @@ export function AppGuard({ children }: { children: React.ReactNode }) {
     if (shouldRedirectToJoinRequests) {
         return null
     }
-    if (shouldRedirectToHomeFromJoinRequests) {
-        return null
-    }
-
     if (shouldShowOnboarding) {
         return (
             <OnboardingModal
