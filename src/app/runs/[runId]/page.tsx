@@ -677,7 +677,7 @@ export default function RunDetailPage() {
     if (!runId || !currentOrgId || loading) {
         return (
             <Layout>
-                <div className="p-6">
+                <div className="pt-6 px-4">
                     {/* Header & Actions Skeleton */}
                     <div className="flex flex-col gap-6 mb-6">
                         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
@@ -694,7 +694,7 @@ export default function RunDetailPage() {
                     </div>
 
                     {/* Flat Grid Layout Skeleton */}
-                    <div className="grid grid-cols-1 md:grid-cols-4 gap-8 -mx-6 p-6 tempo-t-border rounded-t-xl">
+                    <div className="grid grid-cols-1 md:grid-cols-4 gap-8 -mx-4 py-4 px-4 tempo-t-border rounded-t-xl">
                         {[...Array(4)].map((_, i) => (
                             <div key={i} className="space-y-5">
                                 <Skeleton className="h-4 w-20" />
@@ -711,7 +711,7 @@ export default function RunDetailPage() {
                     </div>
 
                     {/* Timeline Skeleton */}
-                    <div className="-mx-6 p-6 tempo-t-border rounded-t-xl">
+                    <div className="-mx-4 py-4 px-4 tempo-t-border rounded-t-xl">
                         <Skeleton className="h-4 w-20 mb-8" />
                         <div className="relative mx-4 mt-8">
                             <div className="flex justify-between">
@@ -727,7 +727,7 @@ export default function RunDetailPage() {
                     </div>
 
                     {/* Items Skeleton */}
-                    <div className="space-y-4 -mx-6 p-6 tempo-t-border rounded-t-xl">
+                    <div className="space-y-4 -mx-4 py-4 px-4 tempo-t-border rounded-t-xl">
                         <div className="flex justify-between items-center">
                             <div className="space-y-1">
                                 <Skeleton className="h-4 w-16" />
@@ -740,25 +740,25 @@ export default function RunDetailPage() {
                                 <Skeleton className="h-8 w-24" />
                             </div>
                         </div>
-                        <div className="-mx-6">
+                        <div className="-mx-4">
                             <Table className="border-separate border-spacing-0">
                                 <TableHeader className="[&_tr]:border-none">
                                     <TableRow className="hover:bg-transparent border-none">
-                                        <TableHead className="w-[72px] h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background pl-6 border-t border-b border-[var(--tempo-border)] first:rounded-tl-xl">#</TableHead>
-                                        <TableHead className="h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-b border-[var(--tempo-border)] min-w-[300px]">Recipient Address</TableHead>
+                                        <TableHead className="w-[72px] h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background pl-4 border-t border-b border-[var(--tempo-border)] first:rounded-tl-xl">#</TableHead>
+                                        <TableHead className="h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-b border-[var(--tempo-border)] min-w-[400px]">Recipient Address</TableHead>
                                         <TableHead className="w-[140px] h-10 tracking-wider text-right text-[13px] tempo-muted tempo-mono bg-background border-t border-b border-[var(--tempo-border)]">Amount</TableHead>
                                         <TableHead className="w-[140px] h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-b border-[var(--tempo-border)]">Reference</TableHead>
                                         <TableHead className="h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-b border-[var(--tempo-border)] min-w-[200px]">Note</TableHead>
-                                        <TableHead className="w-[210px] h-10 pr-6 tracking-wider text-right text-[13px] tempo-muted tempo-mono bg-background border-t border-b border-[var(--tempo-border)] last:rounded-tr-xl">Actions</TableHead>
+                                        <TableHead className="w-[190px] h-10 pr-4 tracking-wider text-right text-[13px] tempo-muted tempo-mono bg-background border-t border-b border-[var(--tempo-border)] last:rounded-tr-xl">Actions</TableHead>
                                     </TableRow>
                                 </TableHeader>
                                 <TableBody>
                                     {[...Array(5)].map((_, i) => (
                                         <TableRow key={i} className="h-12 hover:bg-transparent">
-                                            <TableCell className="w-[72px] pl-6 border-b border-[var(--tempo-border)]">
+                                            <TableCell className="w-[72px] pl-4 border-b border-[var(--tempo-border)]">
                                                 <Skeleton className="h-3 w-4" />
                                             </TableCell>
-                                            <TableCell className="min-w-[300px] border-b border-[var(--tempo-border)]">
+                                            <TableCell className="min-w-[400px] border-b border-[var(--tempo-border)]">
                                                 <Skeleton className="h-3 w-48" />
                                             </TableCell>
                                             <TableCell className="w-[140px] border-b border-[var(--tempo-border)] tempo-divider-dashed">
@@ -770,7 +770,7 @@ export default function RunDetailPage() {
                                             <TableCell className="min-w-[200px] border-b border-[var(--tempo-border)]">
                                                 <Skeleton className="h-3 w-32" />
                                             </TableCell>
-                                            <TableCell className="w-[210px] pr-6 border-b border-[var(--tempo-border)]">
+                                            <TableCell className="w-[190px] pr-4 border-b border-[var(--tempo-border)]">
                                                 <div className="flex justify-end gap-4">
                                                     <Skeleton className="h-3 w-10" />
                                                     <Skeleton className="h-3 w-14" />
@@ -799,9 +799,9 @@ export default function RunDetailPage() {
 
     return (
         <Layout>
-            <div className="pt-6 px-6">
+            <div className="pt-4 px-4">
                 {/* Header & Actions */}
-                <div className="flex flex-col gap-6 mb-6">
+                <div className="flex flex-col mb-4">
                     <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
                         <div className="space-y-1">
                             <h1 className="tempo-text-card-title">Run Detail</h1>
@@ -956,7 +956,7 @@ export default function RunDetailPage() {
                 </div>
 
                 {/* Flat Grid Layout - De-containerized */}
-                <div className="grid grid-cols-1 md:grid-cols-4 gap-8 -mx-6 p-6 tempo-t-border rounded-t-xl">
+                <div className="grid grid-cols-1 md:grid-cols-4 gap-8 -mx-4 py-4 px-4 tempo-t-border rounded-t-xl">
                     {/* Col 1: Overview */}
                     <div className="space-y-5">
                         <h3 className="text-[13px] font-semibold text-foreground tempo-mono select-none">Overview</h3>
@@ -1069,7 +1069,7 @@ export default function RunDetailPage() {
                 </div>
 
                 {/* Timeline */}
-                <div className="-mx-6 p-6 tempo-t-border rounded-t-xl">
+                <div className="-mx-4 py-4 px-4 tempo-t-border rounded-t-xl">
                     <h2 className="text-[13px] font-semibold text-foreground tempo-mono">Timeline</h2>
 
                     {(() => {
@@ -1222,7 +1222,7 @@ export default function RunDetailPage() {
                 </div>
 
                 {/* Items 列表 */}
-                <div className="-mx-6 pt-6 px-6 tempo-t-border rounded-t-xl">
+                <div className="-mx-4 pt-6 px-4 tempo-t-border rounded-t-xl">
                     <div className="pb-4 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
                         <div>
                             <h2 className="text-[13px] font-semibold text-foreground tempo-mono">Items</h2>
@@ -1270,23 +1270,23 @@ export default function RunDetailPage() {
                         </div>
                     </div>
 
-                    <div className="-mx-6">
+                    <div className="-mx-4">
                         <Table className="border-separate border-spacing-0">
                             <TableHeader className="[&_tr]:border-none">
                                 <TableRow className="hover:bg-transparent border-none">
-                                    <TableHead className="w-[72px] h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background pl-6 border-t border-[var(--tempo-border)] first:rounded-tl-xl">#</TableHead>
-                                    <TableHead className="h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)] min-w-[300px]">Recipient Address</TableHead>
+                                    <TableHead className="w-[72px] h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background pl-4 border-t border-[var(--tempo-border)] first:rounded-tl-xl">#</TableHead>
+                                    <TableHead className="h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)] min-w-[400px]">Recipient Address</TableHead>
                                     <TableHead className="w-[140px] h-10 tracking-wider text-right text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)]">Amount</TableHead>
                                     <TableHead className="w-[140px] h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)]">Reference</TableHead>
                                     <TableHead className="h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)] min-w-[200px]">Note</TableHead>
-                                    <TableHead className="w-[210px] h-10 pr-6 tracking-wider text-right text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)] last:rounded-tr-xl">Actions</TableHead>
+                                    <TableHead className="w-[190px] h-10 pr-4 tracking-wider text-right text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)] last:rounded-tr-xl">Actions</TableHead>
                                 </TableRow>
                             </TableHeader>
                             <TableBody>
                                 {/* Empty State Row */}
                                 {items.length === 0 && (
-                                    <TableRow className="h-12 hover:bg-transparent">
-                                        <TableCell colSpan={6} className="pl-6 text-[13px] text-muted-foreground border-t border-[var(--tempo-border)] first:rounded-tl-xl last:rounded-tr-xl">
+                                    <TableRow className="h-12 hover:bg-transparent ">
+                                        <TableCell colSpan={6} className="text-[13px] pl-4 text-muted-foreground border-t border-[var(--tempo-border)] first:rounded-tl-xl last:rounded-tr-xl">
                                             No recipients yet. Import a CSV or add recipients manually.
                                         </TableCell>
                                     </TableRow>
@@ -1295,16 +1295,16 @@ export default function RunDetailPage() {
                                 {/* Existing items */}
                                 {items.map((item, index) => (
                                     <TableRow key={item.id} className="h-12 hover:bg-muted/50">
-                                        <TableCell className={`w-[72px] font-mono text-muted-foreground text-[13px] pl-6 ${index === 0 ? "border-t border-b first:rounded-tl-xl" : "border-b"} border-[var(--tempo-border)] tempo-divider-dashed`}>
+                                        <TableCell className={`w-[72px] font-mono text-muted-foreground text-[13px] pl-4 ${index === 0 ? "border-t border-b first:rounded-tl-xl" : "border-b"} border-[var(--tempo-border)] tempo-divider-dashed`}>
                                             {item.itemIndex}
                                         </TableCell>
-                                        <TableCell className={`min-w-[300px] ${index === 0 ? "border-t border-b" : "border-b"} border-[var(--tempo-border)] tempo-divider-dashed`}>
+                                        <TableCell className={`min-w-[400px] ${index === 0 ? "border-t border-b" : "border-b"} border-[var(--tempo-border)] tempo-divider-dashed`}>
                                             {editingItemId === item.id ? (
                                                 <Input
                                                     value={editingItemForm.payeeAddress}
                                                     onChange={(event) => setEditingItemForm((prev) => ({ ...prev, payeeAddress: event.target.value }))}
                                                     placeholder="0x..."
-                                                    className="h-8 text-[13px] font-mono"
+                                                    className="h-8 w-[380px] max-w-full px-2 text-[12px] font-mono"
                                                     disabled={savingItemId === item.id}
                                                 />
                                             ) : (
@@ -1359,15 +1359,15 @@ export default function RunDetailPage() {
                                                 <div className="text-[13px] text-muted-foreground">{item.note || "—"}</div>
                                             )}
                                         </TableCell>
-                                        <TableCell className={`w-[210px] text-right ${index === 0 ? "border-t border-b last:rounded-tr-xl" : "border-b"} border-[var(--tempo-border)]`}>
+                                        <TableCell className={`w-[190px] text-right pr-4 ${index === 0 ? "border-t border-b last:rounded-tr-xl" : "border-b"} border-[var(--tempo-border)]`}>
                                             {!canDraftRun || isItemsLocked ? (
                                                 <span className="text-[12px] tempo-muted">-</span>
                                             ) : editingItemId === item.id ? (
-                                                <div className="flex justify-end items-center flex-wrap">
+                                                <div className="flex justify-end items-center flex-wrap gap-4">
                                                     <Button
                                                         variant="ghost"
                                                         size="sm"
-                                                        className="h-8 px-2 text-[12px] tempo-mono tempo-muted hover:bg-muted/30 hover:!text-[var(--tempo-blue)] cursor-pointer"
+                                                        className="h-8 px-0 text-[12px] tempo-mono tempo-muted hover:bg-muted/30 hover:!text-[var(--tempo-blue)] cursor-pointer"
                                                         onClick={() => void handleSaveEditItem(item.id)}
                                                         disabled={savingItemId === item.id}
                                                     >
@@ -1376,7 +1376,7 @@ export default function RunDetailPage() {
                                                     <Button
                                                         variant="ghost"
                                                         size="sm"
-                                                        className="h-8 w-[72px] px-2 text-[12px] tempo-mono tempo-muted hover:bg-muted/30 cursor-pointer"
+                                                        className="h-8 px-0 text-[12px] tempo-mono tempo-muted hover:bg-muted/30 cursor-pointer"
                                                         onClick={handleCancelEditItem}
                                                         disabled={savingItemId === item.id}
                                                     >
@@ -1389,11 +1389,11 @@ export default function RunDetailPage() {
                                                     ) : null}
                                                 </div>
                                             ) : confirmRemoveItemId === item.id ? (
-                                                <div className="flex justify-end items-center flex-wrap">
+                                                <div className="flex justify-end items-center flex-wrap gap-4">
                                                     <Button
                                                         variant="ghost"
                                                         size="sm"
-                                                        className="h-8 px-2 text-[12px] tempo-mono tempo-muted hover:bg-muted/30 hover:!text-destructive cursor-pointer"
+                                                        className="h-8 px-0 text-[12px] tempo-mono tempo-muted hover:bg-muted/30 hover:!text-destructive cursor-pointer"
                                                         onClick={() => void handleRemoveItem(item.id)}
                                                         disabled={removingItemId === item.id}
                                                     >
@@ -1402,7 +1402,7 @@ export default function RunDetailPage() {
                                                     <Button
                                                         variant="ghost"
                                                         size="sm"
-                                                        className="h-8 w-[72px] px-2 text-[12px] tempo-mono tempo-muted hover:bg-muted/30 cursor-pointer"
+                                                        className="h-8 px-0 text-[12px] tempo-mono tempo-muted hover:bg-muted/30 cursor-pointer"
                                                         onClick={() => {
                                                             setConfirmRemoveItemId(null)
                                                             setRemoveFormError(null)
@@ -1418,11 +1418,11 @@ export default function RunDetailPage() {
                                                     ) : null}
                                                 </div>
                                             ) : (
-                                                <div className="flex justify-end items-center">
+                                                <div className="flex justify-end items-center gap-4">
                                                     <Button
                                                         variant="ghost"
                                                         size="sm"
-                                                        className="h-8 px-2 text-[12px] tempo-mono tempo-muted hover:bg-muted/30 hover:!text-[var(--tempo-blue)] cursor-pointer"
+                                                        className="h-8 px-0 text-[12px] tempo-mono tempo-muted hover:bg-muted/30 hover:!text-[var(--tempo-blue)] cursor-pointer"
                                                         onClick={() => handleStartEditItem(item)}
                                                         disabled={isItemMutating || isAddItemModalOpen}
                                                     >
@@ -1431,7 +1431,7 @@ export default function RunDetailPage() {
                                                     <Button
                                                         variant="ghost"
                                                         size="sm"
-                                                        className="h-8 w-[72px] px-2 text-[12px] tempo-mono tempo-muted hover:bg-muted/30 hover:!text-destructive cursor-pointer"
+                                                        className="h-8 px-0 text-[12px] tempo-mono tempo-muted hover:bg-muted/30 hover:!text-destructive cursor-pointer"
                                                         onClick={() => {
                                                             setConfirmRemoveItemId(item.id)
                                                             setEditingItemId(null)
