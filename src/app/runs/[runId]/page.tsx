@@ -732,27 +732,30 @@ export default function RunDetailPage() {
                             <div className="space-y-1">
                                 <Skeleton className="h-4 w-16" />
                                 <Skeleton className="h-3 w-64" />
+                                <Skeleton className="h-3 w-56" />
                             </div>
                             <div className="flex gap-2">
+                                <Skeleton className="h-8 w-28" />
                                 <Skeleton className="h-8 w-24" />
                                 <Skeleton className="h-8 w-24" />
                             </div>
                         </div>
-                        <div className="">
+                        <div className="-mx-6">
                             <Table className="border-separate border-spacing-0">
                                 <TableHeader className="[&_tr]:border-none">
                                     <TableRow className="hover:bg-transparent border-none">
-                                        <TableHead className="w-[72px] h-10 bg-background border-t border-b border-[var(--tempo-border)] first:rounded-tl-xl"><Skeleton className="h-3 w-6" /></TableHead>
-                                        <TableHead className="h-10 bg-background border-t border-b border-[var(--tempo-border)] min-w-[300px]"><Skeleton className="h-3 w-24" /></TableHead>
-                                        <TableHead className="w-[140px] h-10 bg-background border-t border-b border-[var(--tempo-border)]"><Skeleton className="h-3 w-16" /></TableHead>
-                                        <TableHead className="w-[140px] h-10 bg-background border-t border-b border-[var(--tempo-border)]"><Skeleton className="h-3 w-16" /></TableHead>
-                                        <TableHead className="h-10 bg-background border-t border-b border-[var(--tempo-border)] min-w-[200px] last:rounded-tr-xl"><Skeleton className="h-3 w-12" /></TableHead>
+                                        <TableHead className="w-[72px] h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background pl-6 border-t border-b border-[var(--tempo-border)] first:rounded-tl-xl">#</TableHead>
+                                        <TableHead className="h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-b border-[var(--tempo-border)] min-w-[300px]">Recipient Address</TableHead>
+                                        <TableHead className="w-[140px] h-10 tracking-wider text-right text-[13px] tempo-muted tempo-mono bg-background border-t border-b border-[var(--tempo-border)]">Amount</TableHead>
+                                        <TableHead className="w-[140px] h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-b border-[var(--tempo-border)]">Reference</TableHead>
+                                        <TableHead className="h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-b border-[var(--tempo-border)] min-w-[200px]">Note</TableHead>
+                                        <TableHead className="w-[210px] h-10 pr-6 tracking-wider text-right text-[13px] tempo-muted tempo-mono bg-background border-t border-b border-[var(--tempo-border)] last:rounded-tr-xl">Actions</TableHead>
                                     </TableRow>
                                 </TableHeader>
                                 <TableBody>
                                     {[...Array(5)].map((_, i) => (
                                         <TableRow key={i} className="h-12 hover:bg-transparent">
-                                            <TableCell className="w-[72px] border-b border-[var(--tempo-border)]">
+                                            <TableCell className="w-[72px] pl-6 border-b border-[var(--tempo-border)]">
                                                 <Skeleton className="h-3 w-4" />
                                             </TableCell>
                                             <TableCell className="min-w-[300px] border-b border-[var(--tempo-border)]">
@@ -766,6 +769,12 @@ export default function RunDetailPage() {
                                             </TableCell>
                                             <TableCell className="min-w-[200px] border-b border-[var(--tempo-border)]">
                                                 <Skeleton className="h-3 w-32" />
+                                            </TableCell>
+                                            <TableCell className="w-[210px] pr-6 border-b border-[var(--tempo-border)]">
+                                                <div className="flex justify-end gap-4">
+                                                    <Skeleton className="h-3 w-10" />
+                                                    <Skeleton className="h-3 w-14" />
+                                                </div>
                                             </TableCell>
                                         </TableRow>
                                     ))}

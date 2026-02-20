@@ -339,7 +339,7 @@ export default function MembersPage() {
                         </TableCell>
                         <TableCell className={`w-[280px] px-4 text-right ${borderClass} ${isFirstRow ? "last:rounded-tr-xl" : ""}`}>
                             {canRemove ? (
-                                <div className="inline-flex items-center gap-1">
+                                <div className="inline-flex items-center gap-4">
                                     {isEditing ? (
                                         <>
                                             <Button
@@ -347,7 +347,7 @@ export default function MembersPage() {
                                                 size="sm"
                                                 disabled={isSaving}
                                                 onClick={() => void handleMemberRoleSave(member.userId)}
-                                                className="h-8 px-2 text-[12px] tempo-mono tempo-muted hover:bg-muted/30 hover:!text-[var(--tempo-blue)] cursor-pointer"
+                                                className="h-8 px-0 text-[12px] tempo-mono tempo-muted hover:bg-muted/30 hover:!text-[var(--tempo-blue)] cursor-pointer"
                                             >
                                                 {isSaving ? (
                                                     <>
@@ -367,7 +367,7 @@ export default function MembersPage() {
                                                     setConfirmRemoveUserId(null)
                                                     setRolePopoverUserId(null)
                                                 }}
-                                                className="h-8 px-2 text-[12px] tempo-mono tempo-muted hover:bg-muted/30 cursor-pointer"
+                                                className="h-8 px-0 text-[12px] tempo-mono tempo-muted hover:bg-muted/30 cursor-pointer"
                                             >
                                                 Cancel
                                             </Button>
@@ -381,7 +381,7 @@ export default function MembersPage() {
                                                         size="sm"
                                                         disabled={isRemoving}
                                                         onClick={() => void handleRemoveMember(member.userId)}
-                                                        className="h-8 px-2 text-[12px] tempo-mono tempo-muted hover:bg-muted/30 hover:!text-destructive cursor-pointer"
+                                                        className="h-8 px-0 text-[12px] tempo-mono tempo-muted hover:bg-muted/30 hover:!text-destructive cursor-pointer"
                                                     >
                                                         {isRemoving ? (
                                                             <>
@@ -395,7 +395,7 @@ export default function MembersPage() {
                                                         variant="ghost"
                                                         size="sm"
                                                         disabled={isRemoving}
-                                                        className="h-8 px-2 text-[12px] tempo-mono tempo-muted hover:bg-muted/30 cursor-pointer"
+                                                        className="h-8 px-0 text-[12px] tempo-mono tempo-muted hover:bg-muted/30 cursor-pointer"
                                                         onClick={() => setConfirmRemoveUserId(null)}
                                                     >
                                                         Cancel
@@ -413,7 +413,7 @@ export default function MembersPage() {
                                                             setConfirmRemoveUserId(null)
                                                             setRolePopoverUserId(null)
                                                         }}
-                                                        className="h-8 px-2 text-[12px] tempo-mono tempo-muted hover:bg-muted/30 hover:!text-[var(--tempo-blue)] cursor-pointer"
+                                                        className="h-8 px-0 text-[12px] tempo-mono tempo-muted hover:bg-muted/30 hover:!text-[var(--tempo-blue)] cursor-pointer"
                                                     >
                                                         Edit
                                                     </Button>
@@ -422,7 +422,7 @@ export default function MembersPage() {
                                                         size="sm"
                                                         disabled={isRemoving}
                                                         onClick={() => setConfirmRemoveUserId(member.userId)}
-                                                        className="h-8 px-2 text-[12px] tempo-mono tempo-muted hover:bg-muted/30 hover:!text-destructive cursor-pointer"
+                                                        className="h-8 px-0 text-[12px] tempo-mono tempo-muted hover:bg-muted/30 hover:!text-destructive cursor-pointer"
                                                     >
                                                         Remove
                                                     </Button>
@@ -536,7 +536,7 @@ export default function MembersPage() {
                         </TableCell>
                         <TableCell className={`w-[280px] px-4 text-right ${borderClass} ${isFirstRow ? "last:rounded-tr-xl" : ""}`}>
                             {req.status === "pending" ? (
-                                <div className="inline-flex items-center gap-2">
+                                <div className="inline-flex items-center gap-4">
                                     {isConfirming ? (
                                         <>
                                             <Button
@@ -550,7 +550,7 @@ export default function MembersPage() {
                                                     void handleRejectRequest(req.id)
                                                 }}
                                                 disabled={inProgress}
-                                                className={`h-8 px-2 text-[12px] tempo-mono tempo-muted hover:bg-muted/30 ${confirmRequestAction?.type === "approve"
+                                                className={`h-8 px-0 text-[12px] tempo-mono tempo-muted hover:bg-muted/30 ${confirmRequestAction?.type === "approve"
                                                     ? "hover:!text-[var(--tempo-blue)]"
                                                     : "hover:!text-destructive"
                                                     } disabled:text-muted-foreground cursor-pointer`}
@@ -568,7 +568,7 @@ export default function MembersPage() {
                                                 size="sm"
                                                 onClick={() => setConfirmRequestAction(null)}
                                                 disabled={inProgress}
-                                                className="h-8 px-2 text-[12px] tempo-mono tempo-muted hover:bg-muted/30 cursor-pointer"
+                                                className="h-8 px-0 text-[12px] tempo-mono tempo-muted hover:bg-muted/30 cursor-pointer"
                                             >
                                                 Cancel
                                             </Button>
@@ -580,7 +580,7 @@ export default function MembersPage() {
                                                 size="sm"
                                                 onClick={() => setConfirmRequestAction({ id: req.id, type: "approve" })}
                                                 disabled={inProgress}
-                                                className="h-8 px-2 text-[12px] tempo-mono tempo-muted hover:bg-muted/30 hover:!text-[var(--tempo-blue)] disabled:text-muted-foreground cursor-pointer"
+                                                className="h-8 px-0 text-[12px] tempo-mono tempo-muted hover:bg-muted/30 hover:!text-[var(--tempo-blue)] disabled:text-muted-foreground cursor-pointer"
                                             >
                                                 Approve
                                             </Button>
@@ -589,7 +589,7 @@ export default function MembersPage() {
                                                 size="sm"
                                                 onClick={() => setConfirmRequestAction({ id: req.id, type: "reject" })}
                                                 disabled={inProgress}
-                                                className="h-8 px-2 text-[12px] tempo-mono tempo-muted hover:bg-muted/30 hover:!text-destructive disabled:text-muted-foreground cursor-pointer"
+                                                className="h-8 px-0 text-[12px] tempo-mono tempo-muted hover:bg-muted/30 hover:!text-destructive disabled:text-muted-foreground cursor-pointer"
                                             >
                                                 Reject
                                             </Button>

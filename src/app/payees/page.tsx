@@ -325,14 +325,14 @@ export default function PayeesPage() {
                                                 style={{ width: 200, minWidth: 200, maxWidth: 200 }}
                                             >
                                                 {canManagePayees ? (
-                                                    <div className="flex w-full items-center justify-end gap-1 whitespace-nowrap">
+                                                    <div className="flex w-full items-center justify-end gap-4 whitespace-nowrap">
                                                         {editingAddress === payee.address ? (
                                                             <>
                                                                 <Button
                                                                     variant="ghost"
                                                                     size="sm"
                                                                     disabled={savingAddress === payee.address}
-                                                                    className="h-8 w-[72px] px-2 text-[12px] tempo-mono tempo-muted hover:bg-muted/30 hover:!text-[var(--tempo-blue)] cursor-pointer"
+                                                                    className="h-8 px-0 text-[12px] tempo-mono tempo-muted hover:bg-muted/30 hover:!text-[var(--tempo-blue)] cursor-pointer"
                                                                     onClick={() => void handleSave(payee.address)}
                                                                 >
                                                                     {savingAddress === payee.address ? (
@@ -345,7 +345,7 @@ export default function PayeesPage() {
                                                                     variant="ghost"
                                                                     size="sm"
                                                                     disabled={savingAddress === payee.address}
-                                                                    className="h-8 w-[72px] px-2 text-[12px] tempo-mono tempo-muted hover:bg-muted/30 cursor-pointer"
+                                                                    className="h-8 px-0 text-[12px] tempo-mono tempo-muted hover:bg-muted/30 cursor-pointer"
                                                                     onClick={cancelEdit}
                                                                 >
                                                                     Cancel
@@ -357,7 +357,7 @@ export default function PayeesPage() {
                                                                     variant="ghost"
                                                                     size="sm"
                                                                     disabled={removingAddress === payee.address}
-                                                                    className="h-8 w-[72px] px-2 text-[12px] tempo-mono tempo-muted hover:bg-muted/30 hover:!text-destructive cursor-pointer"
+                                                                    className="h-8 px-0 text-[12px] tempo-mono tempo-muted hover:bg-muted/30 hover:!text-destructive cursor-pointer"
                                                                     onClick={() => void handleRemove(payee.address)}
                                                                 >
                                                                     {removingAddress === payee.address ? (
@@ -370,7 +370,7 @@ export default function PayeesPage() {
                                                                     variant="ghost"
                                                                     size="sm"
                                                                     disabled={removingAddress === payee.address}
-                                                                    className="h-8 w-[72px] px-2 text-[12px] tempo-mono tempo-muted hover:bg-muted/30 cursor-pointer"
+                                                                    className="h-8 px-0 text-[12px] tempo-mono tempo-muted hover:bg-muted/30 cursor-pointer"
                                                                     onClick={() => setConfirmRemoveAddress(null)}
                                                                 >
                                                                     Cancel
@@ -381,7 +381,7 @@ export default function PayeesPage() {
                                                                 <Button
                                                                     variant="ghost"
                                                                     size="sm"
-                                                                    className="h-8 w-[72px] px-2 text-[12px] tempo-mono tempo-muted hover:bg-muted/30 hover:!text-[var(--tempo-blue)] cursor-pointer"
+                                                                    className="h-8 px-0 text-[12px] tempo-mono tempo-muted hover:bg-muted/30 hover:!text-[var(--tempo-blue)] cursor-pointer"
                                                                     onClick={() => startEdit(payee)}
                                                                 >
                                                                     Edit
@@ -389,7 +389,7 @@ export default function PayeesPage() {
                                                                 <Button
                                                                     variant="ghost"
                                                                     size="sm"
-                                                                    className="h-8 w-[72px] px-2 text-[12px] tempo-mono tempo-muted hover:bg-muted/30 hover:!text-destructive cursor-pointer"
+                                                                    className="h-8 px-0 text-[12px] tempo-mono tempo-muted hover:bg-muted/30 hover:!text-destructive cursor-pointer"
                                                                     onClick={() => setConfirmRemoveAddress(payee.address)}
                                                                 >
                                                                     Remove
