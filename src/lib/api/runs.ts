@@ -281,6 +281,10 @@ export async function createItems(runId: string, items: CreateItemPayload[]): Pr
     return apiClient.post<{ created: number }>(`/runs/${runId}/items`, { items })
 }
 
+export async function createItem(runId: string, item: CreateItemPayload): Promise<{ created: number }> {
+    return createItems(runId, [item])
+}
+
 export interface BatchCreateItemPayload extends CreateItemPayload {
     clientKey?: string
 }

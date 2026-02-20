@@ -13,36 +13,30 @@ import {
     getRunTimeline,
     listItems,
     fetchAllItems,
-    patchRunEditSession,
+    createItem,
+    updateItem,
+    deleteItem,
     cancelExecute,
     submitReinspect,
     clearDraftItems,
     PayrollRunStatus,
     markRunReady,
-    startRunEditSession,
-    getRunEditSessionPage,
-    commitRunEditSession,
-    cancelRunEditSession,
 } from "@/lib/api/runs"
 import type {
-    BatchCreateItemPayload,
-    BatchUpdateItemPayload,
     Run,
     Item,
-    CreateItemPayload,
     RunTimelineLog,
-    DraftEditItem,
 } from "@/lib/api/runs"
 import { useAuth } from "@/components/auth/auth-provider"
 import { useOrgStore } from "@/stores/use-org-store"
 import { useBillingStore } from "@/stores/use-billing-store"
+import { useToastStore } from "@/stores/toast-store"
 import { ImportModal } from "@/components/items/import-modal"
 import { ClearItemsModal } from "@/components/items/clear-items-modal"
 import { PaginationSimple } from "@/components/ui/pagination-simple"
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
-import { RefreshCw, Download, Plus, Trash2, Save, X, Loader2 } from "lucide-react"
+import { RefreshCw, Download, Loader2 } from "lucide-react"
 import { CopyButton } from "@/components/common/copy-button"
-import { Address, formatUnits, getAddress, parseUnits } from "viem"
+import { Address, formatUnits, getAddress } from "viem"
 import { chainLabelById } from "@/constants/chains"
 
 
@@ -52,6 +46,7 @@ export default function RunDetailPage() {
     const runId = params.runId as string
     const { currentOrgId, organizations } = useOrgStore()
     const { billingSnapshot, billingLoaded } = useBillingStore()
+    const pushToast = useToastStore((state) => state.pushToast)
 
     const activeOrgIdRef = useRef<string | undefined>(undefined)
     useAuth()
@@ -60,7 +55,6 @@ export default function RunDetailPage() {
     const [timelineLogs, setTimelineLogs] = useState<RunTimelineLog[]>([])
     const [loading, setLoading] = useState(true)
     const [isItemsLoading, setIsItemsLoading] = useState(false)
-    const [isEnteringEditMode, setIsEnteringEditMode] = useState(false)
 
 
     // Import modal state
@@ -76,22 +70,30 @@ export default function RunDetailPage() {
     const [isReinspecting, setIsReinspecting] = useState(false)
     const [isMarkingReady, setIsMarkingReady] = useState(false)
     const refreshCooldownRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-    // Edit mode state
-    const [isEditMode, setIsEditMode] = useState(false)
-    type StagingItem = CreateItemPayload & { id?: string; rowVersion?: number }
-    const [stagingItems, setStagingItems] = useState<StagingItem[]>([])
-    const [editBaseItems, setEditBaseItems] = useState<Item[]>([])
-    const [editSessionId, setEditSessionId] = useState<string | null>(null)
-    const [editModeTotalItems, setEditModeTotalItems] = useState(0)
-    const [editModeTotalPages, setEditModeTotalPages] = useState(1)
-    const [isEditPageLoading, setIsEditPageLoading] = useState(false)
-    const [isSaving, setIsSaving] = useState(false)
-    const [validationErrors, setValidationErrors] = useState<Record<string, string>>({})
-    const [isEditPageSwitchDialogOpen, setIsEditPageSwitchDialogOpen] = useState(false)
-    const [pendingEditPage, setPendingEditPage] = useState<number | null>(null)
 
     const [executionItems, setExecutionItems] = useState<Item[]>([])
     const [isPreparingExecution, setIsPreparingExecution] = useState(false)
+    const [isAddingItem, setIsAddingItem] = useState(false)
+    const [isSubmittingAdd, setIsSubmittingAdd] = useState(false)
+    const [editingItemId, setEditingItemId] = useState<string | null>(null)
+    const [savingItemId, setSavingItemId] = useState<string | null>(null)
+    const [confirmRemoveItemId, setConfirmRemoveItemId] = useState<string | null>(null)
+    const [removingItemId, setRemovingItemId] = useState<string | null>(null)
+    const [addFormError, setAddFormError] = useState<string | null>(null)
+    const [editFormError, setEditFormError] = useState<string | null>(null)
+    const [removeFormError, setRemoveFormError] = useState<{ itemId: string; message: string } | null>(null)
+    const [newItemForm, setNewItemForm] = useState({
+        payeeAddress: "",
+        amount: "",
+        reference: "",
+        note: "",
+    })
+    const [editingItemForm, setEditingItemForm] = useState({
+        payeeAddress: "",
+        amount: "",
+        reference: "",
+        note: "",
+    })
 
     const formatAddressShort = (value?: string | null) => {
         if (!value) return "-"
@@ -116,7 +118,6 @@ export default function RunDetailPage() {
     const ITEMS_PER_PAGE = 50
     const [viewModePage, setViewModePage] = useState(1)
     const [viewModeHasMore, setViewModeHasMore] = useState(false)
-    const [editModePage, setEditModePage] = useState(1)
 
     // const isPageLocked = isExecuting || isCancelingExecution || executionActionPending
     const isItemsLocked = run?.status !== PayrollRunStatus.DRAFT
@@ -127,13 +128,16 @@ export default function RunDetailPage() {
         && log.toStatus === PayrollRunStatus.EXECUTING
     ))
     const isExecutionInProgress = isPreparingExecution || isExecutionModalOpen
+    const isItemMutating = isSubmittingAdd || savingItemId !== null || removingItemId !== null
 
     const canOpenWizard = (run?.itemCount ?? items.length) > 0
-        && !isEditMode
-        && stagingItems.length === 0
         && !isImportModalOpen
         && !isClearItemsDialogOpen
         && !isClearingItems
+        && !isAddingItem
+        && editingItemId === null
+        && confirmRemoveItemId === null
+        && !isItemMutating
         && !isExecutionInProgress
     const currentOrgRole = (organizations ?? []).find((org) => org.id === currentOrgId)?.role
     const canDraftRun = currentOrgRole === 'owner' || currentOrgRole === 'member'
@@ -143,11 +147,13 @@ export default function RunDetailPage() {
         && canDraftRun
     const canMarkReady = shouldShowMarkReady
         && hasDraftItems
-        && !isEditMode
-        && stagingItems.length === 0
         && !isImportModalOpen
         && !isClearItemsDialogOpen
         && !isClearingItems
+        && !isAddingItem
+        && editingItemId === null
+        && confirmRemoveItemId === null
+        && !isItemMutating
         && !isExecutionInProgress
     const canExecute = run?.status === PayrollRunStatus.READY && canExecuteRun
     const canContinue = run?.status === PayrollRunStatus.EXECUTING && !hasEverSubmitted && canExecuteRun
@@ -170,6 +176,52 @@ export default function RunDetailPage() {
         ? `Monthly run execution limit reached (${usedRunsThisPeriod}/${maxRunsPerMonth}).`
         : ""
 
+    const validateItemForm = (input: {
+        payeeAddress: string
+        amount: string
+        reference: string
+        note: string
+    }): string | null => {
+        const address = input.payeeAddress.trim()
+        if (!address) return "Recipient address is required"
+        if (!/^0x[a-fA-F0-9]{40}$/.test(address)) return "Invalid EVM recipient address"
+
+        const amount = input.amount.trim()
+        if (!amount) return "Amount is required"
+        if (!/^[0-9]+(\.[0-9]+)?$/.test(amount)) return "Amount must be a positive number"
+        if (Number(amount) <= 0) return "Amount must be greater than 0"
+        if (typeof run?.tokenDecimals === "number") {
+            const decimalPart = amount.split(".")[1] ?? ""
+            if (decimalPart.length > run.tokenDecimals) {
+                return `Amount precision exceeds token decimals (${run.tokenDecimals})`
+            }
+        }
+
+        if (input.reference.length > 120) return "Reference must be at most 120 characters"
+        if (input.note.length > 200) return "Note must be at most 200 characters"
+
+        return null
+    }
+
+    const getItemMutationErrorMessage = (error: unknown, fallback: string): string => {
+        if (error instanceof Error && error.message.trim()) {
+            return error.message
+        }
+        return fallback
+    }
+
+    const resetItemInlineState = useCallback(() => {
+        setIsAddingItem(false)
+        setIsSubmittingAdd(false)
+        setEditingItemId(null)
+        setSavingItemId(null)
+        setConfirmRemoveItemId(null)
+        setRemovingItemId(null)
+        setAddFormError(null)
+        setEditFormError(null)
+        setRemoveFormError(null)
+    }, [])
+
     useEffect(() => {
         if (activeOrgIdRef.current !== undefined && activeOrgIdRef.current !== currentOrgId) {
             router.replace("/runs")
@@ -178,17 +230,31 @@ export default function RunDetailPage() {
         activeOrgIdRef.current = currentOrgId
     }, [currentOrgId, router])
 
-    // 数据加载
-    // Reset edit mode when runId or orgId changes
     useEffect(() => {
-        setIsEditMode(false)
-        setStagingItems([])
-        setValidationErrors({})
+        if (!canDraftRun || isItemsLocked) {
+            resetItemInlineState()
+        }
+    }, [canDraftRun, isItemsLocked, resetItemInlineState])
+
+    useEffect(() => {
+        resetItemInlineState()
+        setNewItemForm({
+            payeeAddress: "",
+            amount: "",
+            reference: "",
+            note: "",
+        })
+        setEditingItemForm({
+            payeeAddress: "",
+            amount: "",
+            reference: "",
+            note: "",
+        })
+    }, [runId, currentOrgId, resetItemInlineState])
+
+    // 数据加载
+    useEffect(() => {
         setViewModePage(1)
-        setEditModePage(1)
-        setEditSessionId(null)
-        setEditModeTotalItems(0)
-        setEditModeTotalPages(1)
     }, [runId, currentOrgId])
 
     // Load run and items data
@@ -226,7 +292,6 @@ export default function RunDetailPage() {
     }, [runId, currentOrgId, router])
 
     useEffect(() => {
-        if (isEditMode) return
         if (!runId) return
         if (!run?.itemCount) return
 
@@ -249,7 +314,7 @@ export default function RunDetailPage() {
             .finally(() => {
                 setIsItemsLoading(false)
             })
-    }, [ITEMS_PER_PAGE, isEditMode, run?.itemCount, runId, viewModePage])
+    }, [ITEMS_PER_PAGE, run?.itemCount, runId, viewModePage])
 
     const handleOpenWizard = async (mode: 'fresh' | 'resume') => {
         if (!runId) return
@@ -289,28 +354,40 @@ export default function RunDetailPage() {
         }
     }, [ITEMS_PER_PAGE, runId])
 
-    const resetEditSessionState = useCallback(() => {
-        setStagingItems([])
-        setEditBaseItems([])
-        setValidationErrors({})
-        setIsEditMode(false)
-        setEditSessionId(null)
-        setEditModePage(1)
-        setPendingEditPage(null)
-        setIsEditPageSwitchDialogOpen(false)
-        setEditModeTotalItems(0)
-        setEditModeTotalPages(1)
-    }, [])
+    const refreshRunAndItemsByPage = useCallback(async (page: number) => {
+        if (!runId) return
 
-    const isEditSessionStateError = (error: unknown): boolean => {
-        const axiosMessage = (error as { response?: { data?: { message?: string } } })?.response?.data?.message
-        const directMessage = (error as { message?: string })?.message
-        const message = String(axiosMessage ?? directMessage ?? '')
-        return (
-            message.includes('conflict:edit_session_expired')
-            || message.includes('conflict:invalid_edit_session_status')
-        )
-    }
+        const safePage = Math.max(1, page)
+        const offset = (safePage - 1) * ITEMS_PER_PAGE
+
+        setIsItemsLoading(true)
+        try {
+            const [runData, itemsData] = await Promise.all([
+                getRun(runId),
+                listItems(runId, { limit: ITEMS_PER_PAGE, offset }),
+            ])
+
+            if (safePage > 1 && itemsData.items.length === 0) {
+                const fallbackPage = safePage - 1
+                const fallbackOffset = (fallbackPage - 1) * ITEMS_PER_PAGE
+                const fallbackItemsData = await listItems(runId, { limit: ITEMS_PER_PAGE, offset: fallbackOffset })
+                setRun(runData)
+                setItems(fallbackItemsData.items)
+                setViewModeHasMore(fallbackItemsData.hasMore)
+                setViewModePage(fallbackPage)
+                return
+            }
+
+            setRun(runData)
+            setItems(itemsData.items)
+            setViewModeHasMore(itemsData.hasMore)
+            setViewModePage(safePage)
+        } catch (error) {
+            console.error('Failed to refresh run/items:', error)
+        } finally {
+            setIsItemsLoading(false)
+        }
+    }, [ITEMS_PER_PAGE, runId])
 
     const refreshRunData = useCallback(async () => {
         if (!runId) return
@@ -330,47 +407,7 @@ export default function RunDetailPage() {
         } catch (error) {
             console.error('Failed to refresh run data:', error)
         }
-    }, [runId, viewModePage])
-
-    const handleEditSessionStateError = useCallback((error: unknown): boolean => {
-        if (!isEditSessionStateError(error)) return false
-        resetEditSessionState()
-        void refreshRunData()
-        return true
-    }, [refreshRunData, resetEditSessionState])
-
-    const handleEditModePageChange = (newPage: number) => {
-        if (isEditPageLoading) return
-        if (!isEditMode) {
-            setEditModePage(newPage)
-            return
-        }
-        if (newPage === editModePage) return
-
-        if (!hasUnsavedChangesOnCurrentPage()) {
-            if (!editSessionId) return
-            loadEditSessionPage(editSessionId, newPage)
-                .then(() => {
-                    setEditModePage(newPage)
-                })
-                .catch((error) => {
-                    if (handleEditSessionStateError(error)) return
-                    console.error("Failed to switch edit page:", error)
-                })
-            return
-        }
-
-        setPendingEditPage(newPage)
-        setIsEditPageSwitchDialogOpen(true)
-    }
-
-    useEffect(() => {
-        if (!isEditMode) return
-
-        if (editModePage > editModeTotalPages) {
-            setEditModePage(editModeTotalPages)
-        }
-    }, [editModePage, editModeTotalPages, isEditMode])
+    }, [ITEMS_PER_PAGE, runId, viewModePage])
 
     // TODO: Add user-facing feedback (toast/banner) for reinspect trigger result and pending reconciliation state
     const handleReinspectRun = async () => {
@@ -452,22 +489,150 @@ export default function RunDetailPage() {
 
     // Handle import success
     const handleImportSuccess = async () => {
-        if (editSessionId) {
-            try {
-                await cancelRunEditSession(runId, editSessionId)
-            } catch (error) {
-                console.error("Failed to cancel edit session on import:", error)
-            }
-        }
+        resetItemInlineState()
         await refreshRunData()
-        setStagingItems([])
-        setEditBaseItems([])
-        setValidationErrors({})
-        setIsEditMode(false) // Exit edit mode if active
-        setEditSessionId(null)
-        setEditModePage(1)
-        setEditModeTotalItems(0)
-        setEditModeTotalPages(1)
+    }
+
+    const handleStartAddItem = () => {
+        if (!canDraftRun || isItemsLocked || isExecutionInProgress || isItemMutating) return
+        setIsAddingItem(true)
+        setAddFormError(null)
+        setEditFormError(null)
+        setRemoveFormError(null)
+        setNewItemForm({
+            payeeAddress: "",
+            amount: "",
+            reference: "",
+            note: "",
+        })
+        setEditingItemId(null)
+        setConfirmRemoveItemId(null)
+    }
+
+    const handleCancelAddItem = () => {
+        setIsAddingItem(false)
+        setAddFormError(null)
+    }
+
+    const handleSubmitAddItem = async () => {
+        if (!canDraftRun || isItemsLocked || !runId) return
+
+        const validationError = validateItemForm(newItemForm)
+        if (validationError) {
+            setAddFormError(validationError)
+            return
+        }
+
+        setIsSubmittingAdd(true)
+        setAddFormError(null)
+        try {
+            await createItem(runId, {
+                payeeAddress: newItemForm.payeeAddress.trim(),
+                amount: newItemForm.amount.trim(),
+                reference: newItemForm.reference.trim(),
+                note: newItemForm.note.trim() || undefined,
+            })
+            await refreshRunAndItemsByPage(1)
+            setIsAddingItem(false)
+            pushToast({
+                tone: "success",
+                title: "Item added",
+                description: "Recipient has been added to this run.",
+            })
+        } catch (error) {
+            console.error("Failed to add item:", error)
+            setAddFormError(getItemMutationErrorMessage(error, "Failed to add item"))
+        } finally {
+            setIsSubmittingAdd(false)
+        }
+    }
+
+    const handleStartEditItem = (item: Item) => {
+        if (!canDraftRun || isItemsLocked || isExecutionInProgress || isItemMutating) return
+        setEditingItemId(item.id)
+        setEditFormError(null)
+        setAddFormError(null)
+        setRemoveFormError(null)
+        setEditingItemForm({
+            payeeAddress: item.payeeAddress,
+            amount: run ? formatUnits(BigInt(item.amount ?? 0), run.tokenDecimals) : item.amount,
+            reference: item.reference ?? "",
+            note: item.note ?? "",
+        })
+        setIsAddingItem(false)
+        setConfirmRemoveItemId(null)
+    }
+
+    const handleCancelEditItem = () => {
+        setEditingItemId(null)
+        setEditFormError(null)
+    }
+
+    const handleSaveEditItem = async (itemId: string) => {
+        if (!canDraftRun || isItemsLocked || !runId) return
+
+        const validationError = validateItemForm(editingItemForm)
+        if (validationError) {
+            setEditFormError(validationError)
+            return
+        }
+
+        setSavingItemId(itemId)
+        setEditFormError(null)
+        try {
+            await updateItem(runId, itemId, {
+                payeeAddress: editingItemForm.payeeAddress.trim(),
+                amount: editingItemForm.amount.trim(),
+                reference: editingItemForm.reference.trim(),
+                note: editingItemForm.note.trim() || undefined,
+            })
+            await refreshRunAndItemsByPage(viewModePage)
+            setEditingItemId(null)
+            pushToast({
+                tone: "success",
+                title: "Item updated",
+                description: "Recipient entry updated successfully.",
+            })
+        } catch (error) {
+            console.error("Failed to update item:", error)
+            setEditFormError(getItemMutationErrorMessage(error, "Failed to update item"))
+        } finally {
+            setSavingItemId(null)
+        }
+    }
+
+    const handleRemoveItem = async (itemId: string) => {
+        if (!canDraftRun || isItemsLocked || !runId) return
+
+        setRemovingItemId(itemId)
+        try {
+            await deleteItem(runId, itemId)
+            const nextRemainingCount = Math.max(0, (run?.itemCount ?? items.length) - 1)
+            const nextTotalPages = Math.max(1, Math.ceil(nextRemainingCount / ITEMS_PER_PAGE))
+            const targetPage = Math.min(viewModePage, nextTotalPages)
+            await refreshRunAndItemsByPage(targetPage)
+            setConfirmRemoveItemId(null)
+            setRemoveFormError(null)
+            if (editingItemId === itemId) setEditingItemId(null)
+            pushToast({
+                tone: "success",
+                title: "Item removed",
+                description: "Recipient entry removed from this run.",
+            })
+        } catch (error) {
+            console.error("Failed to remove item:", error)
+            setRemoveFormError({
+                itemId,
+                message: getItemMutationErrorMessage(error, "Failed to remove item"),
+            })
+            pushToast({
+                tone: "error",
+                title: "Failed to remove item",
+                description: "Please retry.",
+            })
+        } finally {
+            setRemovingItemId(null)
+        }
     }
 
     const handleClearItems = async () => {
@@ -501,386 +666,34 @@ export default function RunDetailPage() {
         }
     }
 
-    // Handle adding a new staging item
-    const handleAddStagingItem = () => {
-        if (isEditPageLoading) return
-        setStagingItems(prev => [...prev, {
-            payeeAddress: "",
-            amount: "",
-            reference: "",
-            note: "",
-        }])
-    }
-
-    // Handle input change for staging item
-    const handleStagingItemChange = (index: number, field: keyof CreateItemPayload, value: string) => {
-        if (isEditPageLoading) return
-        setStagingItems(prev => {
-            const newItems = [...prev]
-            newItems[index] = {
-                ...newItems[index],
-                [field]: value
-            }
-            return newItems
-        })
-
-        // Clear validation error when field is edited
-        if (validationErrors[`staging_${index}_${field}`]) {
-            setValidationErrors(prev => {
-                const newErrors = { ...prev }
-                delete newErrors[`staging_${index}_${field}`]
-                return newErrors
-            })
-        }
-    }
-
-    // Handle amount input change (human-readable string)
-    const handleAmountChange = (index: number, value: string) => {
-        handleStagingItemChange(index, "amount", value)
-    }
-
-    const mapDraftItemToStaging = useCallback((item: DraftEditItem): StagingItem => ({
-        id: item.id,
-        payeeAddress: item.payeeAddress,
-        amount: run ? formatUnits(BigInt(item.amount), run.tokenDecimals) : "",
-        reference: item.reference || "",
-        note: item.note || "",
-        rowVersion: item.rowVersion,
-    }), [run])
-
-    const loadEditSessionPage = useCallback(async (sessionId: string, page: number) => {
-        if (!runId) return
-        setIsEditPageLoading(true)
-        try {
-            const pageData = await getRunEditSessionPage(runId, {
-                sessionId,
-                page,
-                limit: ITEMS_PER_PAGE,
-            })
-
-            const pageItemsAsItem: Item[] = pageData.items.map((item: DraftEditItem) => ({
-                id: item.id,
-                runId: item.runId,
-                itemIndex: item.itemIndex,
-                payeeAddress: item.payeeAddress,
-                amount: item.amount,
-                reference: item.reference || "",
-                note: item.note || "",
-                status: "draft",
-                createdAt: item.createdAt,
-                updatedAt: item.updatedAt,
-            }))
-
-            setEditBaseItems(pageItemsAsItem)
-            setStagingItems(pageData.items.map(mapDraftItemToStaging))
-            setEditModeTotalItems(pageData.total)
-            setEditModeTotalPages(Math.max(1, pageData.totalPages))
-        } catch (error) {
-            if (handleEditSessionStateError(error)) {
-                throw error
-            }
-            throw error
-        } finally {
-            setIsEditPageLoading(false)
-        }
-    }, [ITEMS_PER_PAGE, handleEditSessionStateError, mapDraftItemToStaging, runId])
-
-    const buildCurrentPagePatch = useCallback(() => {
-        const baseItems = editBaseItems
-        const stagingPageItems = stagingItems
-
-        const basePageIdSet = new Set(baseItems.map((item) => item.id))
-        const stagingPageIdSet = new Set(stagingPageItems.filter((item) => item.id).map((item) => item.id as string))
-
-        const toDeleteIds = baseItems
-            .filter((item) => !stagingPageIdSet.has(item.id))
-            .map((item) => item.id)
-
-        const toCreate: BatchCreateItemPayload[] = stagingPageItems
-            .filter((item) => !item.id)
-            .map((item) => ({
-                payeeAddress: item.payeeAddress,
-                amount: item.amount,
-                reference: item.reference,
-                note: item.note,
-            }))
-
-        const toUpdate: (BatchUpdateItemPayload & { rowVersion?: number })[] = []
-
-        stagingPageItems.forEach((stagingItem) => {
-            if (!stagingItem.id || !basePageIdSet.has(stagingItem.id)) return
-
-            const originalItem = baseItems.find((item) => item.id === stagingItem.id)
-            if (!originalItem || !run) return
-
-            const changes: Partial<CreateItemPayload> = {}
-            let rowVersion: number | undefined
-            let hasChanges = false
-
-            if (stagingItem.payeeAddress !== originalItem.payeeAddress) {
-                changes.payeeAddress = stagingItem.payeeAddress
-                hasChanges = true
-            }
-
-            const originalAmount = originalItem.amount
-                ? formatUnits(BigInt(originalItem.amount), run.tokenDecimals)
-                : ""
-            if (stagingItem.amount !== originalAmount) {
-                changes.amount = stagingItem.amount
-                hasChanges = true
-            }
-
-            if ((stagingItem.reference || "") !== (originalItem.reference || "")) {
-                changes.reference = stagingItem.reference
-                hasChanges = true
-            }
-
-            if ((stagingItem.note || "") !== (originalItem.note || "")) {
-                changes.note = stagingItem.note
-                hasChanges = true
-            }
-
-            if (hasChanges) {
-                rowVersion = stagingItem.rowVersion
-                toUpdate.push({
-                    id: stagingItem.id,
-                    ...(rowVersion !== undefined ? { rowVersion } : {}),
-                    ...changes,
-                })
-            }
-        })
-
-        return { toCreate, toUpdate, toDeleteIds }
-    }, [editBaseItems, run, stagingItems])
-
-    const hasUnsavedChangesOnCurrentPage = useCallback(() => {
-        const { toCreate, toUpdate, toDeleteIds } = buildCurrentPagePatch()
-        return toCreate.length > 0 || toUpdate.length > 0 || toDeleteIds.length > 0
-    }, [buildCurrentPagePatch])
-
-    // Validate staging items
-    const validateStagingItems = (): boolean => {
-        const errors: Record<string, string> = {}
-
-        stagingItems.forEach((item, index) => {
-
-            if (!item.payeeAddress) {
-                errors[`staging_${index}_payeeAddress`] = "Payee address is required"
-            } else if (!/^0x[a-fA-F0-9]{40}$/.test(item.payeeAddress)) {
-                errors[`staging_${index}_payeeAddress`] = "Invalid EVM address format"
-            }
-
-            if (!item.amount) {
-                errors[`staging_${index}_amount`] = "Amount is required"
-            } else if (!/^[0-9]+(\.[0-9]+)?$/.test(item.amount.trim())) {
-                errors[`staging_${index}_amount`] = "Amount must be a positive number"
-            } else if (run) {
-                try {
-                    parseUnits(item.amount.trim(), run.tokenDecimals)
-                } catch {
-                    errors[`staging_${index}_amount`] = `Amount precision exceeds token decimals (${run.tokenDecimals})`
-                }
-            }
-        })
-
-        setValidationErrors(errors)
-        return Object.keys(errors).length === 0
-    }
-
-    // Handle removing a staging item
-    const handleRemoveStagingItem = (index: number) => {
-        if (isEditPageLoading) return
-        setStagingItems(prev => prev.filter((_, i) => i !== index))
-    }
-
-    const applyCurrentPagePatch = useCallback(async () => {
-        if (!runId || !editSessionId) return false
-        const { toCreate, toUpdate, toDeleteIds } = buildCurrentPagePatch()
-        if (toCreate.length === 0 && toUpdate.length === 0 && toDeleteIds.length === 0) {
-            return false
-        }
-
-        const normalizedCreate = toCreate.map((item) => ({
-            ...item,
-            amount: run ? parseUnits(item.amount || "0", run.tokenDecimals).toString() : item.amount,
-        }))
-
-        const normalizedUpdate = toUpdate.map((item) => ({
-            ...item,
-            ...(item.amount !== undefined
-                ? { amount: run ? parseUnits(item.amount || "0", run.tokenDecimals).toString() : item.amount }
-                : {}),
-        }))
-
-        await patchRunEditSession(runId, {
-            sessionId: editSessionId,
-            create: normalizedCreate,
-            update: normalizedUpdate,
-            delete: toDeleteIds,
-        })
-
-        return true
-    }, [buildCurrentPagePatch, editSessionId, run, runId])
-
-    const handleEnterEditMode = async () => {
-        if (!run) return
-        if (!canDraftRun) return
-        if (isItemsLocked) return
-
-        setIsEnteringEditMode(true)
-        try {
-            const session = await startRunEditSession(runId)
-            setEditSessionId(session.sessionId)
-            await loadEditSessionPage(session.sessionId, 1)
-            setIsEditMode(true)
-            setEditModePage(1)
-        } catch (error) {
-            if (handleEditSessionStateError(error)) return
-            console.error("Failed to start edit session:", error)
-        } finally {
-            setIsEnteringEditMode(false)
-        }
-    }
-
-    const handleSaveItems = async () => {
-        if (isItemsLocked || !editSessionId) return
-        if (!validateStagingItems()) return
-
-        setIsSaving(true)
-        try {
-            await applyCurrentPagePatch()
-            await commitRunEditSession(runId, editSessionId)
-            await refreshRunData()
-
-            resetEditSessionState()
-        } catch (error) {
-            if (handleEditSessionStateError(error)) return
-            console.error('Failed to save items:', error)
-        } finally {
-            setIsSaving(false)
-        }
-    }
-
-    // Handle canceling edit mode
-    const handleCancelEdit = async () => {
-        if (editSessionId) {
-            try {
-                await cancelRunEditSession(runId, editSessionId)
-            } catch (error) {
-                console.error("Failed to cancel edit session:", error)
-            }
-        }
-
-        setStagingItems([])
-        setEditBaseItems([])
-        setValidationErrors({})
-        setIsEditMode(false)
-        setEditModePage(1)
-        setPendingEditPage(null)
-        setIsEditPageSwitchDialogOpen(false)
-        setEditSessionId(null)
-        setEditModeTotalItems(0)
-        setEditModeTotalPages(1)
-    }
-
-    const handleSaveCurrentPageAndSwitch = async () => {
-        if (!runId || pendingEditPage === null || isSaving || !editSessionId) return
-        if (!run) return
-        if (!validateStagingItems()) return
-
-        setIsSaving(true)
-        try {
-            await applyCurrentPagePatch()
-            await loadEditSessionPage(editSessionId, pendingEditPage)
-            setValidationErrors({})
-            setEditModePage(pendingEditPage)
-            setPendingEditPage(null)
-            setIsEditPageSwitchDialogOpen(false)
-        } catch (error) {
-            if (handleEditSessionStateError(error)) return
-            console.error("Failed to save current page before switch:", error)
-        } finally {
-            setIsSaving(false)
-        }
-    }
-
-    const handleDiscardCurrentPageAndSwitch = () => {
-        if (pendingEditPage === null || !editSessionId) return
-
-        loadEditSessionPage(editSessionId, pendingEditPage)
-            .then(() => {
-                setValidationErrors({})
-                setEditModePage(pendingEditPage)
-                setPendingEditPage(null)
-                setIsEditPageSwitchDialogOpen(false)
-            })
-            .catch((error) => {
-                if (handleEditSessionStateError(error)) return
-                console.error("Failed to switch page:", error)
-            })
-    }
-
-    const handleCancelPageSwitch = () => {
-        setPendingEditPage(null)
-        setIsEditPageSwitchDialogOpen(false)
-    }
-
-    // Calculate items to display based on mode
-    const editModeStartIndex = (editModePage - 1) * ITEMS_PER_PAGE
-    const editModePageItems = stagingItems
-
     // Pagination Component
     const renderPagination = () => {
-        if (isEditMode) {
-            const totalPages = editModeTotalPages
+        const totalPages = run?.itemCount
+            ? Math.max(1, Math.ceil(run.itemCount / ITEMS_PER_PAGE))
+            : undefined
+
+        if (totalPages !== undefined) {
             if (totalPages <= 1) return null
-
-            return (
-                <PaginationSimple
-                    currentPage={editModePage}
-                    totalPages={totalPages}
-                    hasNext={editModePage < totalPages}
-                    hasPrev={editModePage > 1}
-                    onPageChange={handleEditModePageChange}
-                    isLoading={isEditPageLoading}
-                    rightContent={
-                        <>
-                            <span className="text-foreground/90">{editModeTotalItems.toLocaleString()}</span>
-                            <span className="tempo-muted ml-1">recipients</span>
-                        </>
-                    }
-                />
-            )
         } else {
-            // View Mode: Server-side pagination
-            const totalPages = run?.itemCount
-                ? Math.max(1, Math.ceil(run.itemCount / ITEMS_PER_PAGE))
-                : undefined
-
-            if (totalPages !== undefined) {
-                if (totalPages <= 1) return null
-            } else {
-                // Without total count: show controls if we can go next/prev.
-                if (viewModePage === 1 && !viewModeHasMore) return null
-            }
-
-            return (
-                <PaginationSimple
-                    currentPage={viewModePage}
-                    totalPages={totalPages}
-                    hasNext={totalPages !== undefined ? viewModePage < totalPages : viewModeHasMore}
-                    hasPrev={viewModePage > 1}
-                    onPageChange={handleViewModePageChange}
-                    isLoading={isItemsLoading}
-                    rightContent={run?.itemCount !== undefined ? (
-                        <>
-                            <span className="text-foreground/90">{run.itemCount.toLocaleString()}</span>
-                            <span className="tempo-muted ml-1">recipients</span>
-                        </>
-                    ) : undefined}
-                />
-            )
+            if (viewModePage === 1 && !viewModeHasMore) return null
         }
+
+        return (
+            <PaginationSimple
+                currentPage={viewModePage}
+                totalPages={totalPages}
+                hasNext={totalPages !== undefined ? viewModePage < totalPages : viewModeHasMore}
+                hasPrev={viewModePage > 1}
+                onPageChange={handleViewModePageChange}
+                isLoading={isItemsLoading}
+                rightContent={run?.itemCount !== undefined ? (
+                    <>
+                        <span className="text-foreground/90">{run.itemCount.toLocaleString()}</span>
+                        <span className="tempo-muted ml-1">recipients</span>
+                    </>
+                ) : undefined}
+            />
+        )
     }
 
     // 边界条件：未准备好
@@ -1059,7 +872,7 @@ export default function RunDetailPage() {
                                             isRunsQuotaReached
                                                 ? runsQuotaHint
                                                 : !canOpenWizard
-                                                    ? "Resolve pending items or exit edit mode to proceed"
+                                                    ? "Resolve pending actions to proceed"
                                                     : "Re-run this payroll"
                                         }
                                         className="tempo-btn-primary cursor-pointer"
@@ -1435,7 +1248,7 @@ export default function RunDetailPage() {
                             </p>
                         </div>
                         <div className="flex items-center gap-2">
-                            {canDraftRun && !isItemsLocked && !isEditMode && items.length > 0 && (
+                            {canDraftRun && !isItemsLocked && items.length > 0 && (
                                 <ClearItemsModal
                                     isOpen={isClearItemsDialogOpen}
                                     onOpenChange={setIsClearItemsDialogOpen}
@@ -1445,11 +1258,20 @@ export default function RunDetailPage() {
                                 />
                             )}
 
-                            {canDraftRun && !isItemsLocked && !isEditMode && (
+                            {canDraftRun && !isItemsLocked && (
                                 <>
                                     <Button
+                                        onClick={handleStartAddItem}
+                                        disabled={isExecutionInProgress || isItemMutating || isAddingItem || editingItemId !== null}
+                                        variant="default"
+                                        size="sm"
+                                        className="tempo-btn-primary cursor-pointer"
+                                    >
+                                        Add Item
+                                    </Button>
+                                    <Button
                                         onClick={() => setIsImportModalOpen(true)}
-                                        disabled={isEditMode || isExecutionInProgress}
+                                        disabled={isExecutionInProgress || isItemMutating || isAddingItem || editingItemId !== null}
                                         variant="outline"
                                         size="sm"
                                         className="tempo-btn-secondary cursor-pointer"
@@ -1457,42 +1279,7 @@ export default function RunDetailPage() {
 
                                         Import CSV
                                     </Button>
-                                    <Button
-                                        onClick={handleEnterEditMode}
-                                        variant="default"
-                                        size="sm"
-                                        disabled={isEnteringEditMode || isExecutionInProgress}
-                                        className="tempo-btn-primary cursor-pointer"
-                                    >
-
-                                        {isEnteringEditMode ? "Loading..." : "Edit / Add"}
-                                    </Button>
                                 </>
-                            )}
-
-                            {canDraftRun && isEditMode && (
-                                <div className="flex items-center gap-2">
-                                    <Button
-                                        onClick={handleCancelEdit}
-                                        variant="outline"
-                                        size="sm"
-                                        disabled={isSaving}
-                                        className="tempo-btn-secondary cursor-pointer"
-                                    >
-                                        <X className="w-4 h-4 mr-2" />
-                                        Cancel
-                                    </Button>
-                                    <Button
-                                        onClick={handleSaveItems}
-                                        disabled={isSaving}
-                                        variant="default"
-                                        size="sm"
-                                        className="tempo-btn-primary cursor-pointer min-w-[140px]"
-                                    >
-                                        {isSaving ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Save className="w-4 h-4 mr-2" />}
-                                        {isSaving ? "Saving..." : "Save Changes"}
-                                    </Button>
-                                </div>
                             )}
                         </div>
                     </div>
@@ -1505,163 +1292,245 @@ export default function RunDetailPage() {
                                     <TableHead className="h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)] min-w-[300px]">Recipient Address</TableHead>
                                     <TableHead className="w-[140px] h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)]">Amount</TableHead>
                                     <TableHead className="w-[140px] h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)]">Reference</TableHead>
-                                    <TableHead className="h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)] min-w-[200px] last:rounded-tr-xl">Note</TableHead>
+                                    <TableHead className="h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)] min-w-[200px]">Note</TableHead>
+                                    <TableHead className="w-[210px] h-10 tracking-wider text-right text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)] last:rounded-tr-xl">Actions</TableHead>
                                 </TableRow>
                             </TableHeader>
                             <TableBody>
+                                {isAddingItem && (
+                                    <TableRow className="h-12 bg-muted/30">
+                                        <TableCell className="w-[72px] pl-6 text-[13px] tempo-mono border-b border-[var(--tempo-border)] tempo-divider-dashed">New</TableCell>
+                                        <TableCell className="min-w-[300px] border-b border-[var(--tempo-border)] tempo-divider-dashed">
+                                            <Input
+                                                value={newItemForm.payeeAddress}
+                                                onChange={(event) => setNewItemForm((prev) => ({ ...prev, payeeAddress: event.target.value }))}
+                                                placeholder="0x..."
+                                                className="h-8 text-[13px] font-mono"
+                                                disabled={isSubmittingAdd}
+                                            />
+                                        </TableCell>
+                                        <TableCell className="w-[140px] border-b border-[var(--tempo-border)] tempo-divider-dashed">
+                                            <Input
+                                                value={newItemForm.amount}
+                                                onChange={(event) => setNewItemForm((prev) => ({ ...prev, amount: event.target.value }))}
+                                                placeholder="Amount"
+                                                className="h-8 text-[13px] font-mono"
+                                                disabled={isSubmittingAdd}
+                                            />
+                                        </TableCell>
+                                        <TableCell className="w-[140px] border-b border-[var(--tempo-border)] tempo-divider-dashed">
+                                            <Input
+                                                value={newItemForm.reference}
+                                                onChange={(event) => setNewItemForm((prev) => ({ ...prev, reference: event.target.value }))}
+                                                placeholder="Reference"
+                                                className="h-8 text-[13px]"
+                                                disabled={isSubmittingAdd}
+                                            />
+                                        </TableCell>
+                                        <TableCell className="min-w-[200px] border-b border-[var(--tempo-border)] tempo-divider-dashed">
+                                            <Input
+                                                value={newItemForm.note}
+                                                onChange={(event) => setNewItemForm((prev) => ({ ...prev, note: event.target.value }))}
+                                                placeholder="Note"
+                                                className="h-8 text-[13px]"
+                                                disabled={isSubmittingAdd}
+                                            />
+                                        </TableCell>
+                                        <TableCell className="w-[210px] text-right border-b border-[var(--tempo-border)]">
+                                            <div className="flex justify-end items-center gap-1">
+                                                <Button
+                                                    variant="ghost"
+                                                    size="sm"
+                                                    className="h-8 w-[84px] px-2 text-[12px] tempo-mono"
+                                                    onClick={handleCancelAddItem}
+                                                    disabled={isSubmittingAdd}
+                                                >
+                                                    Cancel
+                                                </Button>
+                                                <Button
+                                                    variant="ghost"
+                                                    size="sm"
+                                                    className="h-8 w-[84px] px-2 text-[12px] tempo-mono"
+                                                    onClick={() => void handleSubmitAddItem()}
+                                                    disabled={isSubmittingAdd}
+                                                >
+                                                    {isSubmittingAdd ? "Adding..." : "Add"}
+                                                </Button>
+                                            </div>
+                                            {addFormError ? (
+                                                <div className="mt-1 text-[11px] text-destructive text-left">
+                                                    {addFormError}
+                                                </div>
+                                            ) : null}
+                                        </TableCell>
+                                    </TableRow>
+                                )}
                                 {/* Empty State Row */}
-                                {!isEditMode && items.length === 0 && stagingItems.length === 0 && (
+                                {items.length === 0 && (
                                     <TableRow className="h-12 hover:bg-transparent">
-                                        <TableCell colSpan={5} className="pl-6 text-[13px] text-muted-foreground border-t border-b border-[var(--tempo-border)] first:rounded-tl-xl last:rounded-tr-xl">
+                                        <TableCell colSpan={6} className="pl-6 text-[13px] text-muted-foreground border-t border-b border-[var(--tempo-border)] first:rounded-tl-xl last:rounded-tr-xl">
                                             No recipients yet. Import a CSV or add recipients manually.
                                         </TableCell>
                                     </TableRow>
                                 )}
 
                                 {/* Existing items */}
-                                {!isEditMode && items.map((item, index) => (
+                                {items.map((item, index) => (
                                     <TableRow key={item.id} className="h-12 hover:bg-muted/50">
                                         <TableCell className={`w-[72px] font-mono text-muted-foreground text-[13px] pl-6 ${index === 0 ? "border-t border-b first:rounded-tl-xl" : "border-b"} border-[var(--tempo-border)] tempo-divider-dashed`}>
                                             {item.itemIndex}
                                         </TableCell>
                                         <TableCell className={`min-w-[300px] ${index === 0 ? "border-t border-b" : "border-b"} border-[var(--tempo-border)] tempo-divider-dashed`}>
-                                            <div className="flex items-center gap-2 text-[13px] font-mono text-foreground/80">
-                                                <span>{formatAddressFull(item.payeeAddress)}</span>
-                                                <CopyButton
-                                                    value={item.payeeAddress}
-                                                    className="h-4 w-4 -ml-1"
-                                                    iconClassName="h-2.5 w-2.5"
-                                                    title="Copy recipient address"
-                                                    ariaLabel="Copy recipient address"
+                                            {editingItemId === item.id ? (
+                                                <Input
+                                                    value={editingItemForm.payeeAddress}
+                                                    onChange={(event) => setEditingItemForm((prev) => ({ ...prev, payeeAddress: event.target.value }))}
+                                                    placeholder="0x..."
+                                                    className="h-8 text-[13px] font-mono"
+                                                    disabled={savingItemId === item.id}
                                                 />
-                                            </div>
+                                            ) : (
+                                                <div className="flex items-center gap-2 text-[13px] font-mono text-foreground/80">
+                                                    <span>{formatAddressFull(item.payeeAddress)}</span>
+                                                    <CopyButton
+                                                        value={item.payeeAddress}
+                                                        className="h-4 w-4 -ml-1"
+                                                        iconClassName="h-2.5 w-2.5"
+                                                        title="Copy recipient address"
+                                                        ariaLabel="Copy recipient address"
+                                                    />
+                                                </div>
+                                            )}
                                         </TableCell>
                                         <TableCell className={`font-mono w-[140px] tempo-numeric text-[13px] text-foreground ${index === 0 ? "border-t border-b" : "border-b"} border-[var(--tempo-border)] tempo-divider-dashed`}>
-                                            {`${formatUnits(BigInt(item.amount ?? 0), run.tokenDecimals)}`}
+                                            {editingItemId === item.id ? (
+                                                <Input
+                                                    value={editingItemForm.amount}
+                                                    onChange={(event) => setEditingItemForm((prev) => ({ ...prev, amount: event.target.value }))}
+                                                    placeholder="Amount"
+                                                    className="h-8 text-[13px] font-mono"
+                                                    disabled={savingItemId === item.id}
+                                                />
+                                            ) : (
+                                                `${formatUnits(BigInt(item.amount ?? 0), run.tokenDecimals)}`
+                                            )}
                                         </TableCell>
                                         <TableCell className={`w-[140px] ${index === 0 ? "border-t border-b" : "border-b"} border-[var(--tempo-border)] tempo-divider-dashed`}>
-                                            <div className="text-[13px] text-muted-foreground font-medium">{item.reference || "—"}</div>
+                                            {editingItemId === item.id ? (
+                                                <Input
+                                                    value={editingItemForm.reference}
+                                                    onChange={(event) => setEditingItemForm((prev) => ({ ...prev, reference: event.target.value }))}
+                                                    placeholder="Reference"
+                                                    className="h-8 text-[13px]"
+                                                    disabled={savingItemId === item.id}
+                                                />
+                                            ) : (
+                                                <div className="text-[13px] text-muted-foreground font-medium">{item.reference || "—"}</div>
+                                            )}
                                         </TableCell>
-                                        <TableCell className={`min-w-[200px] ${index === 0 ? "border-t border-b last:rounded-tr-xl" : "border-b"} border-[var(--tempo-border)] tempo-divider-dashed`}>
-                                            <div className="text-[13px] text-muted-foreground">{item.note || "—"}</div>
+                                        <TableCell className={`min-w-[200px] ${index === 0 ? "border-t border-b" : "border-b"} border-[var(--tempo-border)] tempo-divider-dashed`}>
+                                            {editingItemId === item.id ? (
+                                                <Input
+                                                    value={editingItemForm.note}
+                                                    onChange={(event) => setEditingItemForm((prev) => ({ ...prev, note: event.target.value }))}
+                                                    placeholder="Note"
+                                                    className="h-8 text-[13px]"
+                                                    disabled={savingItemId === item.id}
+                                                />
+                                            ) : (
+                                                <div className="text-[13px] text-muted-foreground">{item.note || "—"}</div>
+                                            )}
                                         </TableCell>
-                                        {/* <TableCell className="flex-1 min-w-[200px] border-b border-[var(--tempo-border)]">
-                                                <div className="flex items-center gap-2">
-                                                    <div className="text-[13px] font-mono text-muted-foreground">
-                                                        {item.memo ? formatMemo(item.memo) : "—"}
-                                                    </div>
-                                                    {item.memo && (
-                                                        <Button
-                                                            variant="ghost"
-                                                            size="icon"
-                                                            onClick={() => navigator.clipboard.writeText(item.memo!)}
-                                                            className="h-6 w-6 opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
-                                                            title="Copy Memo"
-                                                        >
-                                                            <span className="sr-only">Copy</span>
-                                                            <Copy className="w-3 h-3" />
-                                                        </Button>
-                                                    )}
-                                                </div>
-                                            </TableCell>
-                                            <TableCell className="w-[120px] border-b border-[var(--tempo-border)]">
-                                                <span className={`inline-flex items-center px-2 py-0.5 rounded text-[10px] font-medium uppercase tracking-wide
-                                                    ${item.status === 'pending' ? 'bg-secondary text-secondary-foreground' : ''}
-                                                    ${item.status === 'success' ? 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400' : ''}
-                                                    ${item.status === 'failed' ? 'bg-destructive/10 text-destructive' : ''}
-                                                `}>
-                                                    {item.status}
-                                                </span>
-                                            </TableCell> */}
-                                    </TableRow>
-                                ))}
-
-                                {/* Staging items */}
-                                {isEditMode && editModePageItems.map((item, index) => {
-                                    const globalIndex = editModeStartIndex + index
-                                    const errorPayeeKey = `staging_${index}_payeeAddress`
-                                    const errorAmountKey = `staging_${index}_amount`
-                                    const errorReferenceKey = `staging_${index}_reference`
-                                    return (
-                                        <TableRow key={`staging-${globalIndex}`} className="bg-muted/30">
-                                            <TableCell className="w-[72px] font-mono text-muted-foreground pl-6 border-b border-[var(--tempo-border)] tempo-divider-dashed">
-                                                {globalIndex + 1}
-                                            </TableCell>
-                                            <TableCell className="min-w-[300px] border-b border-[var(--tempo-border)] tempo-divider-dashed">
-                                                <div className="space-y-1">
-                                                    <Input
-                                                        value={item.payeeAddress}
-                                                        onChange={(e) => handleStagingItemChange(index, "payeeAddress", e.target.value)}
-                                                        placeholder="0x..."
-                                                        className={`h-8 font-mono text-[13px] ${validationErrors[errorPayeeKey] ? "border-destructive focus-visible:ring-destructive" : ""}`}
-                                                        disabled={isEditPageLoading}
-                                                    />
-                                                    {validationErrors[errorPayeeKey] && (
-                                                        <p className="text-[10px] text-destructive">{validationErrors[errorPayeeKey]}</p>
-                                                    )}
-                                                </div>
-                                            </TableCell>
-                                            <TableCell className="w-[140px] border-b border-[var(--tempo-border)] tempo-divider-dashed">
-                                                <div className="space-y-1">
-                                                    <Input
-                                                        value={item.amount || ""}
-                                                        onChange={(e) => handleAmountChange(index, e.target.value)}
-                                                        placeholder="Amount"
-                                                        className={`h-8 text-[13px] font-mono ${validationErrors[errorAmountKey] ? "border-destructive focus-visible:ring-destructive" : ""}`}
-                                                        disabled={isEditPageLoading}
-                                                    />
-                                                </div>
-                                            </TableCell>
-                                            <TableCell className="w-[140px] border-b border-[var(--tempo-border)] tempo-divider-dashed">
-                                                <div className="space-y-1">
-                                                    <Input
-                                                        value={item.reference || ""}
-                                                        onChange={(e) => handleStagingItemChange(index, "reference", e.target.value)}
-                                                        placeholder="Reference"
-                                                        className={`h-8 font-mono text-[13px] ${validationErrors[errorReferenceKey] ? "border-destructive focus-visible:ring-destructive" : ""}`}
-                                                        disabled={isEditPageLoading}
-                                                    />
-                                                </div>
-                                            </TableCell>
-                                            <TableCell className="min-w-[200px] border-b border-[var(--tempo-border)] tempo-divider-dashed">
-                                                <div className="flex gap-2">
-                                                    <Input
-                                                        value={item.note || ""}
-                                                        onChange={(e) => handleStagingItemChange(index, "note", e.target.value)}
-                                                        placeholder="Note"
-                                                        className="h-8 text-[13px]"
-                                                        disabled={isEditPageLoading}
-                                                    />
+                                        <TableCell className={`w-[210px] text-right ${index === 0 ? "border-t border-b last:rounded-tr-xl" : "border-b"} border-[var(--tempo-border)]`}>
+                                            {!canDraftRun || isItemsLocked ? (
+                                                <span className="text-[12px] tempo-muted">-</span>
+                                            ) : editingItemId === item.id ? (
+                                                <div className="flex justify-end items-center gap-1 flex-wrap">
                                                     <Button
                                                         variant="ghost"
-                                                        size="icon"
-                                                        onClick={() => handleRemoveStagingItem(index)}
-                                                        className="h-8 w-8 shrink-0 text-muted-foreground hover:text-destructive cursor-pointer"
-                                                        disabled={isEditPageLoading}
+                                                        size="sm"
+                                                        className="h-8 w-[84px] px-2 text-[12px] tempo-mono"
+                                                        onClick={handleCancelEditItem}
+                                                        disabled={savingItemId === item.id}
                                                     >
-                                                        <Trash2 className="w-4 h-4" />
+                                                        Cancel
+                                                    </Button>
+                                                    <Button
+                                                        variant="ghost"
+                                                        size="sm"
+                                                        className="h-8 w-[84px] px-2 text-[12px] tempo-mono"
+                                                        onClick={() => void handleSaveEditItem(item.id)}
+                                                        disabled={savingItemId === item.id}
+                                                    >
+                                                        {savingItemId === item.id ? "Saving..." : "Save"}
+                                                    </Button>
+                                                    {editFormError ? (
+                                                        <div className="w-full mt-1 text-[11px] text-destructive text-left">
+                                                            {editFormError}
+                                                        </div>
+                                                    ) : null}
+                                                </div>
+                                            ) : confirmRemoveItemId === item.id ? (
+                                                <div className="flex justify-end items-center gap-1 flex-wrap">
+                                                    <Button
+                                                        variant="ghost"
+                                                        size="sm"
+                                                        className="h-8 w-[84px] px-2 text-[12px] tempo-mono"
+                                                        onClick={() => {
+                                                            setConfirmRemoveItemId(null)
+                                                            setRemoveFormError(null)
+                                                        }}
+                                                        disabled={removingItemId === item.id}
+                                                    >
+                                                        Cancel
+                                                    </Button>
+                                                    <Button
+                                                        variant="ghost"
+                                                        size="sm"
+                                                        className="h-8 w-[84px] px-2 text-[12px] tempo-mono text-red-600"
+                                                        onClick={() => void handleRemoveItem(item.id)}
+                                                        disabled={removingItemId === item.id}
+                                                    >
+                                                        {removingItemId === item.id ? "Removing..." : "Confirm"}
+                                                    </Button>
+                                                    {removeFormError?.itemId === item.id ? (
+                                                        <div className="w-full mt-1 text-[11px] text-destructive text-left">
+                                                            {removeFormError.message}
+                                                        </div>
+                                                    ) : null}
+                                                </div>
+                                            ) : (
+                                                <div className="flex justify-end items-center gap-1">
+                                                    <Button
+                                                        variant="ghost"
+                                                        size="sm"
+                                                        className="h-8 w-[84px] px-2 text-[12px] tempo-mono"
+                                                        onClick={() => handleStartEditItem(item)}
+                                                        disabled={isItemMutating || isAddingItem}
+                                                    >
+                                                        Edit
+                                                    </Button>
+                                                    <Button
+                                                        variant="ghost"
+                                                        size="sm"
+                                                        className="h-8 w-[84px] px-2 text-[12px] tempo-mono text-red-600"
+                                                        onClick={() => {
+                                                            setConfirmRemoveItemId(item.id)
+                                                            setEditingItemId(null)
+                                                            setIsAddingItem(false)
+                                                            setAddFormError(null)
+                                                            setEditFormError(null)
+                                                            setRemoveFormError(null)
+                                                        }}
+                                                        disabled={isItemMutating || isAddingItem}
+                                                    >
+                                                        Remove
                                                     </Button>
                                                 </div>
-                                            </TableCell>
-                                        </TableRow>
-                                    )
-                                })}
-
-                                {isEditMode && (
-                                    <TableRow className="bg-muted/50 hover:bg-muted/50">
-                                        <TableCell colSpan={5} className="p-2 border-t border-dashed border-[var(--tempo-border)]">
-                                            <Button
-                                                onClick={handleAddStagingItem}
-                                                variant="ghost"
-                                                className="w-full h-12 border-2 border-dashed border-muted-foreground/20 hover:border-primary/50 hover:bg-background text-muted-foreground cursor-pointer"
-                                                disabled={isEditPageLoading}
-                                            >
-                                                <Plus className="w-4 h-4 mr-2" />
-                                                Add Item
-                                            </Button>
+                                            )}
                                         </TableCell>
                                     </TableRow>
-                                )}
+                                ))}
                             </TableBody>
                         </Table>
                     </div>
@@ -1693,48 +1562,6 @@ export default function RunDetailPage() {
                 refreshRun={refreshRunData}
             />
 
-            <Dialog open={isEditPageSwitchDialogOpen} onOpenChange={(open) => {
-                if (!open) {
-                    handleCancelPageSwitch()
-                    return
-                }
-                setIsEditPageSwitchDialogOpen(true)
-            }}>
-                <DialogContent className="max-w-md p-0 overflow-hidden tempo-border" showCloseButton={false}>
-                    <DialogHeader className="p-6 pb-4">
-                        <DialogTitle className="text-[22px] font-semibold text-foreground">Unsaved changes</DialogTitle>
-                        <DialogDescription className="text-[13px] tempo-muted">
-                            Save or discard edits on this page before moving to another page.
-                        </DialogDescription>
-                    </DialogHeader>
-                    <DialogFooter className="flex-row justify-end gap-2 p-6 border-t border-[var(--tempo-border)] rounded-t-xl bg-background">
-                        <Button
-                            variant="ghost"
-                            onClick={handleCancelPageSwitch}
-                            disabled={isSaving}
-                            className="cursor-pointer"
-                        >
-                            Cancel
-                        </Button>
-                        <Button
-                            variant="outline"
-                            onClick={handleDiscardCurrentPageAndSwitch}
-                            disabled={isSaving}
-                            className="tempo-btn-secondary cursor-pointer"
-                        >
-                            Discard and continue
-                        </Button>
-                        <Button
-                            onClick={handleSaveCurrentPageAndSwitch}
-                            disabled={isSaving}
-                            className="tempo-btn-primary cursor-pointer min-w-[144px]"
-                        >
-                            {isSaving ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : null}
-                            {isSaving ? "Saving..." : "Save and continue"}
-                        </Button>
-                    </DialogFooter>
-                </DialogContent>
-            </Dialog>
         </Layout>
     )
 }
