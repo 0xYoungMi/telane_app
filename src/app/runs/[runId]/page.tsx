@@ -33,6 +33,7 @@ import { useBillingStore } from "@/stores/use-billing-store"
 import { useToastStore } from "@/stores/toast-store"
 import { ImportModal } from "@/components/items/import-modal"
 import { ClearItemsModal } from "@/components/items/clear-items-modal"
+import { AddRunItemModal, type NewRunItemInput } from "@/components/items/add-run-item-modal"
 import { PaginationSimple } from "@/components/ui/pagination-simple"
 import { RefreshCw, Download, Loader2 } from "lucide-react"
 import { CopyButton } from "@/components/common/copy-button"
@@ -73,21 +74,14 @@ export default function RunDetailPage() {
 
     const [executionItems, setExecutionItems] = useState<Item[]>([])
     const [isPreparingExecution, setIsPreparingExecution] = useState(false)
-    const [isAddingItem, setIsAddingItem] = useState(false)
+    const [isAddItemModalOpen, setIsAddItemModalOpen] = useState(false)
     const [isSubmittingAdd, setIsSubmittingAdd] = useState(false)
     const [editingItemId, setEditingItemId] = useState<string | null>(null)
     const [savingItemId, setSavingItemId] = useState<string | null>(null)
     const [confirmRemoveItemId, setConfirmRemoveItemId] = useState<string | null>(null)
     const [removingItemId, setRemovingItemId] = useState<string | null>(null)
-    const [addFormError, setAddFormError] = useState<string | null>(null)
     const [editFormError, setEditFormError] = useState<string | null>(null)
     const [removeFormError, setRemoveFormError] = useState<{ itemId: string; message: string } | null>(null)
-    const [newItemForm, setNewItemForm] = useState({
-        payeeAddress: "",
-        amount: "",
-        reference: "",
-        note: "",
-    })
     const [editingItemForm, setEditingItemForm] = useState({
         payeeAddress: "",
         amount: "",
@@ -134,7 +128,7 @@ export default function RunDetailPage() {
         && !isImportModalOpen
         && !isClearItemsDialogOpen
         && !isClearingItems
-        && !isAddingItem
+        && !isAddItemModalOpen
         && editingItemId === null
         && confirmRemoveItemId === null
         && !isItemMutating
@@ -150,7 +144,7 @@ export default function RunDetailPage() {
         && !isImportModalOpen
         && !isClearItemsDialogOpen
         && !isClearingItems
-        && !isAddingItem
+        && !isAddItemModalOpen
         && editingItemId === null
         && confirmRemoveItemId === null
         && !isItemMutating
@@ -211,13 +205,12 @@ export default function RunDetailPage() {
     }
 
     const resetItemInlineState = useCallback(() => {
-        setIsAddingItem(false)
+        setIsAddItemModalOpen(false)
         setIsSubmittingAdd(false)
         setEditingItemId(null)
         setSavingItemId(null)
         setConfirmRemoveItemId(null)
         setRemovingItemId(null)
-        setAddFormError(null)
         setEditFormError(null)
         setRemoveFormError(null)
     }, [])
@@ -238,12 +231,6 @@ export default function RunDetailPage() {
 
     useEffect(() => {
         resetItemInlineState()
-        setNewItemForm({
-            payeeAddress: "",
-            amount: "",
-            reference: "",
-            note: "",
-        })
         setEditingItemForm({
             payeeAddress: "",
             amount: "",
@@ -355,7 +342,7 @@ export default function RunDetailPage() {
     }, [ITEMS_PER_PAGE, runId])
 
     const refreshRunAndItemsByPage = useCallback(async (page: number) => {
-        if (!runId) return
+        if (!runId) throw new Error("Run context is missing")
 
         const safePage = Math.max(1, page)
         const offset = (safePage - 1) * ITEMS_PER_PAGE
@@ -384,6 +371,7 @@ export default function RunDetailPage() {
             setViewModePage(safePage)
         } catch (error) {
             console.error('Failed to refresh run/items:', error)
+            throw error
         } finally {
             setIsItemsLoading(false)
         }
@@ -493,47 +481,37 @@ export default function RunDetailPage() {
         await refreshRunData()
     }
 
-    const handleStartAddItem = () => {
-        if (!canDraftRun || isItemsLocked || isExecutionInProgress || isItemMutating) return
-        setIsAddingItem(true)
-        setAddFormError(null)
+    const handleOpenAddItemModal = () => {
+        if (!canDraftRun || isItemsLocked || isExecutionInProgress || isItemMutating || confirmRemoveItemId !== null) return
+        setIsAddItemModalOpen(true)
         setEditFormError(null)
         setRemoveFormError(null)
-        setNewItemForm({
-            payeeAddress: "",
-            amount: "",
-            reference: "",
-            note: "",
-        })
         setEditingItemId(null)
         setConfirmRemoveItemId(null)
     }
 
-    const handleCancelAddItem = () => {
-        setIsAddingItem(false)
-        setAddFormError(null)
+    const handleCloseAddItemModal = () => {
+        setIsAddItemModalOpen(false)
     }
 
-    const handleSubmitAddItem = async () => {
-        if (!canDraftRun || isItemsLocked || !runId) return
-
-        const validationError = validateItemForm(newItemForm)
-        if (validationError) {
-            setAddFormError(validationError)
-            return
+    const handleSubmitAddItem = async (payload: NewRunItemInput) => {
+        if (!canDraftRun || isItemsLocked) {
+            throw new Error("Items can only be added while the run is draft.")
+        }
+        if (!runId) {
+            throw new Error("Run context is missing. Please refresh and retry.")
         }
 
         setIsSubmittingAdd(true)
-        setAddFormError(null)
         try {
             await createItem(runId, {
-                payeeAddress: newItemForm.payeeAddress.trim(),
-                amount: newItemForm.amount.trim(),
-                reference: newItemForm.reference.trim(),
-                note: newItemForm.note.trim() || undefined,
+                payeeAddress: payload.payeeAddress.trim(),
+                amount: payload.amount.trim(),
+                reference: payload.reference.trim(),
+                note: payload.note?.trim() || undefined,
             })
             await refreshRunAndItemsByPage(1)
-            setIsAddingItem(false)
+            setIsAddItemModalOpen(false)
             pushToast({
                 tone: "success",
                 title: "Item added",
@@ -541,7 +519,7 @@ export default function RunDetailPage() {
             })
         } catch (error) {
             console.error("Failed to add item:", error)
-            setAddFormError(getItemMutationErrorMessage(error, "Failed to add item"))
+            throw new Error(getItemMutationErrorMessage(error, "Failed to add item"))
         } finally {
             setIsSubmittingAdd(false)
         }
@@ -551,7 +529,6 @@ export default function RunDetailPage() {
         if (!canDraftRun || isItemsLocked || isExecutionInProgress || isItemMutating) return
         setEditingItemId(item.id)
         setEditFormError(null)
-        setAddFormError(null)
         setRemoveFormError(null)
         setEditingItemForm({
             payeeAddress: item.payeeAddress,
@@ -559,7 +536,7 @@ export default function RunDetailPage() {
             reference: item.reference ?? "",
             note: item.note ?? "",
         })
-        setIsAddingItem(false)
+        setIsAddItemModalOpen(false)
         setConfirmRemoveItemId(null)
     }
 
@@ -1261,8 +1238,8 @@ export default function RunDetailPage() {
                             {canDraftRun && !isItemsLocked && (
                                 <>
                                     <Button
-                                        onClick={handleStartAddItem}
-                                        disabled={isExecutionInProgress || isItemMutating || isAddingItem || editingItemId !== null}
+                                        onClick={handleOpenAddItemModal}
+                                        disabled={isExecutionInProgress || isItemMutating || isAddItemModalOpen || editingItemId !== null || confirmRemoveItemId !== null}
                                         variant="default"
                                         size="sm"
                                         className="tempo-btn-primary cursor-pointer"
@@ -1271,7 +1248,7 @@ export default function RunDetailPage() {
                                     </Button>
                                     <Button
                                         onClick={() => setIsImportModalOpen(true)}
-                                        disabled={isExecutionInProgress || isItemMutating || isAddingItem || editingItemId !== null}
+                                        disabled={isExecutionInProgress || isItemMutating || isAddItemModalOpen || editingItemId !== null || confirmRemoveItemId !== null}
                                         variant="outline"
                                         size="sm"
                                         className="tempo-btn-secondary cursor-pointer"
@@ -1297,78 +1274,10 @@ export default function RunDetailPage() {
                                 </TableRow>
                             </TableHeader>
                             <TableBody>
-                                {isAddingItem && (
-                                    <TableRow className="h-12 bg-muted/30">
-                                        <TableCell className="w-[72px] pl-6 text-[13px] tempo-mono border-b border-[var(--tempo-border)] tempo-divider-dashed">New</TableCell>
-                                        <TableCell className="min-w-[300px] border-b border-[var(--tempo-border)] tempo-divider-dashed">
-                                            <Input
-                                                value={newItemForm.payeeAddress}
-                                                onChange={(event) => setNewItemForm((prev) => ({ ...prev, payeeAddress: event.target.value }))}
-                                                placeholder="0x..."
-                                                className="h-8 text-[13px] font-mono"
-                                                disabled={isSubmittingAdd}
-                                            />
-                                        </TableCell>
-                                        <TableCell className="w-[140px] border-b border-[var(--tempo-border)] tempo-divider-dashed">
-                                            <Input
-                                                value={newItemForm.amount}
-                                                onChange={(event) => setNewItemForm((prev) => ({ ...prev, amount: event.target.value }))}
-                                                placeholder="Amount"
-                                                className="h-8 text-[13px] font-mono"
-                                                disabled={isSubmittingAdd}
-                                            />
-                                        </TableCell>
-                                        <TableCell className="w-[140px] border-b border-[var(--tempo-border)] tempo-divider-dashed">
-                                            <Input
-                                                value={newItemForm.reference}
-                                                onChange={(event) => setNewItemForm((prev) => ({ ...prev, reference: event.target.value }))}
-                                                placeholder="Reference"
-                                                className="h-8 text-[13px]"
-                                                disabled={isSubmittingAdd}
-                                            />
-                                        </TableCell>
-                                        <TableCell className="min-w-[200px] border-b border-[var(--tempo-border)] tempo-divider-dashed">
-                                            <Input
-                                                value={newItemForm.note}
-                                                onChange={(event) => setNewItemForm((prev) => ({ ...prev, note: event.target.value }))}
-                                                placeholder="Note"
-                                                className="h-8 text-[13px]"
-                                                disabled={isSubmittingAdd}
-                                            />
-                                        </TableCell>
-                                        <TableCell className="w-[210px] text-right border-b border-[var(--tempo-border)]">
-                                            <div className="flex justify-end items-center gap-1">
-                                                <Button
-                                                    variant="ghost"
-                                                    size="sm"
-                                                    className="h-8 w-[84px] px-2 text-[12px] tempo-mono"
-                                                    onClick={handleCancelAddItem}
-                                                    disabled={isSubmittingAdd}
-                                                >
-                                                    Cancel
-                                                </Button>
-                                                <Button
-                                                    variant="ghost"
-                                                    size="sm"
-                                                    className="h-8 w-[84px] px-2 text-[12px] tempo-mono"
-                                                    onClick={() => void handleSubmitAddItem()}
-                                                    disabled={isSubmittingAdd}
-                                                >
-                                                    {isSubmittingAdd ? "Adding..." : "Add"}
-                                                </Button>
-                                            </div>
-                                            {addFormError ? (
-                                                <div className="mt-1 text-[11px] text-destructive text-left">
-                                                    {addFormError}
-                                                </div>
-                                            ) : null}
-                                        </TableCell>
-                                    </TableRow>
-                                )}
                                 {/* Empty State Row */}
                                 {items.length === 0 && (
                                     <TableRow className="h-12 hover:bg-transparent">
-                                        <TableCell colSpan={6} className="pl-6 text-[13px] text-muted-foreground border-t border-b border-[var(--tempo-border)] first:rounded-tl-xl last:rounded-tr-xl">
+                                        <TableCell colSpan={6} className="pl-6 text-[13px] text-muted-foreground border-t border-[var(--tempo-border)] first:rounded-tl-xl last:rounded-tr-xl">
                                             No recipients yet. Import a CSV or add recipients manually.
                                         </TableCell>
                                     </TableRow>
@@ -1506,7 +1415,7 @@ export default function RunDetailPage() {
                                                         size="sm"
                                                         className="h-8 w-[84px] px-2 text-[12px] tempo-mono"
                                                         onClick={() => handleStartEditItem(item)}
-                                                        disabled={isItemMutating || isAddingItem}
+                                                        disabled={isItemMutating || isAddItemModalOpen}
                                                     >
                                                         Edit
                                                     </Button>
@@ -1517,12 +1426,11 @@ export default function RunDetailPage() {
                                                         onClick={() => {
                                                             setConfirmRemoveItemId(item.id)
                                                             setEditingItemId(null)
-                                                            setIsAddingItem(false)
-                                                            setAddFormError(null)
+                                                            setIsAddItemModalOpen(false)
                                                             setEditFormError(null)
                                                             setRemoveFormError(null)
                                                         }}
-                                                        disabled={isItemMutating || isAddingItem}
+                                                        disabled={isItemMutating || isAddItemModalOpen}
                                                     >
                                                         Remove
                                                     </Button>
@@ -1537,6 +1445,13 @@ export default function RunDetailPage() {
 
                     {renderPagination()}
                 </div>
+
+                <AddRunItemModal
+                    isOpen={isAddItemModalOpen}
+                    onClose={handleCloseAddItemModal}
+                    onSubmit={handleSubmitAddItem}
+                    tokenDecimals={run?.tokenDecimals ?? 0}
+                />
             </div>
 
             {/* Import Modal */}
