@@ -18,10 +18,12 @@ export default function RunsPage() {
     const router = useRouter()
     const { user } = useAuth()
     const userId = user?.id ?? null
-    const { currentOrgId } = useOrgStore()
+    const { currentOrgId, organizations } = useOrgStore()
     const [runs, setRuns] = useState<Run[]>([])
     const [loading, setLoading] = useState(true)
     const [isCreateDialogOpen, setIsCreateDialogOpen] = useState(false)
+    const currentOrgRole = (organizations ?? []).find((org) => org.id === currentOrgId)?.role
+    const canDraftRun = currentOrgRole === "owner" || currentOrgRole === "member"
 
     // Effect B: Only handle data loading based on currentOrgId
     useEffect(() => {
@@ -72,7 +74,8 @@ export default function RunsPage() {
                     <h1 className="tempo-text-card-title">Runs</h1>
                     <Button
                         onClick={() => setIsCreateDialogOpen(true)}
-                        disabled={!currentOrgId}
+                        disabled={!currentOrgId || !canDraftRun}
+                        title={!canDraftRun ? "Only owner/member can create runs" : undefined}
                         className="h-9 px-4 tempo-btn-primary tempo-text-action cursor-pointer"
                     >
                         Create Run
@@ -147,6 +150,8 @@ export default function RunsPage() {
                                                 <Button
                                                     variant="outline"
                                                     onClick={() => setIsCreateDialogOpen(true)}
+                                                    disabled={!canDraftRun}
+                                                    title={!canDraftRun ? "Only owner/member can create runs" : undefined}
                                                     className="h-9 px-4 tempo-btn-secondary tempo-text-action cursor-pointer"
                                                 >
                                                     Create your first run

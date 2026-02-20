@@ -35,6 +35,7 @@ import type {
 } from "@/lib/api/runs"
 import { useAuth } from "@/components/auth/auth-provider"
 import { useOrgStore } from "@/stores/use-org-store"
+import { useBillingStore } from "@/stores/use-billing-store"
 import { ImportModal } from "@/components/items/import-modal"
 import { ClearItemsModal } from "@/components/items/clear-items-modal"
 import { PaginationSimple } from "@/components/ui/pagination-simple"
@@ -50,6 +51,7 @@ export default function RunDetailPage() {
     const params = useParams()
     const runId = params.runId as string
     const { currentOrgId, organizations } = useOrgStore()
+    const { billingSnapshot, billingLoaded } = useBillingStore()
 
     const activeOrgIdRef = useRef<string | undefined>(undefined)
     useAuth()
@@ -134,9 +136,11 @@ export default function RunDetailPage() {
         && !isClearingItems
         && !isExecutionInProgress
     const currentOrgRole = (organizations ?? []).find((org) => org.id === currentOrgId)?.role
+    const canDraftRun = currentOrgRole === 'owner' || currentOrgRole === 'member'
+    const canExecuteRun = currentOrgRole === 'owner' || currentOrgRole === 'executor'
     const hasDraftItems = (run?.itemCount ?? items.length) > 0
     const shouldShowMarkReady = run?.status === PayrollRunStatus.DRAFT
-        && (currentOrgRole === 'owner' || currentOrgRole === 'member')
+        && canDraftRun
     const canMarkReady = shouldShowMarkReady
         && hasDraftItems
         && !isEditMode
@@ -145,11 +149,26 @@ export default function RunDetailPage() {
         && !isClearItemsDialogOpen
         && !isClearingItems
         && !isExecutionInProgress
-    const canExecute = run?.status === PayrollRunStatus.READY
-    const canContinue = run?.status === PayrollRunStatus.EXECUTING && !hasEverSubmitted
-    const canCancel = run?.status === PayrollRunStatus.EXECUTING && !hasEverSubmitted
-    const canReinspect = run?.status === PayrollRunStatus.FAILED && hasEverSubmitted
-    const canReexecute = run?.status === PayrollRunStatus.FAILED && !hasEverSubmitted && !hasDraftToExecuting
+    const canExecute = run?.status === PayrollRunStatus.READY && canExecuteRun
+    const canContinue = run?.status === PayrollRunStatus.EXECUTING && !hasEverSubmitted && canExecuteRun
+    const canCancel = run?.status === PayrollRunStatus.EXECUTING && !hasEverSubmitted && canExecuteRun
+    const canReinspect = run?.status === PayrollRunStatus.FAILED && hasEverSubmitted && canExecuteRun
+    const canReexecute = run?.status === PayrollRunStatus.FAILED && !hasEverSubmitted && !hasDraftToExecuting && canExecuteRun
+    const maxItemsPerRun = billingSnapshot?.capabilities?.["quota:max_items_per_run"]
+    const maxItemsPerRunText = typeof maxItemsPerRun === "number" && maxItemsPerRun >= 0
+        ? maxItemsPerRun.toLocaleString()
+        : "Unlimited"
+    const maxRunsPerMonth = billingSnapshot?.capabilities?.["quota:max_runs_per_month"]
+    const usedRunsThisPeriod = billingSnapshot?.quotaUsage?.runs
+    const isRunsQuotaReached =
+        billingLoaded
+        && typeof maxRunsPerMonth === "number"
+        && typeof usedRunsThisPeriod === "number"
+        && maxRunsPerMonth >= 0
+        && usedRunsThisPeriod >= maxRunsPerMonth
+    const runsQuotaHint = isRunsQuotaReached
+        ? `Monthly run execution limit reached (${usedRunsThisPeriod}/${maxRunsPerMonth}).`
+        : ""
 
     useEffect(() => {
         if (activeOrgIdRef.current !== undefined && activeOrgIdRef.current !== currentOrgId) {
@@ -235,7 +254,9 @@ export default function RunDetailPage() {
     const handleOpenWizard = async (mode: 'fresh' | 'resume') => {
         if (!runId) return
         if (isPreparingExecution) return
+        if (!canExecuteRun) return
         if (!canOpenWizard) return
+        if (mode === 'fresh' && isRunsQuotaReached) return
 
         setIsPreparingExecution(true)
         try {
@@ -450,6 +471,7 @@ export default function RunDetailPage() {
     }
 
     const handleClearItems = async () => {
+        if (!canDraftRun) return
         if (isItemsLocked) return
         setIsClearingItems(true)
         try {
@@ -465,6 +487,7 @@ export default function RunDetailPage() {
 
     const handleCancelExecution = async () => {
         if (!runId) return
+        if (!canExecuteRun) return
 
         setIsCancelingExecution(true)
         try {
@@ -701,6 +724,7 @@ export default function RunDetailPage() {
 
     const handleEnterEditMode = async () => {
         if (!run) return
+        if (!canDraftRun) return
         if (isItemsLocked) return
 
         setIsEnteringEditMode(true)
@@ -1030,8 +1054,14 @@ export default function RunDetailPage() {
                                         onClick={() => {
                                             handleOpenWizard('fresh')
                                         }}
-                                        disabled={!canOpenWizard || isPreparingExecution}
-                                        title={!canOpenWizard ? "Resolve pending items or exit edit mode to proceed" : "Re-run this payroll"}
+                                        disabled={!canOpenWizard || isPreparingExecution || isRunsQuotaReached}
+                                        title={
+                                            isRunsQuotaReached
+                                                ? runsQuotaHint
+                                                : !canOpenWizard
+                                                    ? "Resolve pending items or exit edit mode to proceed"
+                                                    : "Re-run this payroll"
+                                        }
                                         className="tempo-btn-primary cursor-pointer"
                                     >
                                         Execute Again
@@ -1067,8 +1097,14 @@ export default function RunDetailPage() {
                                         onClick={() => {
                                             handleOpenWizard('fresh')
                                         }}
-                                        disabled={!canOpenWizard || isExecutionInProgress}
-                                        title={!canOpenWizard ? "Add items and save changes to execute" : "Start payroll execution"}
+                                        disabled={!canOpenWizard || isExecutionInProgress || isRunsQuotaReached}
+                                        title={
+                                            isRunsQuotaReached
+                                                ? runsQuotaHint
+                                                : !canOpenWizard
+                                                    ? "Add items and save changes to execute"
+                                                    : "Start payroll execution"
+                                        }
                                         className="tempo-btn-primary cursor-pointer"
                                     >
                                         {isExecutionInProgress ? (
@@ -1395,11 +1431,11 @@ export default function RunDetailPage() {
                                 Manage recipient addresses and amounts for this run.
                             </p>
                             <p className="text-[13px] tempo-muted">
-                                Note: Up to 400 items per transaction is guaranteed. More than 400 may fail due to chain single-transaction limits.
+                                Plan limit: up to {maxItemsPerRunText} items per run.
                             </p>
                         </div>
                         <div className="flex items-center gap-2">
-                            {!isItemsLocked && !isEditMode && items.length > 0 && (
+                            {canDraftRun && !isItemsLocked && !isEditMode && items.length > 0 && (
                                 <ClearItemsModal
                                     isOpen={isClearItemsDialogOpen}
                                     onOpenChange={setIsClearItemsDialogOpen}
@@ -1409,7 +1445,7 @@ export default function RunDetailPage() {
                                 />
                             )}
 
-                            {!isItemsLocked && !isEditMode && (
+                            {canDraftRun && !isItemsLocked && !isEditMode && (
                                 <>
                                     <Button
                                         onClick={() => setIsImportModalOpen(true)}
@@ -1434,7 +1470,7 @@ export default function RunDetailPage() {
                                 </>
                             )}
 
-                            {isEditMode && (
+                            {canDraftRun && isEditMode && (
                                 <div className="flex items-center gap-2">
                                     <Button
                                         onClick={handleCancelEdit}
