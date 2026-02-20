@@ -442,11 +442,6 @@ export default function SettingsPage() {
             <div>
                 <div className="h-14 flex items-center justify-between px-4 bg-background">
                     <h1 className="tempo-text-card-title">Settings</h1>
-                    <div className="flex items-center gap-3">
-                        <Button variant="outline" className="tempo-btn cursor-pointer" disabled>
-                            Save Changes
-                        </Button>
-                    </div>
                 </div>
 
                 <div>
@@ -647,8 +642,8 @@ export default function SettingsPage() {
                                                         disabled={!isOwner || !currentOrgId || settingsLoading || savingRunLimit}
                                                     />
                                                     <Button
-                                                        variant="outline"
-                                                        className="tempo-btn cursor-pointer"
+                                                        variant="ghost"
+                                                        className="h-8 px-2 text-[12px] tempo-mono tempo-muted hover:bg-muted/30 hover:!text-[var(--tempo-blue)] cursor-pointer shrink-0"
                                                         disabled={!isOwner || !currentOrgId || settingsLoading || savingRunLimit}
                                                         onClick={() => void handleSaveRunLimit()}
                                                     >
@@ -679,8 +674,8 @@ export default function SettingsPage() {
                                                         disabled={!isOwner || !currentOrgId || settingsLoading || savingItemLimit}
                                                     />
                                                     <Button
-                                                        variant="outline"
-                                                        className="tempo-btn cursor-pointer"
+                                                        variant="ghost"
+                                                        className="h-8 px-2 text-[12px] tempo-mono tempo-muted hover:bg-muted/30 hover:!text-[var(--tempo-blue)] cursor-pointer shrink-0"
                                                         disabled={!isOwner || !currentOrgId || settingsLoading || savingItemLimit}
                                                         onClick={() => void handleSaveItemLimit()}
                                                     >
@@ -719,8 +714,8 @@ export default function SettingsPage() {
                                                 <p className="text-[12px] leading-[18px] tempo-muted pl-4">Manage approved tokens in allowlist.</p>
                                             </div>
                                             <Button
-                                                variant="outline"
-                                                className="tempo-btn cursor-pointer shrink-0"
+                                                variant="ghost"
+                                                className="h-8 px-2 text-[12px] tempo-mono tempo-muted hover:bg-muted/30 hover:!text-[var(--tempo-blue)] cursor-pointer shrink-0"
                                                 disabled={!isOwner || !currentOrgId || settingsLoading || updatingAssetToggle}
                                                 onClick={() => router.push("/settings/asset-allowlist")}
                                             >
@@ -755,8 +750,8 @@ export default function SettingsPage() {
                                                 <p className="text-[12px] leading-[18px] tempo-muted pl-4">Manage active payees used by address allowlist.</p>
                                             </div>
                                             <Button
-                                                variant="outline"
-                                                className="tempo-btn cursor-pointer shrink-0"
+                                                variant="ghost"
+                                                className="h-8 px-2 text-[12px] tempo-mono tempo-muted hover:bg-muted/30 hover:!text-[var(--tempo-blue)] cursor-pointer shrink-0"
                                                 disabled={!isOwner || !currentOrgId || settingsLoading || updatingAddressToggle}
                                                 onClick={() => router.push("/payees")}
                                             >

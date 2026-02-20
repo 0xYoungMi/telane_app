@@ -1358,20 +1358,20 @@ export default function RunDetailPage() {
                                                     <Button
                                                         variant="ghost"
                                                         size="sm"
-                                                        className="h-8 w-[84px] px-2 text-[12px] tempo-mono"
-                                                        onClick={handleCancelEditItem}
-                                                        disabled={savingItemId === item.id}
-                                                    >
-                                                        Cancel
-                                                    </Button>
-                                                    <Button
-                                                        variant="ghost"
-                                                        size="sm"
-                                                        className="h-8 w-[84px] px-2 text-[12px] tempo-mono"
+                                                        className="h-8 w-[72px] px-2 text-[12px] tempo-mono tempo-muted hover:bg-muted/30 hover:!text-[var(--tempo-blue)] cursor-pointer"
                                                         onClick={() => void handleSaveEditItem(item.id)}
                                                         disabled={savingItemId === item.id}
                                                     >
                                                         {savingItemId === item.id ? "Saving..." : "Save"}
+                                                    </Button>
+                                                    <Button
+                                                        variant="ghost"
+                                                        size="sm"
+                                                        className="h-8 w-[72px] px-2 text-[12px] tempo-mono tempo-muted hover:bg-muted/30 cursor-pointer"
+                                                        onClick={handleCancelEditItem}
+                                                        disabled={savingItemId === item.id}
+                                                    >
+                                                        Cancel
                                                     </Button>
                                                     {editFormError ? (
                                                         <div className="w-full mt-1 text-[11px] text-destructive text-left">
@@ -1384,7 +1384,16 @@ export default function RunDetailPage() {
                                                     <Button
                                                         variant="ghost"
                                                         size="sm"
-                                                        className="h-8 w-[84px] px-2 text-[12px] tempo-mono"
+                                                        className="h-8 w-[72px] px-2 text-[12px] tempo-mono tempo-muted hover:bg-muted/30 hover:!text-destructive cursor-pointer"
+                                                        onClick={() => void handleRemoveItem(item.id)}
+                                                        disabled={removingItemId === item.id}
+                                                    >
+                                                        {removingItemId === item.id ? "Removing..." : "Confirm"}
+                                                    </Button>
+                                                    <Button
+                                                        variant="ghost"
+                                                        size="sm"
+                                                        className="h-8 w-[72px] px-2 text-[12px] tempo-mono tempo-muted hover:bg-muted/30 cursor-pointer"
                                                         onClick={() => {
                                                             setConfirmRemoveItemId(null)
                                                             setRemoveFormError(null)
@@ -1392,15 +1401,6 @@ export default function RunDetailPage() {
                                                         disabled={removingItemId === item.id}
                                                     >
                                                         Cancel
-                                                    </Button>
-                                                    <Button
-                                                        variant="ghost"
-                                                        size="sm"
-                                                        className="h-8 w-[84px] px-2 text-[12px] tempo-mono text-red-600"
-                                                        onClick={() => void handleRemoveItem(item.id)}
-                                                        disabled={removingItemId === item.id}
-                                                    >
-                                                        {removingItemId === item.id ? "Removing..." : "Confirm"}
                                                     </Button>
                                                     {removeFormError?.itemId === item.id ? (
                                                         <div className="w-full mt-1 text-[11px] text-destructive text-left">
@@ -1413,7 +1413,7 @@ export default function RunDetailPage() {
                                                     <Button
                                                         variant="ghost"
                                                         size="sm"
-                                                        className="h-8 w-[84px] px-2 text-[12px] tempo-mono"
+                                                        className="h-8 w-[72px] px-2 text-[12px] tempo-mono tempo-muted hover:bg-muted/30 hover:!text-[var(--tempo-blue)] cursor-pointer"
                                                         onClick={() => handleStartEditItem(item)}
                                                         disabled={isItemMutating || isAddItemModalOpen}
                                                     >
@@ -1422,7 +1422,7 @@ export default function RunDetailPage() {
                                                     <Button
                                                         variant="ghost"
                                                         size="sm"
-                                                        className="h-8 w-[84px] px-2 text-[12px] tempo-mono text-red-600"
+                                                        className="h-8 w-[72px] px-2 text-[12px] tempo-mono tempo-muted hover:bg-muted/30 hover:!text-destructive cursor-pointer"
                                                         onClick={() => {
                                                             setConfirmRemoveItemId(item.id)
                                                             setEditingItemId(null)

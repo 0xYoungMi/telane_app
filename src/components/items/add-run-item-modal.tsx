@@ -147,7 +147,7 @@ export function AddRunItemModal({ isOpen, onClose, onSubmit, tokenDecimals }: Ad
                                         setReference(e.target.value)
                                         setError(null)
                                     }}
-                                    placeholder="e.g. Salary"
+                                    placeholder="e.g. REF-2026-0001"
                                     className="h-9 mt-2 text-[13px] shadow-none"
                                     maxLength={120}
                                     disabled={submitting}

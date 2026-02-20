@@ -5,7 +5,7 @@ import dayjs from "dayjs"
 import { Layout } from "@/components/layout/layout"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
-import { Check, ChevronsUpDown, Loader2 } from "lucide-react"
+import { Check, ChevronsUpDown } from "lucide-react"
 import {
     approveJoinRequest,
     fetchOrganizationMembers,
@@ -135,9 +135,9 @@ export default function MembersPage() {
                 prev.map((member) =>
                     member.userId === targetUserId
                         ? {
-                              ...member,
-                              role: editingRole,
-                          }
+                            ...member,
+                            role: editingRole,
+                        }
                         : member,
                 ),
             )
@@ -347,11 +347,10 @@ export default function MembersPage() {
                                                 size="sm"
                                                 disabled={isSaving}
                                                 onClick={() => void handleMemberRoleSave(member.userId)}
-                                                className="h-8 px-2 text-[12px] tempo-mono tempo-muted hover:bg-muted/30 hover:text-green-700 cursor-pointer"
+                                                className="h-8 px-2 text-[12px] tempo-mono tempo-muted hover:bg-muted/30 hover:!text-[var(--tempo-blue)] cursor-pointer"
                                             >
                                                 {isSaving ? (
                                                     <>
-                                                        <Loader2 className="mr-1 h-3 w-3 animate-spin" />
                                                         Saving...
                                                     </>
                                                 ) : (
@@ -382,11 +381,10 @@ export default function MembersPage() {
                                                         size="sm"
                                                         disabled={isRemoving}
                                                         onClick={() => void handleRemoveMember(member.userId)}
-                                                        className="h-8 px-2 text-[12px] tempo-mono tempo-muted hover:bg-muted/30 hover:text-red-600 cursor-pointer"
+                                                        className="h-8 px-2 text-[12px] tempo-mono tempo-muted hover:bg-muted/30 hover:!text-destructive cursor-pointer"
                                                     >
                                                         {isRemoving ? (
                                                             <>
-                                                                <Loader2 className="mr-1 h-3 w-3 animate-spin" />
                                                                 Removing...
                                                             </>
                                                         ) : (
@@ -415,7 +413,7 @@ export default function MembersPage() {
                                                             setConfirmRemoveUserId(null)
                                                             setRolePopoverUserId(null)
                                                         }}
-                                                        className="h-8 px-2 text-[12px] tempo-mono tempo-muted hover:bg-muted/30 cursor-pointer"
+                                                        className="h-8 px-2 text-[12px] tempo-mono tempo-muted hover:bg-muted/30 hover:!text-[var(--tempo-blue)] cursor-pointer"
                                                     >
                                                         Edit
                                                     </Button>
@@ -424,7 +422,7 @@ export default function MembersPage() {
                                                         size="sm"
                                                         disabled={isRemoving}
                                                         onClick={() => setConfirmRemoveUserId(member.userId)}
-                                                        className="h-8 px-2 text-[12px] tempo-mono tempo-muted hover:bg-muted/30 hover:text-red-600 cursor-pointer"
+                                                        className="h-8 px-2 text-[12px] tempo-mono tempo-muted hover:bg-muted/30 hover:!text-destructive cursor-pointer"
                                                     >
                                                         Remove
                                                     </Button>
@@ -552,15 +550,13 @@ export default function MembersPage() {
                                                     void handleRejectRequest(req.id)
                                                 }}
                                                 disabled={inProgress}
-                                                className={`h-8 px-2 text-[12px] tempo-mono tempo-muted hover:bg-muted/30 ${
-                                                    confirmRequestAction?.type === "approve"
-                                                        ? "hover:text-green-700"
-                                                        : "hover:text-red-600"
-                                                } disabled:text-muted-foreground cursor-pointer`}
+                                                className={`h-8 px-2 text-[12px] tempo-mono tempo-muted hover:bg-muted/30 ${confirmRequestAction?.type === "approve"
+                                                    ? "hover:!text-[var(--tempo-blue)]"
+                                                    : "hover:!text-destructive"
+                                                    } disabled:text-muted-foreground cursor-pointer`}
                                             >
                                                 {inProgress ? (
                                                     <>
-                                                        <Loader2 className="mr-1 h-4 w-4 animate-spin" />
                                                         {requestActionType === "approve" ? "Approving..." : "Rejecting..."}
                                                     </>
                                                 ) : (
@@ -584,7 +580,7 @@ export default function MembersPage() {
                                                 size="sm"
                                                 onClick={() => setConfirmRequestAction({ id: req.id, type: "approve" })}
                                                 disabled={inProgress}
-                                                className="h-8 px-2 text-[12px] tempo-mono tempo-muted hover:bg-muted/30 hover:text-green-700 disabled:text-muted-foreground cursor-pointer"
+                                                className="h-8 px-2 text-[12px] tempo-mono tempo-muted hover:bg-muted/30 hover:!text-[var(--tempo-blue)] disabled:text-muted-foreground cursor-pointer"
                                             >
                                                 Approve
                                             </Button>
@@ -593,7 +589,7 @@ export default function MembersPage() {
                                                 size="sm"
                                                 onClick={() => setConfirmRequestAction({ id: req.id, type: "reject" })}
                                                 disabled={inProgress}
-                                                className="h-8 px-2 text-[12px] tempo-mono tempo-muted hover:bg-muted/30 hover:text-red-600 disabled:text-muted-foreground cursor-pointer"
+                                                className="h-8 px-2 text-[12px] tempo-mono tempo-muted hover:bg-muted/30 hover:!text-destructive disabled:text-muted-foreground cursor-pointer"
                                             >
                                                 Reject
                                             </Button>
@@ -628,7 +624,7 @@ export default function MembersPage() {
 
                         <div className="space-y-4">
                             <div>
-                        <Table className="table-fixed border-separate border-spacing-0 text-sm">
+                                <Table className="table-fixed border-separate border-spacing-0 text-sm">
                                     <TableHeader className="[&_tr]:border-none">
                                         <TableRow className="hover:bg-transparent border-none">
                                             <TableHead className="px-4 h-10 w-[180px] tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)] first:rounded-tl-xl">Name</TableHead>
@@ -646,13 +642,13 @@ export default function MembersPage() {
                                 <div className="h-10 px-4 bg-background flex items-center border-t border-[var(--tempo-border)] rounded-t-xl">
                                     <h2 className="text-[13px] tracking-wider tempo-mono tempo-muted uppercase">Incoming Requests</h2>
                                 </div>
-                        <Table className="table-fixed border-separate border-spacing-0 text-sm">
+                                <Table className="table-fixed border-separate border-spacing-0 text-sm">
                                     <TableHeader className="[&_tr]:border-none">
                                         <TableRow className="hover:bg-transparent border-none">
-                                    <TableHead className="px-4 h-10 w-[180px] tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)] first:rounded-tl-xl">Name</TableHead>
-                                    <TableHead className="px-4 h-10 w-[240px] tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)]">Email</TableHead>
-                                    <TableHead className="px-4 h-10 w-[240px] tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)]">Message</TableHead>
-                                    <TableHead className="px-4 h-10 w-[140px] tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)]">Submitted At</TableHead>
+                                            <TableHead className="px-4 h-10 w-[180px] tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)] first:rounded-tl-xl">Name</TableHead>
+                                            <TableHead className="px-4 h-10 w-[240px] tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)]">Email</TableHead>
+                                            <TableHead className="px-4 h-10 w-[240px] tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)]">Message</TableHead>
+                                            <TableHead className="px-4 h-10 w-[140px] tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)]">Submitted At</TableHead>
                                             <TableHead className="px-4 h-10 w-[280px] tracking-wider text-[13px] text-right tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)] last:rounded-tr-xl">Actions</TableHead>
                                         </TableRow>
                                     </TableHeader>

@@ -12,7 +12,6 @@ import { useToastStore } from "@/stores/toast-store"
 import { CopyButton } from "@/components/common/copy-button"
 import type { Role } from "@/lib/api/org"
 import { Input } from "@/components/ui/input"
-import { Loader2 } from "lucide-react"
 import { ImportPayeesModal } from "@/components/payees/import-payees-modal"
 import { AddPayeeModal } from "@/components/payees/add-payee-modal"
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip"
@@ -202,241 +201,239 @@ export default function PayeesPage() {
     return (
         <Layout>
             <div>
-                        <div className="h-14 flex items-center justify-between px-4 bg-background">
-                            <h1 className="tempo-text-card-title">Payees</h1>
-                            <div className="flex items-center justify-end gap-2 shrink-0">
-                                <Button
-                                    variant="outline"
-                                    disabled={!canManagePayees || !currentOrgId}
-                                    onClick={() => setIsImportModalOpen(true)}
-                                    className="tempo-btn-secondary cursor-pointer"
+                <div className="h-14 flex items-center justify-between px-4 bg-background">
+                    <h1 className="tempo-text-card-title">Payees</h1>
+                    <div className="flex items-center justify-end gap-2 shrink-0">
+                        <Button
+                            variant="outline"
+                            disabled={!canManagePayees || !currentOrgId}
+                            onClick={() => setIsImportModalOpen(true)}
+                            className="tempo-btn-secondary cursor-pointer"
+                        >
+                            Import
+                        </Button>
+                        <Button
+                            disabled={!canManagePayees || !currentOrgId}
+                            onClick={() => setIsAddModalOpen(true)}
+                            className="tempo-btn-primary cursor-pointer"
+                        >
+                            Add Payee
+                        </Button>
+                    </div>
+                </div>
+                <TooltipProvider>
+                    <Table className="border-separate border-spacing-0 text-sm">
+                        <TableHeader>
+                            <TableRow>
+                                <TableHead className="w-[520px] px-4 h-10 text-[13px] tempo-mono tempo-muted border-t border-[var(--tempo-border)] first:rounded-tl-xl">Address</TableHead>
+                                <TableHead className="w-[260px] px-4 h-10 text-[13px] tempo-mono tempo-muted border-t border-[var(--tempo-border)]">Label</TableHead>
+                                <TableHead className="w-[210px] px-4 h-10 text-[13px] tempo-mono tempo-muted border-t border-[var(--tempo-border)]">Created At</TableHead>
+                                <TableHead
+                                    className="w-[200px] px-4 h-10 text-right text-[13px] tempo-mono tempo-muted border-t border-[var(--tempo-border)] last:rounded-tr-xl"
+                                    style={{ width: 200, minWidth: 200, maxWidth: 200 }}
                                 >
-                                    Import
-                                </Button>
-                                <Button
-                                    disabled={!canManagePayees || !currentOrgId}
-                                    onClick={() => setIsAddModalOpen(true)}
-                                    className="tempo-btn-primary cursor-pointer"
-                                >
-                                    Add Payee
-                                </Button>
-                            </div>
-                        </div>
-                        <TooltipProvider>
-                            <Table className="border-separate border-spacing-0 text-sm">
-                                <TableHeader>
-                                    <TableRow>
-                                        <TableHead className="w-[520px] px-4 h-10 text-[13px] tempo-mono tempo-muted border-t border-[var(--tempo-border)] first:rounded-tl-xl">Address</TableHead>
-                                        <TableHead className="w-[260px] px-4 h-10 text-[13px] tempo-mono tempo-muted border-t border-[var(--tempo-border)]">Label</TableHead>
-                                        <TableHead className="w-[210px] px-4 h-10 text-[13px] tempo-mono tempo-muted border-t border-[var(--tempo-border)]">Created At</TableHead>
-                                        <TableHead
-                                            className="w-[200px] px-4 h-10 text-right text-[13px] tempo-mono tempo-muted border-t border-[var(--tempo-border)] last:rounded-tr-xl"
-                                            style={{ width: 200, minWidth: 200, maxWidth: 200 }}
-                                        >
-                                            Actions
-                                        </TableHead>
-                                    </TableRow>
-                                </TableHeader>
-                                <TableBody className="[&_tr]:border-none">
-                                {!currentOrgId ? (
-                                    <TableRow className="h-12 border-none hover:bg-transparent">
-                                        <TableCell colSpan={4} className="text-center tempo-muted py-12 border-t border-[var(--tempo-border)] first:rounded-tl-xl last:rounded-tr-xl">
-                                            Please select an organization.
-                                        </TableCell>
-                                    </TableRow>
-                                ) : loading ? (
-                                    Array.from({ length: 3 }).map((_, index) => (
-                                        <React.Fragment key={`payees-skeleton-${index}`}>
-                                            <TableRow className="h-12 border-none">
-                                                <TableCell className={`w-[520px] px-4 ${index === 0 ? "border-t border-[var(--tempo-border)] first:rounded-tl-xl" : ""}`}>
-                                                    <Skeleton className="h-4 w-[460px]" />
-                                                </TableCell>
-                                                <TableCell className={`w-[260px] px-4 ${index === 0 ? "border-t border-[var(--tempo-border)]" : ""}`}>
-                                                    <Skeleton className="h-4 w-[180px]" />
-                                                </TableCell>
-                                                <TableCell className={`w-[210px] px-4 ${index === 0 ? "border-t border-[var(--tempo-border)]" : ""}`}>
-                                                    <Skeleton className="h-4 w-[120px]" />
-                                                </TableCell>
-                                                <TableCell
-                                                    className={`w-[200px] px-4 text-right ${index === 0 ? "border-t border-[var(--tempo-border)] last:rounded-tr-xl" : ""}`}
-                                                    style={{ width: 200, minWidth: 200, maxWidth: 200 }}
-                                                >
-                                                    <Skeleton className="ml-auto h-4 w-[140px]" />
-                                                </TableCell>
-                                            </TableRow>
-                                            {index < 2 ? (
-                                                <tr>
-                                                    <td colSpan={4} className="p-0">
-                                                        <div className="tempo-divider-dashed" />
-                                                    </td>
-                                                </tr>
-                                            ) : null}
-                                        </React.Fragment>
-                                    ))
-                                ) : payees.length === 0 ? (
-                                    <TableRow className="h-12 border-none hover:bg-transparent">
-                                        <TableCell colSpan={4} className="text-center tempo-muted py-12 border-t border-[var(--tempo-border)] first:rounded-tl-xl last:rounded-tr-xl">
-                                            <div className="space-y-4">
-                                                <p>No payees found</p>
-                                                <Button
-                                                    disabled={!canManagePayees}
-                                                    variant="outline"
-                                                    className="tempo-btn-secondary cursor-pointer"
-                                                    onClick={() => setIsAddModalOpen(true)}
-                                                >
-                                                    Add your first payee
-                                                </Button>
-                                            </div>
-                                        </TableCell>
-                                    </TableRow>
-                                ) : (
-                                    payees.map((payee, index) => (
-                                        <React.Fragment key={payee.id}>
-                                            <TableRow className="h-12 border-none hover:bg-muted/80">
-                                                <TableCell className={`w-[520px] px-4 ${index === 0 ? "border-t border-[var(--tempo-border)] first:rounded-tl-xl" : ""}`}>
-                                                    <div className="inline-flex max-w-full items-center gap-2 align-middle">
-                                                        <div className="max-w-[430px]">
-                                                            <TruncatedWithTooltip value={payee.address} className="font-mono text-[13px] text-foreground/85" />
-                                                        </div>
-                                                        <CopyButton
-                                                            value={payee.address}
-                                                            ariaLabel="Copy payee address"
-                                                            title="Copy payee address"
-                                                        />
+                                    Actions
+                                </TableHead>
+                            </TableRow>
+                        </TableHeader>
+                        <TableBody className="[&_tr]:border-none">
+                            {!currentOrgId ? (
+                                <TableRow className="h-12 border-none hover:bg-transparent">
+                                    <TableCell colSpan={4} className="text-center tempo-muted py-12 border-t border-[var(--tempo-border)] first:rounded-tl-xl last:rounded-tr-xl">
+                                        Please select an organization.
+                                    </TableCell>
+                                </TableRow>
+                            ) : loading ? (
+                                Array.from({ length: 3 }).map((_, index) => (
+                                    <React.Fragment key={`payees-skeleton-${index}`}>
+                                        <TableRow className="h-12 border-none">
+                                            <TableCell className={`w-[520px] px-4 ${index === 0 ? "border-t border-[var(--tempo-border)] first:rounded-tl-xl" : ""}`}>
+                                                <Skeleton className="h-4 w-[460px]" />
+                                            </TableCell>
+                                            <TableCell className={`w-[260px] px-4 ${index === 0 ? "border-t border-[var(--tempo-border)]" : ""}`}>
+                                                <Skeleton className="h-4 w-[180px]" />
+                                            </TableCell>
+                                            <TableCell className={`w-[210px] px-4 ${index === 0 ? "border-t border-[var(--tempo-border)]" : ""}`}>
+                                                <Skeleton className="h-4 w-[120px]" />
+                                            </TableCell>
+                                            <TableCell
+                                                className={`w-[200px] px-4 text-right ${index === 0 ? "border-t border-[var(--tempo-border)] last:rounded-tr-xl" : ""}`}
+                                                style={{ width: 200, minWidth: 200, maxWidth: 200 }}
+                                            >
+                                                <Skeleton className="ml-auto h-4 w-[140px]" />
+                                            </TableCell>
+                                        </TableRow>
+                                        {index < 2 ? (
+                                            <tr>
+                                                <td colSpan={4} className="p-0">
+                                                    <div className="tempo-divider-dashed" />
+                                                </td>
+                                            </tr>
+                                        ) : null}
+                                    </React.Fragment>
+                                ))
+                            ) : payees.length === 0 ? (
+                                <TableRow className="h-12 border-none hover:bg-transparent">
+                                    <TableCell colSpan={4} className="text-center tempo-muted py-12 border-t border-[var(--tempo-border)] first:rounded-tl-xl last:rounded-tr-xl">
+                                        <div className="space-y-4">
+                                            <p>No payees found</p>
+                                            <Button
+                                                disabled={!canManagePayees}
+                                                variant="outline"
+                                                className="tempo-btn-secondary cursor-pointer"
+                                                onClick={() => setIsAddModalOpen(true)}
+                                            >
+                                                Add your first payee
+                                            </Button>
+                                        </div>
+                                    </TableCell>
+                                </TableRow>
+                            ) : (
+                                payees.map((payee, index) => (
+                                    <React.Fragment key={payee.id}>
+                                        <TableRow className="h-12 border-none hover:bg-muted/80">
+                                            <TableCell className={`w-[520px] px-4 ${index === 0 ? "border-t border-[var(--tempo-border)] first:rounded-tl-xl" : ""}`}>
+                                                <div className="inline-flex max-w-full items-center gap-2 align-middle">
+                                                    <div className="max-w-[430px]">
+                                                        <TruncatedWithTooltip value={payee.address} className="font-mono text-[13px] text-foreground/85" />
                                                     </div>
-                                                </TableCell>
-                                                <TableCell className={`w-[260px] px-4 text-[13px] text-foreground/85 ${index === 0 ? "border-t border-[var(--tempo-border)]" : ""}`}>
-                                                    {editingAddress === payee.address ? (
-                                                        <Input
-                                                            value={editingLabel}
-                                                            onChange={(event) => setEditingLabel(event.target.value)}
-                                                            className="h-8 text-[13px]"
-                                                            placeholder="Label"
-                                                            maxLength={120}
-                                                        />
-                                                    ) : (
-                                                        <TruncatedWithTooltip value={payee.label || "-"} />
-                                                    )}
-                                                </TableCell>
-                                                <TableCell className={`w-[210px] px-4 text-[13px] tempo-mono tempo-muted whitespace-nowrap ${index === 0 ? "border-t border-[var(--tempo-border)]" : ""}`}>
-                                                    {formatDate(payee.createdAt)}
-                                                </TableCell>
-                                                <TableCell
-                                                    className={`w-[200px] px-4 text-right ${index === 0 ? "border-t border-[var(--tempo-border)] last:rounded-tr-xl" : ""}`}
-                                                    style={{ width: 200, minWidth: 200, maxWidth: 200 }}
-                                                >
-                                                    {canManagePayees ? (
-                                                        <div className="flex w-full items-center justify-end gap-1 whitespace-nowrap">
-                                                            {editingAddress === payee.address ? (
-                                                                <>
-                                                                    <Button
-                                                                        variant="ghost"
-                                                                        size="sm"
-                                                                        disabled={savingAddress === payee.address}
-                                                                        className="h-8 w-[72px] px-2 text-[12px] tempo-mono tempo-muted hover:bg-muted/30 hover:text-green-700 cursor-pointer"
-                                                                        onClick={() => void handleSave(payee.address)}
-                                                                    >
-                                                                        {savingAddress === payee.address ? (
-                                                                            <>
-                                                                                <Loader2 className="mr-1 h-3 w-3 animate-spin" />
-                                                                                Saving...
-                                                                            </>
-                                                                        ) : "Save"}
-                                                                    </Button>
-                                                                    <Button
-                                                                        variant="ghost"
-                                                                        size="sm"
-                                                                        disabled={savingAddress === payee.address}
-                                                                        className="h-8 w-[72px] px-2 text-[12px] tempo-mono tempo-muted hover:bg-muted/30 cursor-pointer"
-                                                                        onClick={cancelEdit}
-                                                                    >
-                                                                        Cancel
-                                                                    </Button>
-                                                                </>
-                                                            ) : confirmRemoveAddress === payee.address ? (
-                                                                <>
-                                                                    <Button
-                                                                        variant="ghost"
-                                                                        size="sm"
-                                                                        disabled={removingAddress === payee.address}
-                                                                        className="h-8 w-[72px] px-2 text-[12px] tempo-mono tempo-muted hover:bg-muted/30 hover:text-red-600 cursor-pointer"
-                                                                        onClick={() => void handleRemove(payee.address)}
-                                                                    >
-                                                                        {removingAddress === payee.address ? (
-                                                                            <>
-                                                                                <Loader2 className="mr-1 h-3 w-3 animate-spin" />
-                                                                                Removing...
-                                                                            </>
-                                                                        ) : "Confirm"}
-                                                                    </Button>
-                                                                    <Button
-                                                                        variant="ghost"
-                                                                        size="sm"
-                                                                        disabled={removingAddress === payee.address}
-                                                                        className="h-8 w-[72px] px-2 text-[12px] tempo-mono tempo-muted hover:bg-muted/30 cursor-pointer"
-                                                                        onClick={() => setConfirmRemoveAddress(null)}
-                                                                    >
-                                                                        Cancel
-                                                                    </Button>
-                                                                </>
-                                                            ) : (
-                                                                <>
-                                                                    <Button
-                                                                        variant="ghost"
-                                                                        size="sm"
-                                                                        className="h-8 w-[72px] px-2 text-[12px] tempo-mono tempo-muted hover:bg-muted/30 cursor-pointer"
-                                                                        onClick={() => startEdit(payee)}
-                                                                    >
-                                                                        Edit
-                                                                    </Button>
-                                                                    <Button
-                                                                        variant="ghost"
-                                                                        size="sm"
-                                                                        className="h-8 w-[72px] px-2 text-[12px] tempo-mono tempo-muted hover:bg-muted/30 hover:text-red-600 cursor-pointer"
-                                                                        onClick={() => setConfirmRemoveAddress(payee.address)}
-                                                                    >
-                                                                        Remove
-                                                                    </Button>
-                                                                </>
-                                                            )}
-                                                        </div>
-                                                    ) : (
-                                                        <span className="text-[12px] tempo-muted">-</span>
-                                                    )}
-                                                </TableCell>
-                                            </TableRow>
-                                            {index < payees.length - 1 ? (
-                                                <tr>
-                                                    <td colSpan={4} className="p-0">
-                                                        <div className="tempo-divider-dashed" />
-                                                    </td>
-                                                </tr>
-                                            ) : null}
-                                        </React.Fragment>
-                                    ))
-                                )}
-                                </TableBody>
-                            </Table>
-                            {shouldShowPagination ? (
-                                <div className="px-4">
-                                    <PaginationSimple
-                                        currentPage={currentPage}
-                                        totalPages={totalPages}
-                                        hasNext={currentPage < totalPages}
-                                        hasPrev={currentPage > 1}
-                                        onPageChange={setCurrentPage}
-                                        isLoading={loading}
-                                        rightContent={
-                                            <>
-                                                <span className="text-foreground/90">{totalPayees.toLocaleString()}</span>
-                                                <span className="tempo-muted ml-1">payees</span>
-                                            </>
-                                        }
-                                    />
-                                </div>
-                            ) : null}
-                        </TooltipProvider>
-                    
+                                                    <CopyButton
+                                                        value={payee.address}
+                                                        ariaLabel="Copy payee address"
+                                                        title="Copy payee address"
+                                                    />
+                                                </div>
+                                            </TableCell>
+                                            <TableCell className={`w-[260px] px-4 text-[13px] text-foreground/85 ${index === 0 ? "border-t border-[var(--tempo-border)]" : ""}`}>
+                                                {editingAddress === payee.address ? (
+                                                    <Input
+                                                        value={editingLabel}
+                                                        onChange={(event) => setEditingLabel(event.target.value)}
+                                                        className="h-8 text-[13px]"
+                                                        placeholder="Label"
+                                                        maxLength={120}
+                                                    />
+                                                ) : (
+                                                    <TruncatedWithTooltip value={payee.label || "-"} />
+                                                )}
+                                            </TableCell>
+                                            <TableCell className={`w-[210px] px-4 text-[13px] tempo-mono tempo-muted whitespace-nowrap ${index === 0 ? "border-t border-[var(--tempo-border)]" : ""}`}>
+                                                {formatDate(payee.createdAt)}
+                                            </TableCell>
+                                            <TableCell
+                                                className={`w-[200px] px-4 text-right ${index === 0 ? "border-t border-[var(--tempo-border)] last:rounded-tr-xl" : ""}`}
+                                                style={{ width: 200, minWidth: 200, maxWidth: 200 }}
+                                            >
+                                                {canManagePayees ? (
+                                                    <div className="flex w-full items-center justify-end gap-1 whitespace-nowrap">
+                                                        {editingAddress === payee.address ? (
+                                                            <>
+                                                                <Button
+                                                                    variant="ghost"
+                                                                    size="sm"
+                                                                    disabled={savingAddress === payee.address}
+                                                                    className="h-8 w-[72px] px-2 text-[12px] tempo-mono tempo-muted hover:bg-muted/30 hover:!text-[var(--tempo-blue)] cursor-pointer"
+                                                                    onClick={() => void handleSave(payee.address)}
+                                                                >
+                                                                    {savingAddress === payee.address ? (
+                                                                        <>
+                                                                            Saving...
+                                                                        </>
+                                                                    ) : "Save"}
+                                                                </Button>
+                                                                <Button
+                                                                    variant="ghost"
+                                                                    size="sm"
+                                                                    disabled={savingAddress === payee.address}
+                                                                    className="h-8 w-[72px] px-2 text-[12px] tempo-mono tempo-muted hover:bg-muted/30 cursor-pointer"
+                                                                    onClick={cancelEdit}
+                                                                >
+                                                                    Cancel
+                                                                </Button>
+                                                            </>
+                                                        ) : confirmRemoveAddress === payee.address ? (
+                                                            <>
+                                                                <Button
+                                                                    variant="ghost"
+                                                                    size="sm"
+                                                                    disabled={removingAddress === payee.address}
+                                                                    className="h-8 w-[72px] px-2 text-[12px] tempo-mono tempo-muted hover:bg-muted/30 hover:!text-destructive cursor-pointer"
+                                                                    onClick={() => void handleRemove(payee.address)}
+                                                                >
+                                                                    {removingAddress === payee.address ? (
+                                                                        <>
+                                                                            Removing...
+                                                                        </>
+                                                                    ) : "Confirm"}
+                                                                </Button>
+                                                                <Button
+                                                                    variant="ghost"
+                                                                    size="sm"
+                                                                    disabled={removingAddress === payee.address}
+                                                                    className="h-8 w-[72px] px-2 text-[12px] tempo-mono tempo-muted hover:bg-muted/30 cursor-pointer"
+                                                                    onClick={() => setConfirmRemoveAddress(null)}
+                                                                >
+                                                                    Cancel
+                                                                </Button>
+                                                            </>
+                                                        ) : (
+                                                            <>
+                                                                <Button
+                                                                    variant="ghost"
+                                                                    size="sm"
+                                                                    className="h-8 w-[72px] px-2 text-[12px] tempo-mono tempo-muted hover:bg-muted/30 hover:!text-[var(--tempo-blue)] cursor-pointer"
+                                                                    onClick={() => startEdit(payee)}
+                                                                >
+                                                                    Edit
+                                                                </Button>
+                                                                <Button
+                                                                    variant="ghost"
+                                                                    size="sm"
+                                                                    className="h-8 w-[72px] px-2 text-[12px] tempo-mono tempo-muted hover:bg-muted/30 hover:!text-destructive cursor-pointer"
+                                                                    onClick={() => setConfirmRemoveAddress(payee.address)}
+                                                                >
+                                                                    Remove
+                                                                </Button>
+                                                            </>
+                                                        )}
+                                                    </div>
+                                                ) : (
+                                                    <span className="text-[12px] tempo-muted">-</span>
+                                                )}
+                                            </TableCell>
+                                        </TableRow>
+                                        {index < payees.length - 1 ? (
+                                            <tr>
+                                                <td colSpan={4} className="p-0">
+                                                    <div className="tempo-divider-dashed" />
+                                                </td>
+                                            </tr>
+                                        ) : null}
+                                    </React.Fragment>
+                                ))
+                            )}
+                        </TableBody>
+                    </Table>
+                    {shouldShowPagination ? (
+                        <div className="px-4">
+                            <PaginationSimple
+                                currentPage={currentPage}
+                                totalPages={totalPages}
+                                hasNext={currentPage < totalPages}
+                                hasPrev={currentPage > 1}
+                                onPageChange={setCurrentPage}
+                                isLoading={loading}
+                                rightContent={
+                                    <>
+                                        <span className="text-foreground/90">{totalPayees.toLocaleString()}</span>
+                                        <span className="tempo-muted ml-1">payees</span>
+                                    </>
+                                }
+                            />
+                        </div>
+                    ) : null}
+                </TooltipProvider>
+
             </div>
             {currentOrgId ? (
                 <ImportPayeesModal
