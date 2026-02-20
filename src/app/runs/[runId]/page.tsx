@@ -1267,10 +1267,10 @@ export default function RunDetailPage() {
                                 <TableRow className="hover:bg-transparent border-none">
                                     <TableHead className="w-[72px] h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background pl-6 border-t border-[var(--tempo-border)] first:rounded-tl-xl">#</TableHead>
                                     <TableHead className="h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)] min-w-[300px]">Recipient Address</TableHead>
-                                    <TableHead className="w-[140px] h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)]">Amount</TableHead>
+                                    <TableHead className="w-[140px] h-10 tracking-wider text-right text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)]">Amount</TableHead>
                                     <TableHead className="w-[140px] h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)]">Reference</TableHead>
                                     <TableHead className="h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)] min-w-[200px]">Note</TableHead>
-                                    <TableHead className="w-[210px] h-10 tracking-wider text-right text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)] last:rounded-tr-xl">Actions</TableHead>
+                                    <TableHead className="w-[210px] h-10 pr-6 tracking-wider text-right text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)] last:rounded-tr-xl">Actions</TableHead>
                                 </TableRow>
                             </TableHeader>
                             <TableBody>
@@ -1311,13 +1311,13 @@ export default function RunDetailPage() {
                                                 </div>
                                             )}
                                         </TableCell>
-                                        <TableCell className={`font-mono w-[140px] tempo-numeric text-[13px] text-foreground ${index === 0 ? "border-t border-b" : "border-b"} border-[var(--tempo-border)] tempo-divider-dashed`}>
+                                        <TableCell className={`font-mono w-[140px] text-right tempo-numeric text-[13px] text-foreground ${index === 0 ? "border-t border-b" : "border-b"} border-[var(--tempo-border)] tempo-divider-dashed`}>
                                             {editingItemId === item.id ? (
                                                 <Input
                                                     value={editingItemForm.amount}
                                                     onChange={(event) => setEditingItemForm((prev) => ({ ...prev, amount: event.target.value }))}
                                                     placeholder="Amount"
-                                                    className="h-8 text-[13px] font-mono"
+                                                    className="h-8 text-right text-[13px] font-mono"
                                                     disabled={savingItemId === item.id}
                                                 />
                                             ) : (
@@ -1354,11 +1354,11 @@ export default function RunDetailPage() {
                                             {!canDraftRun || isItemsLocked ? (
                                                 <span className="text-[12px] tempo-muted">-</span>
                                             ) : editingItemId === item.id ? (
-                                                <div className="flex justify-end items-center gap-1 flex-wrap">
+                                                <div className="flex justify-end items-center flex-wrap">
                                                     <Button
                                                         variant="ghost"
                                                         size="sm"
-                                                        className="h-8 w-[72px] px-2 text-[12px] tempo-mono tempo-muted hover:bg-muted/30 hover:!text-[var(--tempo-blue)] cursor-pointer"
+                                                        className="h-8 px-2 text-[12px] tempo-mono tempo-muted hover:bg-muted/30 hover:!text-[var(--tempo-blue)] cursor-pointer"
                                                         onClick={() => void handleSaveEditItem(item.id)}
                                                         disabled={savingItemId === item.id}
                                                     >
@@ -1380,11 +1380,11 @@ export default function RunDetailPage() {
                                                     ) : null}
                                                 </div>
                                             ) : confirmRemoveItemId === item.id ? (
-                                                <div className="flex justify-end items-center gap-1 flex-wrap">
+                                                <div className="flex justify-end items-center flex-wrap">
                                                     <Button
                                                         variant="ghost"
                                                         size="sm"
-                                                        className="h-8 w-[72px] px-2 text-[12px] tempo-mono tempo-muted hover:bg-muted/30 hover:!text-destructive cursor-pointer"
+                                                        className="h-8 px-2 text-[12px] tempo-mono tempo-muted hover:bg-muted/30 hover:!text-destructive cursor-pointer"
                                                         onClick={() => void handleRemoveItem(item.id)}
                                                         disabled={removingItemId === item.id}
                                                     >
@@ -1409,11 +1409,11 @@ export default function RunDetailPage() {
                                                     ) : null}
                                                 </div>
                                             ) : (
-                                                <div className="flex justify-end items-center gap-1">
+                                                <div className="flex justify-end items-center">
                                                     <Button
                                                         variant="ghost"
                                                         size="sm"
-                                                        className="h-8 w-[72px] px-2 text-[12px] tempo-mono tempo-muted hover:bg-muted/30 hover:!text-[var(--tempo-blue)] cursor-pointer"
+                                                        className="h-8 px-2 text-[12px] tempo-mono tempo-muted hover:bg-muted/30 hover:!text-[var(--tempo-blue)] cursor-pointer"
                                                         onClick={() => handleStartEditItem(item)}
                                                         disabled={isItemMutating || isAddItemModalOpen}
                                                     >
