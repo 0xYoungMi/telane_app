@@ -99,52 +99,49 @@ export default function RunsPage() {
                         <Table className="border-separate border-spacing-0 text-sm">
                             <TableHeader className="[&_tr]:border-none">
                                 <TableRow className="hover:bg-transparent border-none">
-                                    <TableHead className="px-4 h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)] first:rounded-tl-xl last:rounded-tr-xl">Period</TableHead>
+                                    <TableHead className="px-4 h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)] first:rounded-tl-xl">Period</TableHead>
                                     <TableHead className="px-4 h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)]">Purpose</TableHead>
                                     <TableHead className="px-4 h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)]">Status</TableHead>
                                     <TableHead className="px-4 h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)]">Paying Wallet</TableHead>
                                     <TableHead className="px-4 h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)]">Token</TableHead>
                                     <TableHead className="px-4 h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)]">Amount</TableHead>
                                     <TableHead className="px-4 h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)]">Recipients</TableHead>
-                                    <TableHead className="px-4 h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)] first:rounded-tl-xl last:rounded-tr-xl">Last Updated</TableHead>
+                                    <TableHead className="px-4 h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)] last:rounded-tr-xl">Last Updated</TableHead>
                                 </TableRow>
                             </TableHeader>
                             <TableBody className="[&_tr]:border-none">
                                 {loading ? (
                                     Array.from({ length: 5 }).map((_, index) => (
                                         <TableRow key={index} className="h-12 border-none">
-                                            <TableCell className="px-4 border-t border-[var(--tempo-border)] first:rounded-tl-xl last:rounded-tr-xl">
-                                                <Skeleton className="h-4 w-[80%]" />
+                                            <TableCell className={`px-4 border-t border-[var(--tempo-border)] ${index === 0 ? "first:rounded-tl-xl" : ""}`}>
+                                                <Skeleton className="h-4 w-[68%] max-w-full" />
                                             </TableCell>
                                             <TableCell className="px-4 border-t border-[var(--tempo-border)]">
-                                                <Skeleton className="h-4 w-[70%]" />
+                                                <Skeleton className="h-4 w-[62%] max-w-full" />
                                             </TableCell>
                                             <TableCell className="px-4 border-t border-[var(--tempo-border)]">
-                                                <Skeleton className="h-4 w-[60%]" />
+                                                <Skeleton className="h-4 w-[52%] max-w-full" />
                                             </TableCell>
                                             <TableCell className="px-4 border-t border-[var(--tempo-border)]">
-                                                <Skeleton className="h-4 w-[90%]" />
+                                                <Skeleton className="h-4 w-[76%] max-w-full" />
                                             </TableCell>
                                             <TableCell className="px-4 border-t border-[var(--tempo-border)]">
-                                                <Skeleton className="h-4 w-[65%]" />
+                                                <Skeleton className="h-4 w-[48%] max-w-full" />
                                             </TableCell>
                                             <TableCell className="px-4 border-t border-[var(--tempo-border)]">
-                                                <Skeleton className="h-4 w-[50%]" />
+                                                <Skeleton className="h-4 w-[58%] max-w-full" />
                                             </TableCell>
                                             <TableCell className="px-4 border-t border-[var(--tempo-border)]">
-                                                <Skeleton className="h-4 w-[75%]" />
+                                                <Skeleton className="h-4 w-[56%] max-w-full" />
                                             </TableCell>
-                                            <TableCell className="px-4 border-t border-[var(--tempo-border)]">
-                                                <Skeleton className="h-4 w-[40%]" />
-                                            </TableCell>
-                                            <TableCell className="px-4 border-t border-[var(--tempo-border)] first:rounded-tl-xl last:rounded-tr-xl">
-                                                <Skeleton className="h-4 w-[85%]" />
+                                            <TableCell className={`px-4 border-t border-[var(--tempo-border)] ${index === 0 ? "last:rounded-tr-xl" : ""}`}>
+                                                <Skeleton className="h-4 w-[64%] max-w-full" />
                                             </TableCell>
                                         </TableRow>
                                     ))
                                 ) : runs.length === 0 ? (
                                     <TableRow className="hover:bg-transparent border-none">
-                                        <TableCell colSpan={9} className="py-12 text-center text-[12px] tempo-mono tempo-muted bg-background border-t border-[var(--tempo-border)] first:rounded-tl-xl last:rounded-tr-xl">
+                                        <TableCell colSpan={8} className="py-12 text-center text-[12px] tempo-mono tempo-muted bg-background border-t border-[var(--tempo-border)] first:rounded-tl-xl last:rounded-tr-xl">
                                             <div className="space-y-4">
                                                 <p>No runs found</p>
                                                 <Button
@@ -185,7 +182,7 @@ export default function RunsPage() {
                                                     className={`h-12 hover:bg-muted/80 border-none group cursor-pointer ${isFirstRow ? "rounded-t-xl" : ""}`}
                                                     onClick={() => router.push(`/runs/${run.id}`)}
                                                 >
-                                                    <TableCell className={`px-4 text-[13px] font-medium tempo-numeric ${borderClass} ${isFirstRow ? "first:rounded-tl-xl last:rounded-tr-xl" : ""}`}>
+                                                    <TableCell className={`px-4 text-[13px] font-medium tempo-numeric ${borderClass} ${isFirstRow ? "first:rounded-tl-xl" : ""}`}>
                                                         {run.period}
                                                     </TableCell>
                                                     <TableCell className={`px-4 text-[13px] font-medium tempo-muted ${borderClass}`}>
@@ -226,13 +223,13 @@ export default function RunsPage() {
                                                     <TableCell className={`px-4 text-[13px] tempo-numeric tempo-muted ${borderClass}`}>
                                                         {run.itemCount ?? 0}
                                                     </TableCell>
-                                                    <TableCell className={`px-4 text-[13px] tempo-numeric font-medium text-foreground ${borderClass} ${isFirstRow ? "first:rounded-tl-xl last:rounded-tr-xl" : ""}`}>
+                                                    <TableCell className={`px-4 text-[13px] tempo-numeric font-medium text-foreground ${borderClass} ${isFirstRow ? "last:rounded-tr-xl" : ""}`}>
                                                         {dayjs(run.updatedAt).format('YYYY/MM/DD HH:mm')}
                                                     </TableCell>
                                                 </TableRow>
                                                 {index < runs.length - 1 && (
                                                     <tr>
-                                                        <td colSpan={9} className="p-0">
+                                                        <td colSpan={8} className="p-0">
                                                             <div className="tempo-divider-dashed" />
                                                         </td>
                                                     </tr>
