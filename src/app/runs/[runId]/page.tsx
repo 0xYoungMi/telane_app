@@ -17,6 +17,7 @@ import {
     updateItem,
     deleteItem,
     cancelExecute,
+    cancelRunReady,
     submitReinspect,
     clearDraftItems,
     PayrollRunStatus,
@@ -39,6 +40,7 @@ import { RefreshCw, Download, Loader2 } from "lucide-react"
 import { CopyButton } from "@/components/common/copy-button"
 import { Address, formatUnits, getAddress } from "viem"
 import { chainLabelById } from "@/constants/chains"
+import { ExportRunStatementModal } from "@/components/runs/export-run-statement-modal"
 
 
 export default function RunDetailPage() {
@@ -70,6 +72,8 @@ export default function RunDetailPage() {
     const [isRefreshing, setIsRefreshing] = useState(false)
     const [isReinspecting, setIsReinspecting] = useState(false)
     const [isMarkingReady, setIsMarkingReady] = useState(false)
+    const [isCancelingReady, setIsCancelingReady] = useState(false)
+    const [isExportModalOpen, setIsExportModalOpen] = useState(false)
     const refreshCooldownRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
     const [executionItems, setExecutionItems] = useState<Item[]>([])
@@ -149,6 +153,16 @@ export default function RunDetailPage() {
         && confirmRemoveItemId === null
         && !isItemMutating
         && !isExecutionInProgress
+    const canCancelReady = run?.status === PayrollRunStatus.READY
+        && canExecuteRun
+        && !isExecutionInProgress
+        && !isImportModalOpen
+        && !isClearItemsDialogOpen
+        && !isClearingItems
+        && !isAddItemModalOpen
+        && editingItemId === null
+        && confirmRemoveItemId === null
+        && !isItemMutating
     const canExecute = run?.status === PayrollRunStatus.READY && canExecuteRun
     const canContinue = run?.status === PayrollRunStatus.EXECUTING && !hasEverSubmitted && canExecuteRun
     const canCancel = run?.status === PayrollRunStatus.EXECUTING && !hasEverSubmitted && canExecuteRun
@@ -424,6 +438,26 @@ export default function RunDetailPage() {
             console.error('Failed to mark run ready:', error)
         } finally {
             setIsMarkingReady(false)
+        }
+    }
+
+    const handleCancelReady = async () => {
+        if (!runId || isCancelingReady || !canCancelReady) return
+
+        setIsCancelingReady(true)
+        try {
+            const updatedRun = await cancelRunReady(runId)
+            setRun(updatedRun)
+            await refreshRunData()
+        } catch (error) {
+            console.error('Failed to cancel ready:', error)
+            pushToast({
+                tone: "error",
+                title: "Failed to cancel ready",
+                description: getItemMutationErrorMessage(error, "Please retry."),
+            })
+        } finally {
+            setIsCancelingReady(false)
         }
     }
 
@@ -828,7 +862,12 @@ export default function RunDetailPage() {
                                         </Button>
                                     </div>
                                 )}
-                                <Button variant="default" disabled title="Export report" className="tempo-btn-primary cursor-pointer">
+                                <Button
+                                    variant="default"
+                                    onClick={() => setIsExportModalOpen(true)}
+                                    title="Export run statement PDF"
+                                    className="tempo-btn-primary cursor-pointer"
+                                >
                                     <Download className="h-4 w-4 mr-2" />
                                     Export
                                 </Button>
@@ -891,30 +930,43 @@ export default function RunDetailPage() {
                                 )}
 
                                 {canExecute && (
-                                    <Button
-                                        variant="default"
-                                        onClick={() => {
-                                            handleOpenWizard('fresh')
-                                        }}
-                                        disabled={!canOpenWizard || isExecutionInProgress || isRunsQuotaReached}
-                                        title={
-                                            isRunsQuotaReached
-                                                ? runsQuotaHint
-                                                : !canOpenWizard
-                                                    ? "Add items and save changes to execute"
-                                                    : "Start payroll execution"
-                                        }
-                                        className="tempo-btn-primary cursor-pointer"
-                                    >
-                                        {isExecutionInProgress ? (
-                                            <>
-                                                <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                                                Executing...
-                                            </>
-                                        ) : (
-                                            "Execute"
+                                    <>
+                                        {canCancelReady && (
+                                            <Button
+                                                variant="outline"
+                                                onClick={handleCancelReady}
+                                                disabled={isCancelingReady}
+                                                title="Revert run from ready to draft"
+                                                className="tempo-btn-secondary cursor-pointer"
+                                            >
+                                                {isCancelingReady ? "Canceling..." : "Cancel Ready"}
+                                            </Button>
                                         )}
-                                    </Button>
+                                        <Button
+                                            variant="default"
+                                            onClick={() => {
+                                                handleOpenWizard('fresh')
+                                            }}
+                                            disabled={!canOpenWizard || isExecutionInProgress || isRunsQuotaReached}
+                                            title={
+                                                isRunsQuotaReached
+                                                    ? runsQuotaHint
+                                                    : !canOpenWizard
+                                                        ? "Add items and save changes to execute"
+                                                        : "Start payroll execution"
+                                            }
+                                            className="tempo-btn-primary cursor-pointer"
+                                        >
+                                            {isExecutionInProgress ? (
+                                                <>
+                                                    <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                                                    Executing...
+                                                </>
+                                            ) : (
+                                                "Execute"
+                                            )}
+                                        </Button>
+                                    </>
                                 )}
 
                                 {canContinue && (
@@ -1460,6 +1512,11 @@ export default function RunDetailPage() {
                     onClose={handleCloseAddItemModal}
                     onSubmit={handleSubmitAddItem}
                     tokenDecimals={run?.tokenDecimals ?? 0}
+                />
+                <ExportRunStatementModal
+                    open={isExportModalOpen}
+                    onOpenChange={setIsExportModalOpen}
+                    runId={runId}
                 />
             </div>
 

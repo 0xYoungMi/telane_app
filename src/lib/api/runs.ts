@@ -1,5 +1,6 @@
 import { apiClient } from "./client"
 import { requestOnce } from "./request-bus"
+import { getAccessToken } from "@/components/auth/auth-session"
 
 export interface CreateItemPayload {
     payeeAddress: string
@@ -212,6 +213,10 @@ export async function markRunReady(runId: string): Promise<Run> {
     return apiClient.post<Run>(`/runs/${runId}/ready`)
 }
 
+export async function cancelRunReady(runId: string): Promise<Run> {
+    return apiClient.post<Run>(`/runs/${runId}/ready/cancel`)
+}
+
 export async function cancelExecute(runId: string): Promise<Run> {
     return apiClient.post<Run>(`/runs/${runId}/execute/cancel`)
 }
@@ -380,4 +385,53 @@ export async function cancelRunEditSession(
     sessionId: string,
 ): Promise<RunEditSession> {
     return apiClient.post<RunEditSession>(`/runs/${runId}/edit-session/cancel`, { sessionId })
+}
+
+export async function generateRunPdf(
+    runId: string,
+    type: "run_summary_report_pdf" | "run_items_report_pdf" | "runs_ledger_report_pdf",
+): Promise<{ blob: Blob; filename: string }> {
+    const baseURL = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000"
+    const accessToken = getAccessToken()
+    const controller = new AbortController()
+    const timeout = setTimeout(() => controller.abort(), 45000)
+    let response: Response
+    try {
+        response = await fetch(`${baseURL}/exports/runs/${runId}/pdf?type=${encodeURIComponent(type)}`, {
+            method: "GET",
+            headers: accessToken
+                ? { Authorization: `Bearer ${accessToken}` }
+                : undefined,
+            signal: controller.signal,
+        })
+    } catch (error) {
+        if (error instanceof DOMException && error.name === "AbortError") {
+            throw new Error("PDF generation timed out. Please retry.")
+        }
+        throw error
+    } finally {
+        clearTimeout(timeout)
+    }
+
+    if (!response.ok) {
+        let message = `Failed to generate PDF (${response.status})`
+        try {
+            const data = await response.json()
+            if (data && typeof data === "object" && "message" in data && typeof data.message === "string") {
+                message = data.message
+            }
+        } catch {
+            // Keep default message when error body is non-JSON
+        }
+        throw new Error(message)
+    }
+
+    const contentDisposition = response.headers.get("content-disposition") || ""
+    const match = contentDisposition.match(/filename=\"?([^\";]+)\"?/)
+    const filename = match?.[1] || `${type}-${runId}.pdf`
+
+    return {
+        blob: await response.blob(),
+        filename,
+    }
 }
