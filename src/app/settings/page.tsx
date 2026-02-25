@@ -44,27 +44,21 @@ const PLAN_CAPABILITY_BASELINE: Record<string, { free: PlanCapabilityValue; pro:
     "item:bulk_import": { free: false, pro: true, unlimited: true },
     "asset:custom_token": { free: false, pro: true, unlimited: true },
     "asset:multi_asset": { free: false, pro: false, unlimited: true },
-    "quota:max_items_per_run": { free: 50, pro: 400, unlimited: 400 },
-    "quota:max_runs_per_month": { free: 10, pro: 100, unlimited: -1 },
-    "quota:max_transaction_amount": { free: 1000, pro: 50000, unlimited: -1 },
-    "quota:max_run_amount": { free: 5000, pro: 200000, unlimited: -1 },
+    "quota:max_items_per_run": { free: 32, pro: 256, unlimited: 1024 },
+    "quota:max_runs_per_month": { free: 3, pro: 30, unlimited: -1 },
+    "quota:max_transaction_amount": { free: 1000, pro: 10000, unlimited: -1 },
+    "quota:max_run_amount": { free: 5000, pro: 50000, unlimited: -1 },
     "advanced:batch_call": { free: true, pro: true, unlimited: true },
     "advanced:custom_metadata": { free: false, pro: true, unlimited: true },
-    "advanced:fee_token": { free: false, pro: true, unlimited: true },
+    "advanced:fee_token": { free: false, pro: false, unlimited: true },
     "advanced:fee_sponsorship": { free: false, pro: false, unlimited: true },
-    "advanced:access_keys": { free: true, pro: true, unlimited: true },
+    "advanced:access_keys": { free: false, pro: true, unlimited: true },
     "advanced:concurrent_tx": { free: false, pro: false, unlimited: true },
     "advanced:scheduled_tx": { free: false, pro: true, unlimited: true },
-    "advanced:priority_lane": { free: false, pro: true, unlimited: true },
-    "advanced:blockspace": { free: false, pro: true, unlimited: true },
-    "advanced:tip403_transfer_policy": { free: false, pro: false, unlimited: true },
     "advanced:tip1004_permit": { free: false, pro: false, unlimited: true },
-    "org:approve_join_request": { free: false, pro: true, unlimited: true },
-    "org:invite_member": { free: false, pro: true, unlimited: true },
-    "org:remove_member": { free: false, pro: true, unlimited: true },
-    "org:update_member_role": { free: false, pro: true, unlimited: true },
+    "org:member_management": { free: false, pro: true, unlimited: true },
     "workflow:maker_checker": { free: false, pro: true, unlimited: true },
-    "integration:api_access": { free: true, pro: true, unlimited: true },
+    "integration:api_access": { free: false, pro: false, unlimited: true },
     "audit:export_csv": { free: true, pro: true, unlimited: true },
     "audit:immutable_logs": { free: false, pro: true, unlimited: true },
     "audit:legal_evidence_package": { free: false, pro: false, unlimited: true },
@@ -77,8 +71,7 @@ const ACCOUNT_KEYCHAIN_PRECOMPILE = "0xaaaaaaaa00000000000000000000000000000000"
 
 const HIDDEN_CAPABILITY_KEYS = new Set([
     "advanced:fee_sponsorship",
-    "advanced:access_keys",
-    "org:invite_member",
+    // "advanced:access_keys",
 ])
 
 export default function SettingsPage() {
@@ -145,14 +138,8 @@ export default function SettingsPage() {
         "advanced:access_keys": "Access Keys",
         "advanced:concurrent_tx": "Concurrent Transactions",
         "advanced:scheduled_tx": "Scheduled Transactions",
-        "advanced:priority_lane": "Priority Lane",
-        "advanced:blockspace": "Advanced Blockspace",
-        "advanced:tip403_transfer_policy": "TIP-403 Transfer Policy",
         "advanced:tip1004_permit": "TIP-1004 Permit",
-        "org:approve_join_request": "Approve Join Request",
-        "org:invite_member": "Invite Member",
-        "org:remove_member": "Remove Member",
-        "org:update_member_role": "Update Member Role",
+        "org:member_management": "Member Management",
         "workflow:maker_checker": "Maker-Checker Workflow",
         "integration:api_access": "API Access",
         "audit:export_csv": "CSV Export",
@@ -160,13 +147,17 @@ export default function SettingsPage() {
         "audit:legal_evidence_package": "Legal Evidence Package",
         "quota:max_items_per_run": "Max Items Per Run",
         "quota:max_runs_per_month": "Max Runs Per Month",
-        "quota:max_recipients_per_month": "Max Recipients Per Month",
         "quota:max_transaction_amount": "Max Transaction Amount",
         "quota:max_run_amount": "Max Run Amount",
         "policy:spending_limit": "Spending Limit",
         "policy:asset_allowlist": "Asset Allowlist",
         "policy:address_allowlist": "Address Allowlist",
     }
+
+    const COMING_SOON_CAPABILITY_KEYS = new Set<string>([
+        "advanced:tip1004_permit",
+        "integration:api_access",
+    ])
 
     const currentPlan = (billingSnapshot?.plan ?? "free") as PlanKey
     const canUseSpendingLimit = currentPlan === "pro" || currentPlan === "unlimited"
@@ -798,7 +789,16 @@ export default function SettingsPage() {
                                             <TableCell
                                                 className={`px-4 ${index === 0 ? "border-t border-[var(--tempo-border)] first:rounded-tl-xl" : "border-t border-dashed border-[var(--tempo-border)]"}`}
                                             >
-                                                {capabilityLabelMap[key] || key}
+                                                <div className="inline-flex items-center gap-2">
+                                                    <span className={COMING_SOON_CAPABILITY_KEYS.has(key) ? "tempo-muted" : ""}>
+                                                        {capabilityLabelMap[key] || key}
+                                                    </span>
+                                                    {COMING_SOON_CAPABILITY_KEYS.has(key) ? (
+                                                        <span className="px-1.5 py-0.5 text-[10px] tempo-mono uppercase tracking-wide rounded border border-[var(--tempo-border)] tempo-muted">
+                                                            Coming Soon
+                                                        </span>
+                                                    ) : null}
+                                                </div>
                                             </TableCell>
                                             <TableCell
                                                 className={`px-4 text-center ${index === 0 ? "border-t border-[var(--tempo-border)]" : "border-t border-dashed border-[var(--tempo-border)]"} ${currentPlanColumnClass("free")}`}

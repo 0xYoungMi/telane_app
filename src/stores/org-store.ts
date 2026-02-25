@@ -30,6 +30,7 @@ export const createUserOrgStore = (userId: string) => {
             {
                 name: `currentOrgId:${userId}`,
                 storage: createJSONStorage(() => localStorage),
+                partialize: (state) => ({ currentOrgId: state.currentOrgId }),
             }
         )
     )

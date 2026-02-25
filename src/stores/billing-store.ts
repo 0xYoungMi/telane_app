@@ -10,30 +10,14 @@ export const PlanType = {
 export type PlanType =
     typeof PlanType[keyof typeof PlanType]
 
-// Run / Payroll
-export type RunCapability =
-    | 'run:create'
-    | 'run:cancel'
-    | 'run:delete_draft'
-    | 'run:reinspect'
-
 // Payroll Items
 export type ItemCapability =
-    | 'item:create'
-    | 'item:update'
-    | 'item:delete'
     | 'item:bulk_import'
 
 // Token / Asset / Wallet
 export type AssetCapability =
     | 'asset:custom_token'
     | 'asset:multi_asset'
-
-// Export / Report
-export type ExportCapability =
-    | 'export:run'
-    | 'export:items'
-    | 'export:audit_report'
 
 // Advanced Execution / Tempo
 export type AdvancedExecutionCapability =
@@ -44,43 +28,53 @@ export type AdvancedExecutionCapability =
     | 'advanced:access_keys'
     | 'advanced:concurrent_tx'
     | 'advanced:scheduled_tx'
-    | 'advanced:priority_lane'
-    | 'advanced:blockspace'
-    | 'advanced:tip403_transfer_policy'
     | 'advanced:tip1004_permit'
 
 // Org Governance
 export type OrgGovernanceCapability =
-    | 'org:approve_join_request'
-    | 'org:invite_member'
-    | 'org:remove_member'
-    | 'org:update_member_role'
+    | 'org:member_management'
 
-// Billing
-export type BillingCapability =
-    | 'billing:view'
-    | 'billing:change_plan'
-    | 'billing:top_up'
+// Workflow
+export type WorkflowCapability =
+    | 'workflow:maker_checker'
+
+// Policy
+export type PolicyCapability =
+    | 'policy:spending_limit'
+    | 'policy:asset_allowlist'
+    | 'policy:address_allowlist'
+
+// Integration
+export type IntegrationCapability =
+    | 'integration:api_access'
+
+// Audit
+export type AuditCapability =
+    | 'audit:export_csv'
+    | 'audit:immutable_logs'
+    | 'audit:legal_evidence_package'
 
 export type BooleanCapability =
-    | RunCapability
     | ItemCapability
     | AssetCapability
-    | ExportCapability
     | AdvancedExecutionCapability
     | OrgGovernanceCapability
-    | BillingCapability
+    | WorkflowCapability
+    | PolicyCapability
+    | IntegrationCapability
+    | AuditCapability
 
 export type QuotaCapability =
     | 'quota:max_items_per_run'
     | 'quota:max_runs_per_month'
-    | 'quota:max_recipients_per_month'
+    | 'quota:max_transaction_amount'
+    | 'quota:max_run_amount'
 
 export type PlanCapabilities = {
     [K in BooleanCapability]: boolean
 } & {
-        [K in QuotaCapability]: number
-    }
+    [K in QuotaCapability]: number
+}
 
 export interface BillingSnapshot {
     plan: PlanType

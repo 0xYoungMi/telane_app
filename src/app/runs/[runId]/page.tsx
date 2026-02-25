@@ -39,8 +39,11 @@ import { PaginationSimple } from "@/components/ui/pagination-simple"
 import { RefreshCw, Download, Loader2 } from "lucide-react"
 import { CopyButton } from "@/components/common/copy-button"
 import { Address, formatUnits, getAddress } from "viem"
+import { useConnection } from "wagmi"
 import { chainLabelById } from "@/constants/chains"
 import { ExportRunStatementModal } from "@/components/runs/export-run-statement-modal"
+import { Switch } from "@/components/ui/switch"
+import { getLatestAccessKeyByAccountAddress } from "@/lib/access-key-storage"
 
 
 export default function RunDetailPage() {
@@ -50,6 +53,7 @@ export default function RunDetailPage() {
     const { currentOrgId, organizations } = useOrgStore()
     const { billingSnapshot, billingLoaded } = useBillingStore()
     const pushToast = useToastStore((state) => state.pushToast)
+    const { address, isConnected } = useConnection()
 
     const activeOrgIdRef = useRef<string | undefined>(undefined)
     useAuth()
@@ -78,6 +82,11 @@ export default function RunDetailPage() {
 
     const [executionItems, setExecutionItems] = useState<Item[]>([])
     const [isPreparingExecution, setIsPreparingExecution] = useState(false)
+    const [useAccessKey, setUseAccessKey] = useState(false)
+    const [useConcurrentTx, setUseConcurrentTx] = useState(false)
+    const [useScheduledTx, setUseScheduledTx] = useState(false)
+    const [hasStoredAccessKey, setHasStoredAccessKey] = useState(false)
+    const [isAccessKeyLoading, setIsAccessKeyLoading] = useState(false)
     const [isAddItemModalOpen, setIsAddItemModalOpen] = useState(false)
     const [isSubmittingAdd, setIsSubmittingAdd] = useState(false)
     const [editingItemId, setEditingItemId] = useState<string | null>(null)
@@ -183,6 +192,8 @@ export default function RunDetailPage() {
     const runsQuotaHint = isRunsQuotaReached
         ? `Monthly run execution limit reached (${usedRunsThisPeriod}/${maxRunsPerMonth}).`
         : ""
+    const canUseAccessKeyCapability = Boolean(billingSnapshot?.capabilities?.["advanced:access_keys"])
+    const canToggleUseAccessKey = canUseAccessKeyCapability && hasStoredAccessKey && isConnected && Boolean(address)
 
     const validateItemForm = (input: {
         payeeAddress: string
@@ -217,6 +228,45 @@ export default function RunDetailPage() {
         }
         return fallback
     }
+
+    useEffect(() => {
+        if (!address || !isConnected) {
+            setHasStoredAccessKey(false)
+            setUseAccessKey(false)
+            setIsAccessKeyLoading(false)
+            return
+        }
+
+        let active = true
+        setIsAccessKeyLoading(true)
+        getLatestAccessKeyByAccountAddress(address)
+            .then((record) => {
+                if (!active) return
+                const hasKey = Boolean(record?.accessKeyAddress)
+                setHasStoredAccessKey(hasKey)
+                if (!hasKey) {
+                    setUseAccessKey(false)
+                }
+            })
+            .catch(() => {
+                if (!active) return
+                setHasStoredAccessKey(false)
+                setUseAccessKey(false)
+            })
+            .finally(() => {
+                if (active) setIsAccessKeyLoading(false)
+            })
+
+        return () => {
+            active = false
+        }
+    }, [address, isConnected])
+
+    useEffect(() => {
+        if (!canToggleUseAccessKey) {
+            setUseAccessKey(false)
+        }
+    }, [canToggleUseAccessKey])
 
     const resetItemInlineState = useCallback(() => {
         setIsAddItemModalOpen(false)
@@ -728,7 +778,7 @@ export default function RunDetailPage() {
                     </div>
 
                     {/* Flat Grid Layout Skeleton */}
-                    <div className="grid grid-cols-1 md:grid-cols-4 gap-8 -mx-4 py-4 px-4 tempo-t-border rounded-t-xl">
+                    <div className="grid grid-cols-1 md:grid-cols-5 gap-8 -mx-4 py-4 px-4 tempo-t-border rounded-t-xl">
                         {[...Array(4)].map((_, i) => (
                             <div key={i} className="space-y-5">
                                 <Skeleton className="h-4 w-20" />
@@ -1116,6 +1166,38 @@ export default function RunDetailPage() {
                                     )}
                                 </div>
                             )} */}
+                        </div>
+                    </div>
+                </div>
+
+                {/* Execution Options */}
+                <div className="-mx-4 py-4 px-4 tempo-t-border rounded-t-xl">
+                    <h2 className="text-[13px] font-semibold text-foreground tempo-mono">Execution Options</h2>
+                    <div className="mt-4 pt-1 flex flex-col gap-2">
+                        <div className="flex items-center justify-between gap-4">
+                            <div className="text-[11px] tempo-muted uppercase tracking-wider">Use Access Key</div>
+                            <Switch
+                                checked={useAccessKey}
+                                onCheckedChange={(checked) => setUseAccessKey(checked)}
+                                disabled={!canToggleUseAccessKey || isAccessKeyLoading}
+                                aria-label="Toggle use access key"
+                            />
+                        </div>
+                        <div className="flex items-center justify-between gap-4">
+                            <div className="text-[11px] tempo-muted uppercase tracking-wider">Concurrent Transactions</div>
+                            <Switch
+                                checked={useConcurrentTx}
+                                onCheckedChange={(checked) => setUseConcurrentTx(checked)}
+                                aria-label="Toggle concurrent transactions"
+                            />
+                        </div>
+                        <div className="flex items-center justify-between gap-4">
+                            <div className="text-[11px] tempo-muted uppercase tracking-wider">Scheduled Transactions</div>
+                            <Switch
+                                checked={useScheduledTx}
+                                onCheckedChange={(checked) => setUseScheduledTx(checked)}
+                                aria-label="Toggle scheduled transactions"
+                            />
                         </div>
                     </div>
                 </div>

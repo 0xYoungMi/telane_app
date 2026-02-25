@@ -9,6 +9,7 @@ let globalBillingStore: ReturnType<typeof createOrgBillingStore> | null = null
 let activeOrgId: string | null = null
 let refreshInFlight: Promise<void> | null = null
 let refreshInFlightOrgId: string | null = null
+let autoRefreshedOrgId: string | null = null
 
 const getOrCreateBillingStore = (orgId: string) => {
     if (!globalBillingStore || activeOrgId !== orgId) {
@@ -85,14 +86,22 @@ export const useBillingStore = () => {
 
         registerStoreForReset(() => {
             activeStore.getState().clearBilling()
+            autoRefreshedOrgId = null
         })
     }, [activeStore])
 
-    useEffect(() => {
-        if (!currentOrgId || !isCurrentOrgValid || !activeStore) return
 
-        activeStore.getState().clearBilling()
-        void refreshBilling()
+    useEffect(() => {
+        if (!currentOrgId || !isCurrentOrgValid || !activeStore) {
+            autoRefreshedOrgId = null
+            return
+        }
+
+        if (autoRefreshedOrgId !== currentOrgId) {
+            autoRefreshedOrgId = currentOrgId
+            activeStore.getState().clearBilling()
+            void refreshBilling()
+        }
     }, [currentOrgId, isCurrentOrgValid, activeStore, refreshBilling])
 
 
@@ -130,17 +139,20 @@ export const useBillingStore = () => {
         }
     }, [activeStore])
 
+
     const setBillingLoaded = useCallback((loaded: boolean) => {
         if (activeStore) {
             activeStore.getState().setBillingLoaded(loaded)
         }
     }, [activeStore])
 
+
     const clearBilling = useCallback(() => {
         if (activeStore) {
             activeStore.getState().clearBilling()
         }
     }, [activeStore])
+
 
 
 

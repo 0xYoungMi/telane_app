@@ -65,64 +65,6 @@ export interface ListItemsResponse {
     cursorId?: string
 }
 
-export interface DraftEditItem {
-    id: string
-    runId: string
-    sessionId: string
-    sourceItemId?: string | null
-    itemIndex: number
-    payeeId?: string | null
-    payeeAddress: string
-    amount: string
-    reference?: string | null
-    note?: string | null
-    rowVersion: number
-    createdAt: string
-    updatedAt: string
-}
-
-export interface RunEditSession {
-    sessionId: string
-    runId: string
-    orgId?: string
-    status: 'active' | 'committed' | 'canceled'
-    reused?: boolean
-    expiresAt?: string
-}
-
-export interface RunEditSessionPageResponse {
-    sessionId: string
-    runId: string
-    page: number
-    limit: number
-    total: number
-    totalPages: number
-    hasNext: boolean
-    items: DraftEditItem[]
-}
-
-export interface RunEditSessionPatchPayload {
-    sessionId: string
-    create?: BatchCreateItemPayload[]
-    update?: (BatchUpdateItemPayload & { rowVersion?: number })[]
-    delete?: string[]
-}
-
-export interface RunEditSessionPatchResponse {
-    created: number
-    updated: number
-    deleted: number
-}
-
-export interface RunEditSessionCommitResponse {
-    sessionId: string
-    runId: string
-    appliedCount: number
-    created: number
-    updated: number
-    deleted: number
-    status: 'committed'
-}
 
 export interface CreateRunPayload {
     orgId: string
@@ -339,52 +281,6 @@ export async function listSupportedTokens(orgId: string): Promise<SupportedToken
         `listSupportedTokens:${orgId}`,
         () => apiClient.get<SupportedToken[]>('/runs/supported-tokens', { params: { orgId } }),
     )
-}
-
-export async function validateCustomToken(params: {
-    orgId: string
-    chainId: number
-    tokenAddress: string
-}): Promise<SupportedToken> {
-    return apiClient.post<SupportedToken>('/runs/validate-token', params)
-}
-
-export async function startRunEditSession(runId: string): Promise<RunEditSession> {
-    return apiClient.post<RunEditSession>(`/runs/${runId}/edit-session/start`)
-}
-
-export async function getRunEditSessionPage(
-    runId: string,
-    params: { sessionId: string; page?: number; limit?: number },
-): Promise<RunEditSessionPageResponse> {
-    return apiClient.get<RunEditSessionPageResponse>(`/runs/${runId}/edit-session/page`, {
-        params: {
-            sessionId: params.sessionId,
-            page: params.page,
-            limit: params.limit,
-        },
-    })
-}
-
-export async function patchRunEditSession(
-    runId: string,
-    payload: RunEditSessionPatchPayload,
-): Promise<RunEditSessionPatchResponse> {
-    return apiClient.patch<RunEditSessionPatchResponse>(`/runs/${runId}/edit-session`, payload)
-}
-
-export async function commitRunEditSession(
-    runId: string,
-    sessionId: string,
-): Promise<RunEditSessionCommitResponse> {
-    return apiClient.post<RunEditSessionCommitResponse>(`/runs/${runId}/edit-session/commit`, { sessionId })
-}
-
-export async function cancelRunEditSession(
-    runId: string,
-    sessionId: string,
-): Promise<RunEditSession> {
-    return apiClient.post<RunEditSession>(`/runs/${runId}/edit-session/cancel`, { sessionId })
 }
 
 export async function generateRunPdf(

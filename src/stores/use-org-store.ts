@@ -98,22 +98,22 @@ export const useOrgStore = () => {
         }
     }, [activeStore])
 
-    // 确保 organizations 已加载
-    const ensureOrganizationsLoaded = useCallback(async () => {
-        if (!activeStore || organizationsLoaded) {
-            return
-        }
+    // // 确保 organizations 已加载
+    // const ensureOrganizationsLoaded = useCallback(async () => {
+    //     if (!activeStore || organizationsLoaded) {
+    //         return
+    //     }
 
-        try {
-            const orgs = await ensureOrganizations()
-            setOrganizations(orgs)
-            setOrganizationsLoaded(true)
-        } catch (error) {
-            console.error('Failed to ensure organizations:', error)
-            setOrganizationsLoaded(true)
-            throw error
-        }
-    }, [activeStore, organizationsLoaded, setOrganizations, setOrganizationsLoaded])
+    //     try {
+    //         const orgs = await ensureOrganizations()
+    //         setOrganizations(orgs)
+    //         setOrganizationsLoaded(true)
+    //     } catch (error) {
+    //         console.error('Failed to ensure organizations:', error)
+    //         setOrganizationsLoaded(true)
+    //         throw error
+    //     }
+    // }, [activeStore, organizationsLoaded, setOrganizations, setOrganizationsLoaded])
 
     // 强制刷新 organizations
     const refreshOrganizations = useCallback(async () => {
@@ -167,7 +167,7 @@ export const useOrgStore = () => {
         organizationsLoaded,
         setCurrentOrgId,
         clearCurrentOrgId,
-        ensureOrganizationsLoaded,
+        // ensureOrganizationsLoaded,
         refreshOrganizations
     }
 }

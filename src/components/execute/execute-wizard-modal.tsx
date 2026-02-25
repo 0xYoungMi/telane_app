@@ -12,9 +12,11 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription, CardFooter }
 import { Button } from "@/components/ui/button"
 import { XIcon, Loader2 } from "lucide-react"
 import { Address, Hex } from "viem"
-import { useConnection, useConnect, useConnectors, useSendTransactionSync } from "wagmi"
+import { useConnection, useConnect, useConnectors, useSendTransactionSync, useEstimateGas } from "wagmi"
 import { executeRun, Item, PayrollRunStatus, submitTx } from "@/lib/api/runs"
 import { buildTransferWithMemoCall } from "@/lib/chain/tempo"
+
+import { Actions } from "wagmi/tempo"
 
 enum ExecutionStepStatus {
     active = 'active',
@@ -129,6 +131,7 @@ export function ExecuteWizardModal({
     const hasInitializedFreshRef = useRef(false)
     const [isRefreshing, setIsRefreshing] = useState(false)
 
+    const estimateGas = useEstimateGas()
 
     const allSuccess = [
         walletConnectStatus,
@@ -224,7 +227,9 @@ export function ExecuteWizardModal({
                 memo: item.memo! as Hex,
             })).map(call => buildTransferWithMemoCall(runTokenAddress as Address, call))
 
-            const receipt = await sendTransactionSync.mutateAsync({ calls })
+
+
+            const receipt = await sendTransactionSync.mutateAsync({ calls})
 
             console.log('receipt:', receipt)
 
