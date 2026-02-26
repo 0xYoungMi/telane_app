@@ -7,7 +7,6 @@ import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { ExecuteWizardModal } from "@/components/execute/execute-wizard-modal"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import { Input } from "@/components/ui/input"
 import {
     getRun,
     getRunTimeline,
@@ -35,6 +34,7 @@ import { useToastStore } from "@/stores/toast-store"
 import { ImportModal } from "@/components/items/import-modal"
 import { ClearItemsModal } from "@/components/items/clear-items-modal"
 import { AddRunItemModal, type NewRunItemInput } from "@/components/items/add-run-item-modal"
+import { EditRunItemModal, type EditRunItemInput } from "@/components/items/edit-run-item-modal"
 import { PaginationSimple } from "@/components/ui/pagination-simple"
 import { RefreshCw, Download, Loader2 } from "lucide-react"
 import { CopyButton } from "@/components/common/copy-button"
@@ -89,18 +89,12 @@ export default function RunDetailPage() {
     const [isAccessKeyLoading, setIsAccessKeyLoading] = useState(false)
     const [isAddItemModalOpen, setIsAddItemModalOpen] = useState(false)
     const [isSubmittingAdd, setIsSubmittingAdd] = useState(false)
-    const [editingItemId, setEditingItemId] = useState<string | null>(null)
-    const [savingItemId, setSavingItemId] = useState<string | null>(null)
+    const [editingItem, setEditingItem] = useState<Item | null>(null)
+    const [isEditItemModalOpen, setIsEditItemModalOpen] = useState(false)
+    const [isSubmittingEdit, setIsSubmittingEdit] = useState(false)
     const [confirmRemoveItemId, setConfirmRemoveItemId] = useState<string | null>(null)
     const [removingItemId, setRemovingItemId] = useState<string | null>(null)
-    const [editFormError, setEditFormError] = useState<string | null>(null)
     const [removeFormError, setRemoveFormError] = useState<{ itemId: string; message: string } | null>(null)
-    const [editingItemForm, setEditingItemForm] = useState({
-        payeeAddress: "",
-        amount: "",
-        reference: "",
-        note: "",
-    })
 
     const formatAddressShort = (value?: string | null) => {
         if (!value) return "-"
@@ -135,14 +129,14 @@ export default function RunDetailPage() {
         && log.toStatus === PayrollRunStatus.EXECUTING
     ))
     const isExecutionInProgress = isPreparingExecution || isExecutionModalOpen
-    const isItemMutating = isSubmittingAdd || savingItemId !== null || removingItemId !== null
+    const isItemMutating = isSubmittingAdd || isSubmittingEdit || removingItemId !== null
 
     const canOpenWizard = (run?.itemCount ?? items.length) > 0
         && !isImportModalOpen
         && !isClearItemsDialogOpen
         && !isClearingItems
         && !isAddItemModalOpen
-        && editingItemId === null
+        && !isEditItemModalOpen
         && confirmRemoveItemId === null
         && !isItemMutating
         && !isExecutionInProgress
@@ -158,7 +152,7 @@ export default function RunDetailPage() {
         && !isClearItemsDialogOpen
         && !isClearingItems
         && !isAddItemModalOpen
-        && editingItemId === null
+        && !isEditItemModalOpen
         && confirmRemoveItemId === null
         && !isItemMutating
         && !isExecutionInProgress
@@ -169,7 +163,7 @@ export default function RunDetailPage() {
         && !isClearItemsDialogOpen
         && !isClearingItems
         && !isAddItemModalOpen
-        && editingItemId === null
+        && !isEditItemModalOpen
         && confirmRemoveItemId === null
         && !isItemMutating
     const canExecute = run?.status === PayrollRunStatus.READY && canExecuteRun
@@ -193,6 +187,7 @@ export default function RunDetailPage() {
         ? `Monthly run execution limit reached (${usedRunsThisPeriod}/${maxRunsPerMonth}).`
         : ""
     const canUseAccessKeyCapability = Boolean(billingSnapshot?.capabilities?.["advanced:access_keys"])
+    const isFreePlan = billingSnapshot?.plan === 'free'
     const canToggleUseAccessKey = canUseAccessKeyCapability && hasStoredAccessKey && isConnected && Boolean(address)
 
     const validateItemForm = (input: {
@@ -227,6 +222,23 @@ export default function RunDetailPage() {
             return error.message
         }
         return fallback
+    }
+
+    const formatAmountForTable = (rawAmount?: string): string => {
+        if (!rawAmount) return "0"
+        const normalized = formatUnits(BigInt(rawAmount), run?.tokenDecimals ?? 0)
+        const numeric = Number(normalized)
+        if (!Number.isFinite(numeric)) {
+            return normalized
+        }
+        if (numeric >= 1_000_000) {
+            const inMillions = numeric / 1_000_000
+            return `${inMillions.toFixed(2).replace(/\.?0+$/, "")}M`
+        }
+        return numeric.toLocaleString(undefined, {
+            minimumFractionDigits: 0,
+            maximumFractionDigits: 2,
+        })
     }
 
     useEffect(() => {
@@ -271,11 +283,11 @@ export default function RunDetailPage() {
     const resetItemInlineState = useCallback(() => {
         setIsAddItemModalOpen(false)
         setIsSubmittingAdd(false)
-        setEditingItemId(null)
-        setSavingItemId(null)
+        setEditingItem(null)
+        setIsEditItemModalOpen(false)
+        setIsSubmittingEdit(false)
         setConfirmRemoveItemId(null)
         setRemovingItemId(null)
-        setEditFormError(null)
         setRemoveFormError(null)
     }, [])
 
@@ -295,12 +307,6 @@ export default function RunDetailPage() {
 
     useEffect(() => {
         resetItemInlineState()
-        setEditingItemForm({
-            payeeAddress: "",
-            amount: "",
-            reference: "",
-            note: "",
-        })
     }, [runId, currentOrgId, resetItemInlineState])
 
     // 数据加载
@@ -568,9 +574,9 @@ export default function RunDetailPage() {
     const handleOpenAddItemModal = () => {
         if (!canDraftRun || isItemsLocked || isExecutionInProgress || isItemMutating || confirmRemoveItemId !== null) return
         setIsAddItemModalOpen(true)
-        setEditFormError(null)
         setRemoveFormError(null)
-        setEditingItemId(null)
+        setEditingItem(null)
+        setIsEditItemModalOpen(false)
         setConfirmRemoveItemId(null)
     }
 
@@ -611,44 +617,33 @@ export default function RunDetailPage() {
 
     const handleStartEditItem = (item: Item) => {
         if (!canDraftRun || isItemsLocked || isExecutionInProgress || isItemMutating) return
-        setEditingItemId(item.id)
-        setEditFormError(null)
+        setEditingItem(item)
+        setIsEditItemModalOpen(true)
         setRemoveFormError(null)
-        setEditingItemForm({
-            payeeAddress: item.payeeAddress,
-            amount: run ? formatUnits(BigInt(item.amount ?? 0), run.tokenDecimals) : item.amount,
-            reference: item.reference ?? "",
-            note: item.note ?? "",
-        })
         setIsAddItemModalOpen(false)
         setConfirmRemoveItemId(null)
     }
 
-    const handleCancelEditItem = () => {
-        setEditingItemId(null)
-        setEditFormError(null)
+    const handleCloseEditItemModal = () => {
+        if (isSubmittingEdit) return
+        setEditingItem(null)
+        setIsEditItemModalOpen(false)
     }
 
-    const handleSaveEditItem = async (itemId: string) => {
+    const handleSubmitEditItem = async (itemId: string, payload: EditRunItemInput) => {
         if (!canDraftRun || isItemsLocked || !runId) return
 
-        const validationError = validateItemForm(editingItemForm)
-        if (validationError) {
-            setEditFormError(validationError)
-            return
-        }
-
-        setSavingItemId(itemId)
-        setEditFormError(null)
+        setIsSubmittingEdit(true)
         try {
             await updateItem(runId, itemId, {
-                payeeAddress: editingItemForm.payeeAddress.trim(),
-                amount: editingItemForm.amount.trim(),
-                reference: editingItemForm.reference.trim(),
-                note: editingItemForm.note.trim() || undefined,
+                payeeAddress: payload.payeeAddress.trim(),
+                amount: payload.amount.trim(),
+                reference: payload.reference.trim(),
+                note: payload.note?.trim() || undefined,
             })
             await refreshRunAndItemsByPage(viewModePage)
-            setEditingItemId(null)
+            setEditingItem(null)
+            setIsEditItemModalOpen(false)
             pushToast({
                 tone: "success",
                 title: "Item updated",
@@ -656,9 +651,9 @@ export default function RunDetailPage() {
             })
         } catch (error) {
             console.error("Failed to update item:", error)
-            setEditFormError(getItemMutationErrorMessage(error, "Failed to update item"))
+            throw new Error(getItemMutationErrorMessage(error, "Failed to update item"))
         } finally {
-            setSavingItemId(null)
+            setIsSubmittingEdit(false)
         }
     }
 
@@ -674,7 +669,10 @@ export default function RunDetailPage() {
             await refreshRunAndItemsByPage(targetPage)
             setConfirmRemoveItemId(null)
             setRemoveFormError(null)
-            if (editingItemId === itemId) setEditingItemId(null)
+            if (editingItem?.id === itemId) {
+                setEditingItem(null)
+                setIsEditItemModalOpen(false)
+            }
             pushToast({
                 tone: "success",
                 title: "Item removed",
@@ -1382,7 +1380,7 @@ export default function RunDetailPage() {
                                 <>
                                     <Button
                                         onClick={handleOpenAddItemModal}
-                                        disabled={isExecutionInProgress || isItemMutating || isAddItemModalOpen || editingItemId !== null || confirmRemoveItemId !== null}
+                                        disabled={isExecutionInProgress || isItemMutating || isAddItemModalOpen || isEditItemModalOpen || confirmRemoveItemId !== null}
                                         variant="default"
                                         size="sm"
                                         className="tempo-btn-primary cursor-pointer"
@@ -1391,7 +1389,7 @@ export default function RunDetailPage() {
                                     </Button>
                                     <Button
                                         onClick={() => setIsImportModalOpen(true)}
-                                        disabled={isExecutionInProgress || isItemMutating || isAddItemModalOpen || editingItemId !== null || confirmRemoveItemId !== null}
+                                        disabled={isExecutionInProgress || isItemMutating || isAddItemModalOpen || isEditItemModalOpen || confirmRemoveItemId !== null}
                                         variant="outline"
                                         size="sm"
                                         className="tempo-btn-secondary cursor-pointer"
@@ -1408,11 +1406,12 @@ export default function RunDetailPage() {
                         <Table className="border-separate border-spacing-0">
                             <TableHeader className="[&_tr]:border-none">
                                 <TableRow className="hover:bg-transparent border-none">
-                                    <TableHead className="w-[72px] h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background pl-4 border-t border-[var(--tempo-border)] first:rounded-tl-xl">#</TableHead>
-                                    <TableHead className="h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)] min-w-[400px]">Recipient Address</TableHead>
-                                    <TableHead className="w-[140px] h-10 tracking-wider text-right text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)]">Amount</TableHead>
-                                    <TableHead className="w-[140px] h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)]">Reference</TableHead>
-                                    <TableHead className="h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)] min-w-[200px]">Note</TableHead>
+                                    <TableHead className="w-[72px] h-10 tracking-wider text-[13px] tempo-muted tempo-mono whitespace-nowrap bg-background pl-4 border-t border-[var(--tempo-border)] first:rounded-tl-xl">#</TableHead>
+                                    <TableHead className="w-[64px] h-10 tracking-wider text-[13px] tempo-muted tempo-mono whitespace-nowrap bg-background border-t border-[var(--tempo-border)]">Seq</TableHead>
+                                    <TableHead className="w-[1%] h-10 tracking-wider text-[13px] tempo-muted tempo-mono whitespace-nowrap bg-background border-t border-[var(--tempo-border)]">Recipient Address</TableHead>
+                                    <TableHead className="w-[112px] h-10 tracking-wider text-right text-[13px] tempo-muted tempo-mono whitespace-nowrap bg-background border-t border-[var(--tempo-border)]">Amount</TableHead>
+                                    <TableHead className="w-[180px] h-10 tracking-wider text-[13px] tempo-muted tempo-mono whitespace-nowrap bg-background border-t border-[var(--tempo-border)]">Reference</TableHead>
+                                    <TableHead className="h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)]">Note</TableHead>
                                     <TableHead className="w-[190px] h-10 pr-4 tracking-wider text-right text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)] last:rounded-tr-xl">Actions</TableHead>
                                 </TableRow>
                             </TableHeader>
@@ -1420,7 +1419,7 @@ export default function RunDetailPage() {
                                 {/* Empty State Row */}
                                 {items.length === 0 && (
                                     <TableRow className="h-12 hover:bg-transparent ">
-                                        <TableCell colSpan={6} className="text-[13px] pl-4 text-muted-foreground border-t border-[var(--tempo-border)] first:rounded-tl-xl last:rounded-tr-xl">
+                                        <TableCell colSpan={7} className="text-[13px] pl-4 text-muted-foreground border-t border-[var(--tempo-border)] first:rounded-tl-xl last:rounded-tr-xl">
                                             No recipients yet. Import a CSV or add recipients manually.
                                         </TableCell>
                                     </TableRow>
@@ -1430,98 +1429,37 @@ export default function RunDetailPage() {
                                 {items.map((item, index) => (
                                     <TableRow key={item.id} className="h-12 hover:bg-muted/50">
                                         <TableCell className={`w-[72px] font-mono text-muted-foreground text-[13px] pl-4 ${index === 0 ? "border-t border-b first:rounded-tl-xl" : "border-b"} border-[var(--tempo-border)] tempo-divider-dashed`}>
-                                            {item.itemIndex}
+                                            <span className="inline-block whitespace-nowrap">{item.itemIndex}</span>
                                         </TableCell>
-                                        <TableCell className={`min-w-[400px] ${index === 0 ? "border-t border-b" : "border-b"} border-[var(--tempo-border)] tempo-divider-dashed`}>
-                                            {editingItemId === item.id ? (
-                                                <Input
-                                                    value={editingItemForm.payeeAddress}
-                                                    onChange={(event) => setEditingItemForm((prev) => ({ ...prev, payeeAddress: event.target.value }))}
-                                                    placeholder="0x..."
-                                                    className="h-8 w-[380px] max-w-full px-2 text-[12px] font-mono"
-                                                    disabled={savingItemId === item.id}
-                                                />
-                                            ) : (
-                                                <div className="flex items-center gap-2 text-[13px] font-mono text-foreground/80">
-                                                    <span>{formatAddressFull(item.payeeAddress)}</span>
-                                                    <CopyButton
-                                                        value={item.payeeAddress}
-                                                        className="h-4 w-4 -ml-1"
-                                                        iconClassName="h-2.5 w-2.5"
-                                                        title="Copy recipient address"
-                                                        ariaLabel="Copy recipient address"
-                                                    />
-                                                </div>
-                                            )}
+                                        <TableCell className={`w-[64px] font-mono text-muted-foreground text-[13px] ${index === 0 ? "border-t border-b" : "border-b"} border-[var(--tempo-border)] tempo-divider-dashed`}>
+                                            <span className="inline-block whitespace-nowrap">{item.txSequence}</span>
                                         </TableCell>
-                                        <TableCell className={`font-mono w-[140px] text-right tempo-numeric text-[13px] text-foreground ${index === 0 ? "border-t border-b" : "border-b"} border-[var(--tempo-border)] tempo-divider-dashed`}>
-                                            {editingItemId === item.id ? (
-                                                <Input
-                                                    value={editingItemForm.amount}
-                                                    onChange={(event) => setEditingItemForm((prev) => ({ ...prev, amount: event.target.value }))}
-                                                    placeholder="Amount"
-                                                    className="h-8 text-right text-[13px] font-mono"
-                                                    disabled={savingItemId === item.id}
+                                        <TableCell className={`w-[1%] whitespace-nowrap ${index === 0 ? "border-t border-b" : "border-b"} border-[var(--tempo-border)] tempo-divider-dashed`}>
+                                            <div className="inline-flex items-center gap-2 text-[13px] font-mono text-foreground/80">
+                                                <span className="whitespace-nowrap">
+                                                    {formatAddressFull(item.payeeAddress)}
+                                                </span>
+                                                <CopyButton
+                                                    value={item.payeeAddress}
+                                                    className="h-4 w-4 -ml-1 shrink-0"
+                                                    iconClassName="h-2.5 w-2.5"
+                                                    title="Copy recipient address"
+                                                    ariaLabel="Copy recipient address"
                                                 />
-                                            ) : (
-                                                `${formatUnits(BigInt(item.amount ?? 0), run.tokenDecimals)}`
-                                            )}
+                                            </div>
                                         </TableCell>
-                                        <TableCell className={`w-[140px] ${index === 0 ? "border-t border-b" : "border-b"} border-[var(--tempo-border)] tempo-divider-dashed`}>
-                                            {editingItemId === item.id ? (
-                                                <Input
-                                                    value={editingItemForm.reference}
-                                                    onChange={(event) => setEditingItemForm((prev) => ({ ...prev, reference: event.target.value }))}
-                                                    placeholder="Reference"
-                                                    className="h-8 text-[13px]"
-                                                    disabled={savingItemId === item.id}
-                                                />
-                                            ) : (
-                                                <div className="text-[13px] text-muted-foreground font-medium">{item.reference || "—"}</div>
-                                            )}
+                                        <TableCell className={`font-mono w-[112px] whitespace-nowrap text-right tempo-numeric text-[13px] text-foreground ${index === 0 ? "border-t border-b" : "border-b"} border-[var(--tempo-border)] tempo-divider-dashed`}>
+                                            {formatAmountForTable(item.amount)}
                                         </TableCell>
-                                        <TableCell className={`min-w-[200px] ${index === 0 ? "border-t border-b" : "border-b"} border-[var(--tempo-border)] tempo-divider-dashed`}>
-                                            {editingItemId === item.id ? (
-                                                <Input
-                                                    value={editingItemForm.note}
-                                                    onChange={(event) => setEditingItemForm((prev) => ({ ...prev, note: event.target.value }))}
-                                                    placeholder="Note"
-                                                    className="h-8 text-[13px]"
-                                                    disabled={savingItemId === item.id}
-                                                />
-                                            ) : (
-                                                <div className="text-[13px] text-muted-foreground">{item.note || "—"}</div>
-                                            )}
+                                        <TableCell className={`w-[180px] ${index === 0 ? "border-t border-b" : "border-b"} border-[var(--tempo-border)] tempo-divider-dashed`}>
+                                            <div className="text-[13px] text-muted-foreground font-medium whitespace-nowrap overflow-hidden text-ellipsis">{item.reference || "—"}</div>
+                                        </TableCell>
+                                        <TableCell className={`${index === 0 ? "border-t border-b" : "border-b"} border-[var(--tempo-border)] tempo-divider-dashed`}>
+                                            <div className="text-[13px] text-muted-foreground truncate max-w-full">{item.note || "—"}</div>
                                         </TableCell>
                                         <TableCell className={`w-[190px] text-right pr-4 ${index === 0 ? "border-t border-b last:rounded-tr-xl" : "border-b"} border-[var(--tempo-border)]`}>
                                             {!canDraftRun || isItemsLocked ? (
                                                 <span className="text-[12px] tempo-muted">-</span>
-                                            ) : editingItemId === item.id ? (
-                                                <div className="flex justify-end items-center flex-wrap gap-4">
-                                                    <Button
-                                                        variant="ghost"
-                                                        size="sm"
-                                                        className="h-8 px-0 text-[12px] tempo-mono tempo-muted hover:bg-muted/30 hover:!text-[var(--tempo-blue)] cursor-pointer"
-                                                        onClick={() => void handleSaveEditItem(item.id)}
-                                                        disabled={savingItemId === item.id}
-                                                    >
-                                                        {savingItemId === item.id ? "Saving..." : "Save"}
-                                                    </Button>
-                                                    <Button
-                                                        variant="ghost"
-                                                        size="sm"
-                                                        className="h-8 px-0 text-[12px] tempo-mono tempo-muted hover:bg-muted/30 cursor-pointer"
-                                                        onClick={handleCancelEditItem}
-                                                        disabled={savingItemId === item.id}
-                                                    >
-                                                        Cancel
-                                                    </Button>
-                                                    {editFormError ? (
-                                                        <div className="w-full mt-1 text-[11px] text-destructive text-left">
-                                                            {editFormError}
-                                                        </div>
-                                                    ) : null}
-                                                </div>
                                             ) : confirmRemoveItemId === item.id ? (
                                                 <div className="flex justify-end items-center flex-wrap gap-4">
                                                     <Button
@@ -1568,12 +1506,12 @@ export default function RunDetailPage() {
                                                         className="h-8 px-0 text-[12px] tempo-mono tempo-muted hover:bg-muted/30 hover:!text-destructive cursor-pointer"
                                                         onClick={() => {
                                                             setConfirmRemoveItemId(item.id)
-                                                            setEditingItemId(null)
+                                                            setEditingItem(null)
+                                                            setIsEditItemModalOpen(false)
                                                             setIsAddItemModalOpen(false)
-                                                            setEditFormError(null)
                                                             setRemoveFormError(null)
                                                         }}
-                                                        disabled={isItemMutating || isAddItemModalOpen}
+                                                        disabled={isItemMutating || isAddItemModalOpen || isEditItemModalOpen}
                                                     >
                                                         Remove
                                                     </Button>
@@ -1594,6 +1532,15 @@ export default function RunDetailPage() {
                     onClose={handleCloseAddItemModal}
                     onSubmit={handleSubmitAddItem}
                     tokenDecimals={run?.tokenDecimals ?? 0}
+                    allowReferenceInput={!isFreePlan}
+                />
+                <EditRunItemModal
+                    isOpen={isEditItemModalOpen}
+                    item={editingItem}
+                    onClose={handleCloseEditItemModal}
+                    onSubmit={handleSubmitEditItem}
+                    tokenDecimals={run?.tokenDecimals ?? 0}
+                    allowReferenceInput={!isFreePlan}
                 />
                 <ExportRunStatementModal
                     open={isExportModalOpen}
