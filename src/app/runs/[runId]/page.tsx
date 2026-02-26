@@ -35,6 +35,7 @@ import { ImportModal } from "@/components/items/import-modal"
 import { ClearItemsModal } from "@/components/items/clear-items-modal"
 import { AddRunItemModal, type NewRunItemInput } from "@/components/items/add-run-item-modal"
 import { EditRunItemModal, type EditRunItemInput } from "@/components/items/edit-run-item-modal"
+import { RemoveRunItemModal } from "@/components/items/remove-run-item-modal"
 import { PaginationSimple } from "@/components/ui/pagination-simple"
 import { RefreshCw, Download, Loader2 } from "lucide-react"
 import { CopyButton } from "@/components/common/copy-button"
@@ -85,6 +86,7 @@ export default function RunDetailPage() {
     const [useAccessKey, setUseAccessKey] = useState(false)
     const [useConcurrentTx, setUseConcurrentTx] = useState(false)
     const [useScheduledTx, setUseScheduledTx] = useState(false)
+    const [useCustomFeeToken, setUseCustomFeeToken] = useState(false)
     const [hasStoredAccessKey, setHasStoredAccessKey] = useState(false)
     const [isAccessKeyLoading, setIsAccessKeyLoading] = useState(false)
     const [isAddItemModalOpen, setIsAddItemModalOpen] = useState(false)
@@ -92,9 +94,9 @@ export default function RunDetailPage() {
     const [editingItem, setEditingItem] = useState<Item | null>(null)
     const [isEditItemModalOpen, setIsEditItemModalOpen] = useState(false)
     const [isSubmittingEdit, setIsSubmittingEdit] = useState(false)
-    const [confirmRemoveItemId, setConfirmRemoveItemId] = useState<string | null>(null)
+    const [removingItem, setRemovingItem] = useState<Item | null>(null)
+    const [isRemoveItemModalOpen, setIsRemoveItemModalOpen] = useState(false)
     const [removingItemId, setRemovingItemId] = useState<string | null>(null)
-    const [removeFormError, setRemoveFormError] = useState<{ itemId: string; message: string } | null>(null)
 
     const formatAddressShort = (value?: string | null) => {
         if (!value) return "-"
@@ -137,7 +139,7 @@ export default function RunDetailPage() {
         && !isClearingItems
         && !isAddItemModalOpen
         && !isEditItemModalOpen
-        && confirmRemoveItemId === null
+        && !isRemoveItemModalOpen
         && !isItemMutating
         && !isExecutionInProgress
     const currentOrgRole = (organizations ?? []).find((org) => org.id === currentOrgId)?.role
@@ -153,7 +155,7 @@ export default function RunDetailPage() {
         && !isClearingItems
         && !isAddItemModalOpen
         && !isEditItemModalOpen
-        && confirmRemoveItemId === null
+        && !isRemoveItemModalOpen
         && !isItemMutating
         && !isExecutionInProgress
     const canCancelReady = run?.status === PayrollRunStatus.READY
@@ -164,7 +166,7 @@ export default function RunDetailPage() {
         && !isClearingItems
         && !isAddItemModalOpen
         && !isEditItemModalOpen
-        && confirmRemoveItemId === null
+        && !isRemoveItemModalOpen
         && !isItemMutating
     const canExecute = run?.status === PayrollRunStatus.READY && canExecuteRun
     const canContinue = run?.status === PayrollRunStatus.EXECUTING && !hasEverSubmitted && canExecuteRun
@@ -187,6 +189,7 @@ export default function RunDetailPage() {
         ? `Monthly run execution limit reached (${usedRunsThisPeriod}/${maxRunsPerMonth}).`
         : ""
     const canUseAccessKeyCapability = Boolean(billingSnapshot?.capabilities?.["advanced:access_keys"])
+    const canUseCustomFeeTokenCapability = Boolean(billingSnapshot?.capabilities?.["advanced:fee_token"])
     const isFreePlan = billingSnapshot?.plan === 'free'
     const canToggleUseAccessKey = canUseAccessKeyCapability && hasStoredAccessKey && isConnected && Boolean(address)
 
@@ -280,15 +283,21 @@ export default function RunDetailPage() {
         }
     }, [canToggleUseAccessKey])
 
+    useEffect(() => {
+        if (!canUseCustomFeeTokenCapability) {
+            setUseCustomFeeToken(false)
+        }
+    }, [canUseCustomFeeTokenCapability])
+
     const resetItemInlineState = useCallback(() => {
         setIsAddItemModalOpen(false)
         setIsSubmittingAdd(false)
         setEditingItem(null)
         setIsEditItemModalOpen(false)
         setIsSubmittingEdit(false)
-        setConfirmRemoveItemId(null)
+        setRemovingItem(null)
+        setIsRemoveItemModalOpen(false)
         setRemovingItemId(null)
-        setRemoveFormError(null)
     }, [])
 
     useEffect(() => {
@@ -572,12 +581,12 @@ export default function RunDetailPage() {
     }
 
     const handleOpenAddItemModal = () => {
-        if (!canDraftRun || isItemsLocked || isExecutionInProgress || isItemMutating || confirmRemoveItemId !== null) return
+        if (!canDraftRun || isItemsLocked || isExecutionInProgress || isItemMutating || isRemoveItemModalOpen) return
         setIsAddItemModalOpen(true)
-        setRemoveFormError(null)
         setEditingItem(null)
         setIsEditItemModalOpen(false)
-        setConfirmRemoveItemId(null)
+        setRemovingItem(null)
+        setIsRemoveItemModalOpen(false)
     }
 
     const handleCloseAddItemModal = () => {
@@ -619,9 +628,9 @@ export default function RunDetailPage() {
         if (!canDraftRun || isItemsLocked || isExecutionInProgress || isItemMutating) return
         setEditingItem(item)
         setIsEditItemModalOpen(true)
-        setRemoveFormError(null)
         setIsAddItemModalOpen(false)
-        setConfirmRemoveItemId(null)
+        setRemovingItem(null)
+        setIsRemoveItemModalOpen(false)
     }
 
     const handleCloseEditItemModal = () => {
@@ -657,6 +666,21 @@ export default function RunDetailPage() {
         }
     }
 
+    const handleStartRemoveItem = (item: Item) => {
+        if (!canDraftRun || isItemsLocked || isExecutionInProgress || isItemMutating) return
+        setRemovingItem(item)
+        setIsRemoveItemModalOpen(true)
+        setIsAddItemModalOpen(false)
+        setEditingItem(null)
+        setIsEditItemModalOpen(false)
+    }
+
+    const handleCloseRemoveItemModal = () => {
+        if (removingItemId !== null) return
+        setRemovingItem(null)
+        setIsRemoveItemModalOpen(false)
+    }
+
     const handleRemoveItem = async (itemId: string) => {
         if (!canDraftRun || isItemsLocked || !runId) return
 
@@ -667,8 +691,8 @@ export default function RunDetailPage() {
             const nextTotalPages = Math.max(1, Math.ceil(nextRemainingCount / ITEMS_PER_PAGE))
             const targetPage = Math.min(viewModePage, nextTotalPages)
             await refreshRunAndItemsByPage(targetPage)
-            setConfirmRemoveItemId(null)
-            setRemoveFormError(null)
+            setRemovingItem(null)
+            setIsRemoveItemModalOpen(false)
             if (editingItem?.id === itemId) {
                 setEditingItem(null)
                 setIsEditItemModalOpen(false)
@@ -680,15 +704,12 @@ export default function RunDetailPage() {
             })
         } catch (error) {
             console.error("Failed to remove item:", error)
-            setRemoveFormError({
-                itemId,
-                message: getItemMutationErrorMessage(error, "Failed to remove item"),
-            })
             pushToast({
                 tone: "error",
                 title: "Failed to remove item",
                 description: "Please retry.",
             })
+            throw new Error(getItemMutationErrorMessage(error, "Failed to remove item"))
         } finally {
             setRemovingItemId(null)
         }
@@ -826,12 +847,13 @@ export default function RunDetailPage() {
                             <Table className="border-separate border-spacing-0">
                                 <TableHeader className="[&_tr]:border-none">
                                     <TableRow className="hover:bg-transparent border-none">
-                                        <TableHead className="w-[72px] h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background pl-4 border-t border-b border-[var(--tempo-border)] first:rounded-tl-xl">#</TableHead>
-                                        <TableHead className="h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-b border-[var(--tempo-border)] min-w-[400px]">Recipient Address</TableHead>
-                                        <TableHead className="w-[140px] h-10 tracking-wider text-right text-[13px] tempo-muted tempo-mono bg-background border-t border-b border-[var(--tempo-border)]">Amount</TableHead>
-                                        <TableHead className="w-[140px] h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-b border-[var(--tempo-border)]">Reference</TableHead>
-                                        <TableHead className="h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-b border-[var(--tempo-border)] min-w-[200px]">Note</TableHead>
-                                        <TableHead className="w-[190px] h-10 pr-4 tracking-wider text-right text-[13px] tempo-muted tempo-mono bg-background border-t border-b border-[var(--tempo-border)] last:rounded-tr-xl">Actions</TableHead>
+                                        <TableHead className="w-[72px] h-10 tracking-wider text-[13px] tempo-muted tempo-mono whitespace-nowrap bg-background pl-4 border-t border-b border-[var(--tempo-border)] first:rounded-tl-xl">#</TableHead>
+                                        <TableHead className="w-[64px] h-10 tracking-wider text-[13px] tempo-muted tempo-mono whitespace-nowrap bg-background border-t border-b border-[var(--tempo-border)]">Seq</TableHead>
+                                        <TableHead className="w-[1%] h-10 tracking-wider text-[13px] tempo-muted tempo-mono whitespace-nowrap bg-background border-t border-b border-[var(--tempo-border)]">Recipient Address</TableHead>
+                                        <TableHead className="w-[112px] h-10 tracking-wider text-right text-[13px] tempo-muted tempo-mono whitespace-nowrap bg-background border-t border-b border-[var(--tempo-border)]">Amount</TableHead>
+                                        <TableHead className="w-[180px] h-10 tracking-wider text-[13px] tempo-muted tempo-mono whitespace-nowrap bg-background border-t border-b border-[var(--tempo-border)]">Reference</TableHead>
+                                        <TableHead className="h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-b border-[var(--tempo-border)]">Note</TableHead>
+                                        <TableHead className="w-[130px] h-10 pr-4 tracking-wider text-right text-[13px] tempo-muted tempo-mono bg-background border-t border-b border-[var(--tempo-border)] last:rounded-tr-xl">Actions</TableHead>
                                     </TableRow>
                                 </TableHeader>
                                 <TableBody>
@@ -840,22 +862,26 @@ export default function RunDetailPage() {
                                             <TableCell className="w-[72px] pl-4 border-b border-[var(--tempo-border)]">
                                                 <Skeleton className="h-3 w-4" />
                                             </TableCell>
-                                            <TableCell className="min-w-[400px] border-b border-[var(--tempo-border)]">
-                                                <Skeleton className="h-3 w-48" />
+                                            <TableCell className="w-[64px] border-b border-[var(--tempo-border)]">
+                                                <Skeleton className="h-3 w-4" />
                                             </TableCell>
-                                            <TableCell className="w-[140px] border-b border-[var(--tempo-border)] tempo-divider-dashed">
-                                                <Skeleton className="h-3 w-20" />
+                                            <TableCell className="w-[1%] border-b border-[var(--tempo-border)]">
+                                                <Skeleton className="h-3 w-[320px]" />
                                             </TableCell>
-                                            <TableCell className="w-[140px] border-b border-[var(--tempo-border)] tempo-divider-dashed">
+                                            <TableCell className="w-[112px] border-b border-[var(--tempo-border)] tempo-divider-dashed">
+                                                <div className="flex justify-end">
+                                                    <Skeleton className="h-3 w-20" />
+                                                </div>
+                                            </TableCell>
+                                            <TableCell className="w-[180px] border-b border-[var(--tempo-border)] tempo-divider-dashed">
                                                 <Skeleton className="h-3 w-24" />
                                             </TableCell>
-                                            <TableCell className="min-w-[200px] border-b border-[var(--tempo-border)]">
+                                            <TableCell className="border-b border-[var(--tempo-border)]">
                                                 <Skeleton className="h-3 w-32" />
                                             </TableCell>
-                                            <TableCell className="w-[190px] pr-4 border-b border-[var(--tempo-border)]">
-                                                <div className="flex justify-end gap-4">
-                                                    <Skeleton className="h-3 w-10" />
-                                                    <Skeleton className="h-3 w-14" />
+                                            <TableCell className="w-[130px] pr-4 border-b border-[var(--tempo-border)]">
+                                                <div className="flex justify-end">
+                                                    <Skeleton className="h-3 w-20" />
                                                 </div>
                                             </TableCell>
                                         </TableRow>
@@ -1197,6 +1223,15 @@ export default function RunDetailPage() {
                                 aria-label="Toggle scheduled transactions"
                             />
                         </div>
+                        <div className="flex items-center justify-between gap-4">
+                            <div className="text-[11px] tempo-muted uppercase tracking-wider">Use Custom Fee Token</div>
+                            <Switch
+                                checked={useCustomFeeToken}
+                                onCheckedChange={(checked) => setUseCustomFeeToken(checked)}
+                                disabled={!canUseCustomFeeTokenCapability}
+                                aria-label="Toggle custom fee token"
+                            />
+                        </div>
                     </div>
                 </div>
 
@@ -1380,7 +1415,7 @@ export default function RunDetailPage() {
                                 <>
                                     <Button
                                         onClick={handleOpenAddItemModal}
-                                        disabled={isExecutionInProgress || isItemMutating || isAddItemModalOpen || isEditItemModalOpen || confirmRemoveItemId !== null}
+                                        disabled={isExecutionInProgress || isItemMutating || isAddItemModalOpen || isEditItemModalOpen || isRemoveItemModalOpen}
                                         variant="default"
                                         size="sm"
                                         className="tempo-btn-primary cursor-pointer"
@@ -1389,7 +1424,8 @@ export default function RunDetailPage() {
                                     </Button>
                                     <Button
                                         onClick={() => setIsImportModalOpen(true)}
-                                        disabled={isExecutionInProgress || isItemMutating || isAddItemModalOpen || isEditItemModalOpen || confirmRemoveItemId !== null}
+                                        disabled={isFreePlan || isExecutionInProgress || isItemMutating || isAddItemModalOpen || isEditItemModalOpen || isRemoveItemModalOpen}
+                                        title={isFreePlan ? "Import CSV is available on Pro / Unlimited" : undefined}
                                         variant="outline"
                                         size="sm"
                                         className="tempo-btn-secondary cursor-pointer"
@@ -1412,7 +1448,7 @@ export default function RunDetailPage() {
                                     <TableHead className="w-[112px] h-10 tracking-wider text-right text-[13px] tempo-muted tempo-mono whitespace-nowrap bg-background border-t border-[var(--tempo-border)]">Amount</TableHead>
                                     <TableHead className="w-[180px] h-10 tracking-wider text-[13px] tempo-muted tempo-mono whitespace-nowrap bg-background border-t border-[var(--tempo-border)]">Reference</TableHead>
                                     <TableHead className="h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)]">Note</TableHead>
-                                    <TableHead className="w-[190px] h-10 pr-4 tracking-wider text-right text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)] last:rounded-tr-xl">Actions</TableHead>
+                                    <TableHead className="w-[130px] h-10 pr-4 tracking-wider text-right text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)] last:rounded-tr-xl">Actions</TableHead>
                                 </TableRow>
                             </TableHeader>
                             <TableBody>
@@ -1457,38 +1493,9 @@ export default function RunDetailPage() {
                                         <TableCell className={`${index === 0 ? "border-t border-b" : "border-b"} border-[var(--tempo-border)] tempo-divider-dashed`}>
                                             <div className="text-[13px] text-muted-foreground truncate max-w-full">{item.note || "—"}</div>
                                         </TableCell>
-                                        <TableCell className={`w-[190px] text-right pr-4 ${index === 0 ? "border-t border-b last:rounded-tr-xl" : "border-b"} border-[var(--tempo-border)]`}>
+                                        <TableCell className={`w-[130px] text-right pr-4 ${index === 0 ? "border-t border-b last:rounded-tr-xl" : "border-b"} border-[var(--tempo-border)]`}>
                                             {!canDraftRun || isItemsLocked ? (
                                                 <span className="text-[12px] tempo-muted">-</span>
-                                            ) : confirmRemoveItemId === item.id ? (
-                                                <div className="flex justify-end items-center flex-wrap gap-4">
-                                                    <Button
-                                                        variant="ghost"
-                                                        size="sm"
-                                                        className="h-8 px-0 text-[12px] tempo-mono tempo-muted hover:bg-muted/30 hover:!text-destructive cursor-pointer"
-                                                        onClick={() => void handleRemoveItem(item.id)}
-                                                        disabled={removingItemId === item.id}
-                                                    >
-                                                        {removingItemId === item.id ? "Removing..." : "Confirm"}
-                                                    </Button>
-                                                    <Button
-                                                        variant="ghost"
-                                                        size="sm"
-                                                        className="h-8 px-0 text-[12px] tempo-mono tempo-muted hover:bg-muted/30 cursor-pointer"
-                                                        onClick={() => {
-                                                            setConfirmRemoveItemId(null)
-                                                            setRemoveFormError(null)
-                                                        }}
-                                                        disabled={removingItemId === item.id}
-                                                    >
-                                                        Cancel
-                                                    </Button>
-                                                    {removeFormError?.itemId === item.id ? (
-                                                        <div className="w-full mt-1 text-[11px] text-destructive text-left">
-                                                            {removeFormError.message}
-                                                        </div>
-                                                    ) : null}
-                                                </div>
                                             ) : (
                                                 <div className="flex justify-end items-center gap-4">
                                                     <Button
@@ -1504,14 +1511,8 @@ export default function RunDetailPage() {
                                                         variant="ghost"
                                                         size="sm"
                                                         className="h-8 px-0 text-[12px] tempo-mono tempo-muted hover:bg-muted/30 hover:!text-destructive cursor-pointer"
-                                                        onClick={() => {
-                                                            setConfirmRemoveItemId(item.id)
-                                                            setEditingItem(null)
-                                                            setIsEditItemModalOpen(false)
-                                                            setIsAddItemModalOpen(false)
-                                                            setRemoveFormError(null)
-                                                        }}
-                                                        disabled={isItemMutating || isAddItemModalOpen || isEditItemModalOpen}
+                                                        onClick={() => handleStartRemoveItem(item)}
+                                                        disabled={isItemMutating || isAddItemModalOpen || isEditItemModalOpen || isRemoveItemModalOpen}
                                                     >
                                                         Remove
                                                     </Button>
@@ -1541,6 +1542,13 @@ export default function RunDetailPage() {
                     onSubmit={handleSubmitEditItem}
                     tokenDecimals={run?.tokenDecimals ?? 0}
                     allowReferenceInput={!isFreePlan}
+                />
+                <RemoveRunItemModal
+                    isOpen={isRemoveItemModalOpen}
+                    item={removingItem}
+                    tokenDecimals={run?.tokenDecimals ?? 0}
+                    onClose={handleCloseRemoveItemModal}
+                    onConfirm={handleRemoveItem}
                 />
                 <ExportRunStatementModal
                     open={isExportModalOpen}

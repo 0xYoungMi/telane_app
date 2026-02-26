@@ -49,11 +49,11 @@ const PLAN_CAPABILITY_BASELINE: Record<string, { free: PlanCapabilityValue; pro:
     "quota:max_run_amount": { free: 5000, pro: 50000, unlimited: -1 },
     "advanced:batch_call": { free: true, pro: true, unlimited: true },
     "advanced:custom_metadata": { free: false, pro: true, unlimited: true },
+    "advanced:scheduled_tx": { free: false, pro: true, unlimited: true },
     "advanced:fee_token": { free: false, pro: false, unlimited: true },
     "advanced:fee_sponsorship": { free: false, pro: false, unlimited: true },
-    "advanced:access_keys": { free: false, pro: true, unlimited: true },
+    "advanced:access_keys": { free: false, pro: false, unlimited: true },
     "advanced:concurrent_tx": { free: false, pro: false, unlimited: true },
-    "advanced:scheduled_tx": { free: false, pro: true, unlimited: true },
     "advanced:tip1004_permit": { free: false, pro: false, unlimited: true },
     "org:member_management": { free: false, pro: true, unlimited: true },
     "workflow:maker_checker": { free: false, pro: true, unlimited: true },
@@ -73,6 +73,33 @@ const HIDDEN_CAPABILITY_KEYS = new Set([
     "advanced:fee_sponsorship",
     "advanced:tip1004_permit"
 ])
+
+const CAPABILITY_DISPLAY_ORDER = [
+    "item:bulk_import",
+    "asset:custom_token",
+    "advanced:batch_call",
+    "advanced:scheduled_tx",
+    "advanced:concurrent_tx",
+    "advanced:access_keys",
+    "advanced:fee_token",
+    "advanced:custom_metadata",
+    "org:member_management",
+    "workflow:maker_checker",
+    "policy:spending_limit",
+    "policy:asset_allowlist",
+    "policy:address_allowlist",
+    "audit:export_csv",
+    "audit:immutable_logs",
+    "audit:legal_evidence_package",
+    "quota:max_items_per_run",
+    "quota:max_runs_per_month",
+    "quota:max_transaction_amount",
+    "quota:max_run_amount",
+] as const
+
+const CAPABILITY_DISPLAY_RANK = new Map<string, number>(
+    CAPABILITY_DISPLAY_ORDER.map((key, index) => [key, index])
+)
 
 export default function SettingsPage() {
     const router = useRouter()
@@ -124,7 +151,14 @@ export default function SettingsPage() {
     }
 
     const capabilityEntries = billingSnapshot?.capabilities
-        ? Object.entries(billingSnapshot.capabilities).filter(([key]) => !HIDDEN_CAPABILITY_KEYS.has(key))
+        ? Object.entries(billingSnapshot.capabilities)
+            .filter(([key]) => !HIDDEN_CAPABILITY_KEYS.has(key))
+            .sort(([a], [b]) => {
+                const rankA = CAPABILITY_DISPLAY_RANK.get(a) ?? Number.MAX_SAFE_INTEGER
+                const rankB = CAPABILITY_DISPLAY_RANK.get(b) ?? Number.MAX_SAFE_INTEGER
+                if (rankA !== rankB) return rankA - rankB
+                return a.localeCompare(b)
+            })
         : []
 
     const capabilityLabelMap: Record<string, string> = {

@@ -23,9 +23,16 @@ interface AddRunItemModalProps {
     onClose: () => void
     onSubmit: (payload: NewRunItemInput) => Promise<void> | void
     tokenDecimals: number
+    allowReferenceInput?: boolean
 }
 
-export function AddRunItemModal({ isOpen, onClose, onSubmit, tokenDecimals }: AddRunItemModalProps) {
+export function AddRunItemModal({
+    isOpen,
+    onClose,
+    onSubmit,
+    tokenDecimals,
+    allowReferenceInput = true,
+}: AddRunItemModalProps) {
     const [payeeAddress, setPayeeAddress] = useState("")
     const [amount, setAmount] = useState("")
     const [reference, setReference] = useState("")
@@ -147,10 +154,10 @@ export function AddRunItemModal({ isOpen, onClose, onSubmit, tokenDecimals }: Ad
                                         setReference(e.target.value)
                                         setError(null)
                                     }}
-                                    placeholder="e.g. REF-2026-0001"
+                                    placeholder={allowReferenceInput ? "e.g. REF-2026-0001" : "Available on Pro / Unlimited"}
                                     className="h-9 mt-2 text-[13px] shadow-none"
                                     maxLength={120}
-                                    disabled={submitting}
+                                    disabled={submitting || !allowReferenceInput}
                                 />
                             </div>
                             <div>
@@ -175,7 +182,7 @@ export function AddRunItemModal({ isOpen, onClose, onSubmit, tokenDecimals }: Ad
                         <div className="flex justify-end gap-3 w-full">
                             <Button
                                 variant="ghost"
-                                onClick={handleClose}
+                                onClick={() => handleClose()}
                                 disabled={submitting}
                                 className="h-8 px-3 tempo-text-action hover:bg-muted/50 cursor-pointer"
                             >
