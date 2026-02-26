@@ -43,7 +43,6 @@ type PlanCapabilityValue = boolean | number
 const PLAN_CAPABILITY_BASELINE: Record<string, { free: PlanCapabilityValue; pro: PlanCapabilityValue; unlimited: PlanCapabilityValue }> = {
     "item:bulk_import": { free: false, pro: true, unlimited: true },
     "asset:custom_token": { free: false, pro: true, unlimited: true },
-    "asset:multi_asset": { free: false, pro: false, unlimited: true },
     "quota:max_items_per_run": { free: 32, pro: 256, unlimited: 1024 },
     "quota:max_runs_per_month": { free: 3, pro: 30, unlimited: -1 },
     "quota:max_transaction_amount": { free: 1000, pro: 10000, unlimited: -1 },
@@ -130,7 +129,6 @@ export default function SettingsPage() {
     const capabilityLabelMap: Record<string, string> = {
         "item:bulk_import": "Bulk Import",
         "asset:custom_token": "Custom Token",
-        "asset:multi_asset": "Multi Asset Run",
         "advanced:batch_call": "Batch Calls",
         "advanced:custom_metadata": "Custom Metadata",
         "advanced:fee_token": "Fee Token",

@@ -17,7 +17,6 @@ export type ItemCapability =
 // Token / Asset / Wallet
 export type AssetCapability =
     | 'asset:custom_token'
-    | 'asset:multi_asset'
 
 // Advanced Execution / Tempo
 export type AdvancedExecutionCapability =
