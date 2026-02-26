@@ -70,7 +70,8 @@ const ACCOUNT_KEYCHAIN_PRECOMPILE = "0xaaaaaaaa00000000000000000000000000000000"
 
 const HIDDEN_CAPABILITY_KEYS = new Set([
     "advanced:fee_sponsorship",
-    // "advanced:access_keys",
+    "advanced:fee_sponsorship",
+    "advanced:tip1004_permit"
 ])
 
 export default function SettingsPage() {
