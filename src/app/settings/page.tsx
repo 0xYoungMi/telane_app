@@ -69,7 +69,7 @@ const PLAN_CAPABILITY_BASELINE: Record<string, { free: PlanCapabilityValue; pro:
 const ACCOUNT_KEYCHAIN_PRECOMPILE = "0xaaaaaaaa00000000000000000000000000000000" as const
 
 const HIDDEN_CAPABILITY_KEYS = new Set([
-    "advanced:fee_sponsorship",
+    "integration:api_access",
     "advanced:fee_sponsorship",
     "advanced:tip1004_permit"
 ])
