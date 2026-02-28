@@ -20,6 +20,14 @@ import { useConnection, useSendTransactionSync } from "wagmi"
 import { executeRun, Item, PayrollRunStatus, submitTx } from "@/lib/api/runs"
 import { buildTransferWithMemoCall } from "@/lib/chain/tempo"
 import { getLatestAccessKeyByAccountAddress } from "@/lib/access-key-storage"
+import { useBillingStore } from "@/stores/use-billing-store"
+
+const DEFAULT_PATH_USD = "0x20c0000000000000000000000000000000000000" as Address
+const TEMPO_SUPPORTED_FEE_TOKENS = new Set<string>([
+    "0x20c0000000000000000000000000000000000000",
+    "0x20c0000000000000000000000000000000000002",
+    "0x20c0000000000000000000000000000000000003",
+])
 
 enum ExecutionStepStatus {
     active = 'active',
@@ -87,30 +95,6 @@ export type ExecuteWizardModalProps = {
     runStatus: PayrollRunStatus
     runWalletAddress: Address
     runTokenAddress: Address
-    runFeeTokenAddress: Address
-    useScheduledTx: boolean
-    onUseScheduledTxChange: (checked: boolean) => void
-    canUseScheduledTxCapability: boolean
-    scheduledValidAfterInput: string
-    onScheduledValidAfterInputChange: (value: string) => void
-    scheduledValidBeforeInput: string
-    onScheduledValidBeforeInputChange: (value: string) => void
-    scheduledWindowError: string | null
-    localTimezoneLabel: string
-    useConcurrentTx: boolean
-    onUseConcurrentTxChange: (checked: boolean) => void
-    canUseConcurrentTxCapability: boolean
-    useAccessKey: boolean
-    onUseAccessKeyChange: (checked: boolean) => void
-    canToggleUseAccessKey: boolean
-    isAccessKeyLoading: boolean
-    useCustomFeeToken: boolean
-    onUseCustomFeeTokenChange: (checked: boolean) => void
-    canUseCustomFeeTokenCapability: boolean
-    canToggleExecutionOptionsByRole: boolean
-    scheduled?: boolean
-    validAfter?: number
-    validBefore?: number
     items: Item[]
     refreshRun: () => Promise<void>
 }
@@ -123,36 +107,32 @@ export function ExecuteWizardModal({
     runStatus,
     runWalletAddress,
     runTokenAddress,
-    runFeeTokenAddress,
-    useScheduledTx,
-    onUseScheduledTxChange,
-    canUseScheduledTxCapability,
-    scheduledValidAfterInput,
-    onScheduledValidAfterInputChange,
-    scheduledValidBeforeInput,
-    onScheduledValidBeforeInputChange,
-    scheduledWindowError,
-    localTimezoneLabel,
-    useConcurrentTx,
-    onUseConcurrentTxChange,
-    canUseConcurrentTxCapability,
-    useAccessKey,
-    onUseAccessKeyChange,
-    canToggleUseAccessKey,
-    isAccessKeyLoading,
-    useCustomFeeToken,
-    onUseCustomFeeTokenChange,
-    canUseCustomFeeTokenCapability,
-    canToggleExecutionOptionsByRole,
-    scheduled = false,
-    validAfter,
-    validBefore,
     items,
     refreshRun,
 }: ExecuteWizardModalProps) {
+    const { billingSnapshot } = useBillingStore()
     const connection = useConnection()
     const { address } = connection
+    const isConnected = connection.status === "connected"
     const sendTransactionSync = useSendTransactionSync()
+    const normalizedRunTokenAddress = runTokenAddress.toLowerCase() as Address
+    const defaultFeeTokenAddress = TEMPO_SUPPORTED_FEE_TOKENS.has(normalizedRunTokenAddress)
+        ? normalizedRunTokenAddress
+        : DEFAULT_PATH_USD
+    const canUseScheduledTxCapability = Boolean(billingSnapshot?.capabilities?.["advanced:scheduled_tx"])
+    const canUseConcurrentTxCapability = Boolean(billingSnapshot?.capabilities?.["advanced:concurrent_tx"])
+    const canUseCustomFeeTokenCapability = Boolean(billingSnapshot?.capabilities?.["advanced:fee_token"])
+    const canUseAccessKeyCapability = Boolean(billingSnapshot?.capabilities?.["advanced:access_keys"])
+    const [useScheduledTx, setUseScheduledTx] = useState(false)
+    const [scheduledValidAfterInput, setScheduledValidAfterInput] = useState("")
+    const [scheduledValidBeforeInput, setScheduledValidBeforeInput] = useState("")
+    const [useConcurrentTx, setUseConcurrentTx] = useState(false)
+    const [useAccessKey, setUseAccessKey] = useState(false)
+    const [useCustomFeeToken, setUseCustomFeeToken] = useState(
+        defaultFeeTokenAddress.toLowerCase() !== normalizedRunTokenAddress,
+    )
+    const [hasStoredAccessKey, setHasStoredAccessKey] = useState(false)
+    const [isAccessKeyLoading, setIsAccessKeyLoading] = useState(false)
 
     const [executingRunStatus, setExecutingRunStatus] = useState(ExecutionStepStatus.pending)
     const [executingTransactionStatus, setExecutingTransactionStatus] = useState(ExecutionStepStatus.pending)
@@ -175,6 +155,37 @@ export function ExecuteWizardModal({
     const [showSendConfirm, setShowSendConfirm] = useState(false)
     const hasInitializedFreshRef = useRef(false)
     const [isRefreshing, setIsRefreshing] = useState(false)
+    const canToggleUseAccessKey = canUseAccessKeyCapability && hasStoredAccessKey && isConnected && Boolean(address)
+    const scheduledWindowError = (() => {
+        if (!useScheduledTx) return null
+        if (!scheduledValidAfterInput || !scheduledValidBeforeInput) return null
+        const startMs = new Date(scheduledValidAfterInput).getTime()
+        const endMs = new Date(scheduledValidBeforeInput).getTime()
+        if (!Number.isFinite(startMs) || !Number.isFinite(endMs)) return "Invalid schedule time."
+        return endMs > startMs ? null : "End time must be later than start time."
+    })()
+    const localTimezoneLabel = (() => {
+        const tz = Intl.DateTimeFormat().resolvedOptions().timeZone ?? "Local"
+        const offsetMinutes = -new Date().getTimezoneOffset()
+        const sign = offsetMinutes >= 0 ? "+" : "-"
+        const abs = Math.abs(offsetMinutes)
+        const hh = String(Math.floor(abs / 60)).padStart(2, "0")
+        const mm = String(abs % 60).padStart(2, "0")
+        return `${tz} (UTC${sign}${hh}:${mm})`
+    })()
+    const scheduled = useScheduledTx
+    const validAfter = useScheduledTx && scheduledValidAfterInput
+        ? Math.floor(new Date(scheduledValidAfterInput).getTime() / 1000)
+        : undefined
+    const validBefore = useScheduledTx && scheduledValidBeforeInput
+        ? Math.floor(new Date(scheduledValidBeforeInput).getTime() / 1000)
+        : undefined
+    const effectiveFeeTokenAddress = useCustomFeeToken ? defaultFeeTokenAddress : normalizedRunTokenAddress
+    const isScheduleConfigInvalid = useScheduledTx && (
+        !scheduledValidAfterInput
+        || !scheduledValidBeforeInput
+        || Boolean(scheduledWindowError)
+    )
 
     const allSuccess = [
         executingRunStatus,
@@ -269,7 +280,7 @@ export function ExecuteWizardModal({
                 feeToken: Address
                 validAfter?: number
                 validBefore?: number
-            } = { calls, feeToken: runFeeTokenAddress as Address }
+            } = { calls, feeToken: effectiveFeeTokenAddress as Address }
 
             if (scheduled && typeof validAfter === "number") {
                 txPayload.validAfter = validAfter
@@ -324,7 +335,7 @@ export function ExecuteWizardModal({
             console.error('Failed to submit transaction:', error)
             setExecutingTransactionStatus(ExecutionStepStatus.failed)
         }
-    }, [address, items, refreshRun, runFeeTokenAddress, runTokenAddress, sendTransactionSync, useAccessKey])
+    }, [address, effectiveFeeTokenAddress, items, refreshRun, runTokenAddress, sendTransactionSync, useAccessKey])
 
     const handleExecuteRun = useCallback(async () => {
         const normalizedWalletAddress = address?.toLowerCase()
@@ -355,7 +366,7 @@ export function ExecuteWizardModal({
 
             await executeRun(runId, {
                 walletAddress: normalizedWalletAddress,
-                feeTokenAddress: runFeeTokenAddress,
+                feeTokenAddress: effectiveFeeTokenAddress,
                 scheduled,
                 validAfter,
                 validBefore,
@@ -373,15 +384,18 @@ export function ExecuteWizardModal({
             }
             setExecutingRunStatus(ExecutionStepStatus.failed)
         }
-    }, [address, refreshRun, runFeeTokenAddress, runId, runWalletAddress, scheduled, useAccessKey, useConcurrentTx, validAfter, validBefore])
+    }, [address, effectiveFeeTokenAddress, refreshRun, runId, runWalletAddress, scheduled, useAccessKey, useConcurrentTx, validAfter, validBefore])
 
     const handleStartExecution = useCallback(() => {
+        if (isScheduleConfigInvalid) {
+            return
+        }
         setIsOptionsExpanded(false)
         setPhase(ExecuteWizardPhase.Executing)
         setTimeout(() => {
             handleExecuteRun()
         }, 0)
-    }, [handleExecuteRun])
+    }, [handleExecuteRun, isScheduleConfigInvalid])
 
     const handleRetryExecuteRun = useCallback(() => {
         setExecutingRunFailureReason(null)
@@ -408,6 +422,63 @@ export function ExecuteWizardModal({
         await refreshRun()
         setIsRefreshing(false)
     }, [refreshRun])
+
+    useEffect(() => {
+        if (!address || !isConnected) {
+            setHasStoredAccessKey(false)
+            setUseAccessKey(false)
+            setIsAccessKeyLoading(false)
+            return
+        }
+
+        let active = true
+        setIsAccessKeyLoading(true)
+        getLatestAccessKeyByAccountAddress(address)
+            .then((record) => {
+                if (!active) return
+                const hasKey = Boolean(record?.accessKeyAddress)
+                setHasStoredAccessKey(hasKey)
+                if (!hasKey) {
+                    setUseAccessKey(false)
+                }
+            })
+            .catch(() => {
+                if (!active) return
+                setHasStoredAccessKey(false)
+                setUseAccessKey(false)
+            })
+            .finally(() => {
+                if (active) setIsAccessKeyLoading(false)
+            })
+
+        return () => {
+            active = false
+        }
+    }, [address, isConnected])
+
+    useEffect(() => {
+        if (!canToggleUseAccessKey) {
+            setUseAccessKey(false)
+        }
+    }, [canToggleUseAccessKey])
+
+    useEffect(() => {
+        if (!canUseCustomFeeTokenCapability) {
+            setUseCustomFeeToken(false)
+        }
+    }, [canUseCustomFeeTokenCapability])
+
+    useEffect(() => {
+        if (!canUseConcurrentTxCapability) {
+            setUseConcurrentTx(false)
+        }
+    }, [canUseConcurrentTxCapability])
+
+    useEffect(() => {
+        if (!canUseScheduledTxCapability) {
+            setUseScheduledTx(false)
+        }
+    }, [canUseScheduledTxCapability])
 
     useEffect(() => {
         if (executingRunStatus !== ExecutionStepStatus.success) return
@@ -473,6 +544,12 @@ export function ExecuteWizardModal({
         setTimeout(() => {
             setPhase(ExecuteWizardPhase.Config)
             setIsOptionsExpanded(true)
+            setUseScheduledTx(false)
+            setScheduledValidAfterInput("")
+            setScheduledValidBeforeInput("")
+            setUseConcurrentTx(false)
+            setUseAccessKey(false)
+            setUseCustomFeeToken(defaultFeeTokenAddress.toLowerCase() !== normalizedRunTokenAddress)
             setIsPaused(false)
             submittedTxHashRef.current = null
             hasBroadcastedTxRef.current = false
@@ -486,7 +563,7 @@ export function ExecuteWizardModal({
             setExecutingRunFailureReason(null)
             successCountdownRef.current = 3
         }, 0)
-    }, [open, wizardMode, address, connection.status])
+    }, [defaultFeeTokenAddress, normalizedRunTokenAddress, open, wizardMode])
 
     useEffect(() => {
         if (!open || !allSuccess) {
@@ -534,8 +611,8 @@ export function ExecuteWizardModal({
                     <div className="text-[11px] tempo-muted uppercase tracking-wider">Scheduled Transactions</div>
                     <Switch
                         checked={useScheduledTx}
-                        onCheckedChange={onUseScheduledTxChange}
-                        disabled={readOnly || !canToggleExecutionOptionsByRole || !canUseScheduledTxCapability}
+                        onCheckedChange={setUseScheduledTx}
+                        disabled={readOnly || !canUseScheduledTxCapability}
                         aria-label="Toggle scheduled transactions"
                     />
                 </div>
@@ -548,9 +625,9 @@ export function ExecuteWizardModal({
                                     <Input
                                         type="datetime-local"
                                         value={scheduledValidAfterInput}
-                                        onChange={(event) => onScheduledValidAfterInputChange(event.target.value)}
+                                        onChange={(event) => setScheduledValidAfterInput(event.target.value)}
                                         className="tempo-datetime-compact w-[144px] h-6 mt-1 !text-[11px] md:!text-[11px] tempo-mono shadow-none bg-transparent border-0 rounded-none px-0 focus-visible:ring-0 focus-visible:outline-none"
-                                        disabled={readOnly || !canToggleExecutionOptionsByRole || !canUseScheduledTxCapability}
+                                        disabled={readOnly || !canUseScheduledTxCapability}
                                     />
                                 </div>
                                 <div>
@@ -558,9 +635,9 @@ export function ExecuteWizardModal({
                                     <Input
                                         type="datetime-local"
                                         value={scheduledValidBeforeInput}
-                                        onChange={(event) => onScheduledValidBeforeInputChange(event.target.value)}
+                                        onChange={(event) => setScheduledValidBeforeInput(event.target.value)}
                                         className="tempo-datetime-compact w-[144px] h-6 mt-1 !text-[11px] md:!text-[11px] tempo-mono shadow-none bg-transparent border-0 rounded-none px-0 focus-visible:ring-0 focus-visible:outline-none"
-                                        disabled={readOnly || !canToggleExecutionOptionsByRole || !canUseScheduledTxCapability}
+                                        disabled={readOnly || !canUseScheduledTxCapability}
                                     />
                                 </div>
                             </div>
@@ -577,8 +654,8 @@ export function ExecuteWizardModal({
                     <div className="text-[11px] tempo-muted uppercase tracking-wider">Concurrent Transactions</div>
                     <Switch
                         checked={useConcurrentTx}
-                        onCheckedChange={onUseConcurrentTxChange}
-                        disabled={readOnly || !canToggleExecutionOptionsByRole || !canUseConcurrentTxCapability}
+                        onCheckedChange={setUseConcurrentTx}
+                        disabled={readOnly || !canUseConcurrentTxCapability}
                         aria-label="Toggle concurrent transactions"
                     />
                 </div>
@@ -586,7 +663,7 @@ export function ExecuteWizardModal({
                     <div className="text-[11px] tempo-muted uppercase tracking-wider">Use Access Key</div>
                     <Switch
                         checked={useAccessKey}
-                        onCheckedChange={onUseAccessKeyChange}
+                        onCheckedChange={setUseAccessKey}
                         disabled={readOnly || !canToggleUseAccessKey || isAccessKeyLoading}
                         aria-label="Toggle use access key"
                     />
@@ -595,8 +672,8 @@ export function ExecuteWizardModal({
                     <div className="text-[11px] tempo-muted uppercase tracking-wider">Use Custom Fee Token</div>
                     <Switch
                         checked={useCustomFeeToken}
-                        onCheckedChange={onUseCustomFeeTokenChange}
-                        disabled={readOnly || !canToggleExecutionOptionsByRole || !canUseCustomFeeTokenCapability}
+                        onCheckedChange={setUseCustomFeeToken}
+                        disabled={readOnly || !canUseCustomFeeTokenCapability}
                         aria-label="Toggle custom fee token"
                     />
                 </div>
@@ -789,7 +866,7 @@ export function ExecuteWizardModal({
                             {wizardMode === 'fresh' && phase === ExecuteWizardPhase.Config && (
                                 <Button
                                     onClick={handleStartExecution}
-                                    disabled={connection.status !== 'connected' || !address || isRefreshing}
+                                    disabled={connection.status !== 'connected' || !address || isRefreshing || isScheduleConfigInvalid}
                                     size="sm"
                                     className="tempo-btn-primary cursor-pointer"
                                 >
