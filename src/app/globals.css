@@ -128,3 +128,17 @@
     @apply bg-background text-foreground;
   }
 }
+
+/* Compact datetime-local styling for run execution sub-options (WebKit/Blink). */
+.tempo-datetime-compact::-webkit-datetime-edit,
+.tempo-datetime-compact::-webkit-date-and-time-value,
+.tempo-datetime-compact::-webkit-datetime-edit-fields-wrapper,
+.tempo-datetime-compact::-webkit-datetime-edit-text,
+.tempo-datetime-compact::-webkit-datetime-edit-year-field,
+.tempo-datetime-compact::-webkit-datetime-edit-month-field,
+.tempo-datetime-compact::-webkit-datetime-edit-day-field,
+.tempo-datetime-compact::-webkit-datetime-edit-hour-field,
+.tempo-datetime-compact::-webkit-datetime-edit-minute-field {
+  font-size: 11px !important;
+  line-height: 1.1;
+}

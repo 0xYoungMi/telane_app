@@ -75,16 +75,16 @@ const HIDDEN_CAPABILITY_KEYS = new Set([
 ])
 
 const CAPABILITY_DISPLAY_ORDER = [
+    "org:member_management",
+    "workflow:maker_checker",
     "item:bulk_import",
     "asset:custom_token",
+    "advanced:custom_metadata",
     "advanced:batch_call",
     "advanced:scheduled_tx",
     "advanced:concurrent_tx",
     "advanced:access_keys",
     "advanced:fee_token",
-    "advanced:custom_metadata",
-    "org:member_management",
-    "workflow:maker_checker",
     "policy:spending_limit",
     "policy:asset_allowlist",
     "policy:address_allowlist",
