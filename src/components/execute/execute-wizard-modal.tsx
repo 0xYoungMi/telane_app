@@ -12,7 +12,8 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription, CardFooter }
 import { Button } from "@/components/ui/button"
 import { Switch } from "@/components/ui/switch"
 import { Input } from "@/components/ui/input"
-import { XIcon, Loader2, ChevronRight, ChevronDown } from "lucide-react"
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
+import { XIcon, Loader2, ChevronRight, ChevronDown, ChevronsUpDown, Check } from "lucide-react"
 import { Address, Hex, createWalletClient, http } from "viem"
 import { tempoModerato } from "viem/chains"
 import { Account, Transaction, WebCryptoP256 } from "viem/tempo"
@@ -144,6 +145,8 @@ export function ExecuteWizardModal({
     const [useCustomFeeToken, setUseCustomFeeToken] = useState(
         defaultFeeTokenAddress.toLowerCase() !== normalizedRunTokenAddress,
     )
+    const [selectedCustomFeeTokenAddress, setSelectedCustomFeeTokenAddress] = useState<Address>(pathUsdAddress)
+    const [isFeeTokenPopoverOpen, setIsFeeTokenPopoverOpen] = useState(false)
     const [accessKeyExpiresAtInput, setAccessKeyExpiresAtInput] = useState("")
     const [hasStoredAccessKey, setHasStoredAccessKey] = useState(false)
     const [isAccessKeyLoading, setIsAccessKeyLoading] = useState(false)
@@ -197,7 +200,7 @@ export function ExecuteWizardModal({
     const effectiveFeeTokenAddress = !isRunTokenSupportedForFee
         ? pathUsdAddress
         : useCustomFeeToken
-            ? pathUsdAddress
+            ? selectedCustomFeeTokenAddress
             : normalizedRunTokenAddress
     const isScheduleConfigInvalid = useScheduledTx && (
         !scheduledValidAfterInput
@@ -550,6 +553,15 @@ export function ExecuteWizardModal({
     }, [canUseCustomFeeTokenCapability])
 
     useEffect(() => {
+        const exists = systemSupportedFeeTokens.some(
+            (token) => token.address.toLowerCase() === selectedCustomFeeTokenAddress.toLowerCase(),
+        )
+        if (!exists) {
+            setSelectedCustomFeeTokenAddress(pathUsdAddress)
+        }
+    }, [pathUsdAddress, selectedCustomFeeTokenAddress, systemSupportedFeeTokens])
+
+    useEffect(() => {
         if (!canUseConcurrentTxCapability) {
             setUseConcurrentTx(false)
         }
@@ -699,36 +711,40 @@ export function ExecuteWizardModal({
                     />
                 </div>
                 {useScheduledTx ? (
-                    <div className="mt-1 pt-2">
+                    <div className="flex flex-col items-end gap-1 mb-1">
                         <div className="flex justify-end">
-                            <div className="grid grid-cols-1 md:grid-cols-2 gap-y-3 md:gap-x-8 w-fit">
-                                <div>
-                                    <div className="text-[8px] tempo-muted/80 uppercase tracking-[0.14em] tempo-mono">Execute After</div>
-                                    <Input
-                                        type="datetime-local"
-                                        value={scheduledValidAfterInput}
-                                        onChange={(event) => setScheduledValidAfterInput(event.target.value)}
-                                        className="tempo-datetime-compact w-[144px] h-6 mt-1 !text-[11px] md:!text-[11px] tempo-mono shadow-none bg-transparent border-0 rounded-none px-0 focus-visible:ring-0 focus-visible:outline-none"
-                                        disabled={readOnly || !canUseScheduledTxCapability}
-                                    />
+                            <div className="w-[320px] flex flex-col items-end gap-1">
+                                <div className="w-[320px] grid grid-cols-[84px_220px] items-center justify-end gap-x-3">
+                                    <div className="text-[8px] text-right tempo-muted/80 uppercase tracking-[0.14em] tempo-mono whitespace-nowrap">Execute After</div>
+                                    <div className="w-[220px] flex justify-end">
+                                        <Input
+                                            type="datetime-local"
+                                            value={scheduledValidAfterInput}
+                                            onChange={(event) => setScheduledValidAfterInput(event.target.value)}
+                                            className="tempo-datetime-compact w-[144px] h-6 !text-[11px] md:!text-[11px] tempo-mono shadow-none bg-transparent border-0 rounded-none px-0 text-right focus-visible:ring-0 focus-visible:outline-none"
+                                            disabled={readOnly || !canUseScheduledTxCapability}
+                                        />
+                                    </div>
                                 </div>
-                                <div>
-                                    <div className="text-[8px] tempo-muted/80 uppercase tracking-[0.14em] tempo-mono">Expire At</div>
-                                    <Input
-                                        type="datetime-local"
-                                        value={scheduledValidBeforeInput}
-                                        onChange={(event) => setScheduledValidBeforeInput(event.target.value)}
-                                        className="tempo-datetime-compact w-[144px] h-6 mt-1 !text-[11px] md:!text-[11px] tempo-mono shadow-none bg-transparent border-0 rounded-none px-0 focus-visible:ring-0 focus-visible:outline-none"
-                                        disabled={readOnly || !canUseScheduledTxCapability}
-                                    />
+                                <div className="w-[320px] grid grid-cols-[84px_220px] items-center justify-end gap-x-3">
+                                    <div className="text-[8px] text-right tempo-muted/80 uppercase tracking-[0.14em] tempo-mono whitespace-nowrap">Expire At</div>
+                                    <div className="w-[220px] flex justify-end">
+                                        <Input
+                                            type="datetime-local"
+                                            value={scheduledValidBeforeInput}
+                                            onChange={(event) => setScheduledValidBeforeInput(event.target.value)}
+                                            className="tempo-datetime-compact w-[144px] h-6 !text-[11px] md:!text-[11px] tempo-mono shadow-none bg-transparent border-0 rounded-none px-0 text-right focus-visible:ring-0 focus-visible:outline-none"
+                                            disabled={readOnly || !canUseScheduledTxCapability}
+                                        />
+                                    </div>
                                 </div>
                             </div>
                         </div>
-                        <div className="mt-1 text-right text-[10px] tempo-muted">
+                        <div className="text-right text-[10px] tempo-muted">
                             Local time: {localTimezoneLabel}
                         </div>
                         {scheduledWindowError ? (
-                            <div className="mt-1 text-right text-[10px] text-destructive">{scheduledWindowError}</div>
+                            <div className="text-right text-[10px] text-destructive">{scheduledWindowError}</div>
                         ) : null}
                     </div>
                 ) : null}
@@ -751,7 +767,7 @@ export function ExecuteWizardModal({
                     />
                 </div>
                 {useAccessKey ? (
-                    <div className="mt-1 pt-2 flex flex-col items-end gap-2">
+                    <div className="flex flex-col items-end gap-1 mb-1">
                         <div className="w-[320px] grid grid-cols-[84px_220px] items-center justify-end gap-x-3">
                             <div className="text-[8px] text-right tempo-muted/80 uppercase tracking-[0.14em] tempo-mono whitespace-nowrap">Expire At</div>
                             <div className="w-[220px] flex justify-end">
@@ -775,7 +791,7 @@ export function ExecuteWizardModal({
                             <div className="w-[320px] grid grid-cols-[84px_220px] items-center justify-end gap-x-3">
                                 <div className="text-[8px] text-right tempo-muted/80 uppercase tracking-[0.14em] tempo-mono whitespace-nowrap">Fee Token Amount</div>
                                 <div className="w-[220px] text-[11px] text-foreground tempo-mono whitespace-nowrap text-right">
-                                    {formatAccessKeyDisplayAmount(accessKeyFeeTokenAmountRaw, selectedFeeTokenDecimals)} USD
+                                    {formatAccessKeyDisplayAmount(accessKeyFeeTokenAmountRaw, selectedFeeTokenDecimals)}
                                 </div>
                             </div>
                         ) : null}
@@ -790,11 +806,66 @@ export function ExecuteWizardModal({
                     <div className="text-[11px] tempo-muted uppercase tracking-wider">Use Custom Fee Token</div>
                     <Switch
                         checked={useCustomFeeToken}
-                        onCheckedChange={setUseCustomFeeToken}
+                        onCheckedChange={(checked) => {
+                            setUseCustomFeeToken(checked)
+                            if (!checked) {
+                                setIsFeeTokenPopoverOpen(false)
+                            }
+                        }}
                         disabled={readOnly || !canUseCustomFeeTokenCapability}
                         aria-label="Toggle custom fee token"
                     />
                 </div>
+                {useCustomFeeToken ? (
+                    <div className="flex flex-col items-end gap-1 mb-1">
+                        <div className="w-[320px] grid grid-cols-[84px_220px] items-center justify-end gap-x-3">
+                            <div className="text-[8px] text-right tempo-muted/80 uppercase tracking-[0.14em] tempo-mono whitespace-nowrap">Fee Token</div>
+                            <div className="w-[220px] flex justify-end">
+                                <Popover open={readOnly ? false : isFeeTokenPopoverOpen} onOpenChange={setIsFeeTokenPopoverOpen}>
+                                    <PopoverTrigger asChild>
+                                        <button
+                                            type="button"
+                                            disabled={readOnly}
+                                            className="flex h-6 w-[144px] items-center justify-between border-0 bg-transparent px-0 text-right text-[11px] text-foreground tempo-mono focus-visible:outline-none disabled:cursor-default disabled:opacity-100 cursor-pointer"
+                                        >
+                                            <span className="truncate">
+                                                {systemSupportedFeeTokens.find(
+                                                    (token) => token.address.toLowerCase() === selectedCustomFeeTokenAddress.toLowerCase(),
+                                                )?.symbol ?? "PathUSD"}
+                                            </span>
+                                            <ChevronsUpDown className="ml-2 h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                                        </button>
+                                    </PopoverTrigger>
+                                    <PopoverContent
+                                        align="end"
+                                        sideOffset={8}
+                                        className="w-40 p-1 tempo-popover rounded-lg shadow-none"
+                                    >
+                                        <div className="flex flex-col">
+                                            {systemSupportedFeeTokens.map((token) => {
+                                                const isSelected = token.address.toLowerCase() === selectedCustomFeeTokenAddress.toLowerCase()
+                                                return (
+                                                    <button
+                                                        key={token.address}
+                                                        type="button"
+                                                        onClick={() => {
+                                                            setSelectedCustomFeeTokenAddress(token.address as Address)
+                                                            setIsFeeTokenPopoverOpen(false)
+                                                        }}
+                                                        className="flex items-center justify-between rounded-md px-2 py-1.5 text-[11px] tempo-mono text-left hover:bg-muted/50 cursor-pointer"
+                                                    >
+                                                        <span>{token.symbol}</span>
+                                                        {isSelected ? <Check className="h-3.5 w-3.5" /> : null}
+                                                    </button>
+                                                )
+                                            })}
+                                        </div>
+                                    </PopoverContent>
+                                </Popover>
+                            </div>
+                        </div>
+                    </div>
+                ) : null}
             </div>
         </div>
     )
