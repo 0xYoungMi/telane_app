@@ -207,6 +207,22 @@ export function ExecuteWizardModal({
         || !scheduledValidBeforeInput
         || Boolean(scheduledWindowError)
     )
+    const accessKeyWindowError = (() => {
+        if (!useScheduledTx || !useAccessKey) return null
+        if (!scheduledValidBeforeInput || !accessKeyExpiresAtInput) return null
+        const scheduledEndMs = new Date(scheduledValidBeforeInput).getTime()
+        const accessKeyEndMs = new Date(accessKeyExpiresAtInput).getTime()
+        if (!Number.isFinite(scheduledEndMs) || !Number.isFinite(accessKeyEndMs)) {
+            return "Invalid access key expiry."
+        }
+        return accessKeyEndMs >= scheduledEndMs
+            ? null
+            : "Access key expiry must be at or after the scheduled expiry."
+    })()
+    const isAccessKeyConfigInvalid = useAccessKey && (
+        !accessKeyExpiresAtInput
+        || Boolean(accessKeyWindowError)
+    )
     const selectedFeeTokenDecimals = useMemo(() => {
         const matched = systemSupportedFeeTokens.find(
             (token) => token.address.toLowerCase() === effectiveFeeTokenAddress.toLowerCase(),
@@ -427,7 +443,7 @@ export function ExecuteWizardModal({
     }, [address, effectiveFeeTokenAddress, refreshRun, runId, runWalletAddress, scheduled, useAccessKey, useConcurrentTx, validAfter, validBefore])
 
     const handleStartExecution = useCallback(() => {
-        if (isScheduleConfigInvalid) {
+        if (isScheduleConfigInvalid || isAccessKeyConfigInvalid) {
             return
         }
         setIsOptionsExpanded(false)
@@ -435,7 +451,7 @@ export function ExecuteWizardModal({
         setTimeout(() => {
             handleExecuteRun()
         }, 0)
-    }, [handleExecuteRun, isScheduleConfigInvalid])
+    }, [handleExecuteRun, isAccessKeyConfigInvalid, isScheduleConfigInvalid])
 
     const handleRetryExecuteRun = useCallback(() => {
         setExecutingRunFailureReason(null)
@@ -768,7 +784,7 @@ export function ExecuteWizardModal({
                 </div>
                 {useAccessKey ? (
                     <div className="flex flex-col items-end gap-1 mb-1">
-                        <div className="w-[320px] grid grid-cols-[84px_220px] items-center justify-end gap-x-3">
+                        <div className="w-[420px] grid grid-cols-[184px_220px] items-center justify-end gap-x-3">
                             <div className="text-[8px] text-right tempo-muted/80 uppercase tracking-[0.14em] tempo-mono whitespace-nowrap">Expire At</div>
                             <div className="w-[220px] flex justify-end">
                                 <Input
@@ -780,19 +796,24 @@ export function ExecuteWizardModal({
                                 />
                             </div>
                         </div>
-                        <div className="w-[320px] grid grid-cols-[84px_220px] items-center justify-end gap-x-3">
-                            <div className="text-[8px] text-right tempo-muted/80 uppercase tracking-[0.14em] tempo-mono whitespace-nowrap">Token Amount</div>
+                        <div className="w-[420px] grid grid-cols-[184px_220px] items-center justify-end gap-x-3">
+                            <div className="text-[8px] text-right tempo-muted/80 uppercase tracking-[0.14em] tempo-mono whitespace-nowrap">Token Amount  Spending Limits</div>
                             <div className="w-[220px] text-[11px] text-foreground tempo-mono whitespace-nowrap text-right">
                                 {formatAccessKeyDisplayAmount(accessKeyTokenAmountRaw, runTokenDecimals)}
                                 {isFeeTokenSameAsRunToken ? " (includes 1 USD fee)" : ""}
                             </div>
                         </div>
                         {accessKeyFeeTokenAmountRaw !== null ? (
-                            <div className="w-[320px] grid grid-cols-[84px_220px] items-center justify-end gap-x-3">
-                                <div className="text-[8px] text-right tempo-muted/80 uppercase tracking-[0.14em] tempo-mono whitespace-nowrap">Fee Token Amount</div>
+                            <div className="w-[420px] grid grid-cols-[184px_220px] items-center justify-end gap-x-3">
+                                <div className="text-[8px] text-right tempo-muted/80 uppercase tracking-[0.14em] tempo-mono whitespace-nowrap">Fee Token Amount Spending Limits</div>
                                 <div className="w-[220px] text-[11px] text-foreground tempo-mono whitespace-nowrap text-right">
                                     {formatAccessKeyDisplayAmount(accessKeyFeeTokenAmountRaw, selectedFeeTokenDecimals)}
                                 </div>
+                            </div>
+                        ) : null}
+                        {accessKeyWindowError ? (
+                            <div className="w-[420px] text-[10px] tempo-status-error text-right">
+                                {accessKeyWindowError}
                             </div>
                         ) : null}
                     </div>
@@ -1055,7 +1076,13 @@ export function ExecuteWizardModal({
                             {wizardMode === 'fresh' && phase === ExecuteWizardPhase.Config && (
                                 <Button
                                     onClick={handleStartExecution}
-                                    disabled={connection.status !== 'connected' || !address || isRefreshing || isScheduleConfigInvalid}
+                                    disabled={
+                                        connection.status !== 'connected'
+                                        || !address
+                                        || isRefreshing
+                                        || isScheduleConfigInvalid
+                                        || isAccessKeyConfigInvalid
+                                    }
                                     size="sm"
                                     className="tempo-btn-primary cursor-pointer"
                                 >
