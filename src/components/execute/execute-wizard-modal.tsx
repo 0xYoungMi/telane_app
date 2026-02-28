@@ -173,12 +173,21 @@ export function ExecuteWizardModal({
     const hasInitializedFreshRef = useRef(false)
     const [isRefreshing, setIsRefreshing] = useState(false)
     const canToggleUseAccessKey = canUseAccessKeyCapability && hasStoredAccessKey && isConnected && Boolean(address)
+    const nowDateTimeLocalInput = (() => {
+        const now = new Date()
+        return new Date(now.getTime() - now.getTimezoneOffset() * 60000)
+            .toISOString()
+            .slice(0, 16)
+    })()
     const scheduledWindowError = (() => {
         if (!useScheduledTx) return null
         if (!scheduledValidAfterInput || !scheduledValidBeforeInput) return null
         const startMs = new Date(scheduledValidAfterInput).getTime()
         const endMs = new Date(scheduledValidBeforeInput).getTime()
+        const nowMs = Date.now()
         if (!Number.isFinite(startMs) || !Number.isFinite(endMs)) return "Invalid schedule time."
+        if (startMs <= nowMs) return "Execute after must be later than current time."
+        if (endMs <= nowMs) return "Expire at must be later than current time."
         return endMs > startMs ? null : "End time must be later than start time."
     })()
     const localTimezoneLabel = (() => {
@@ -197,22 +206,30 @@ export function ExecuteWizardModal({
     const validBefore = useScheduledTx && scheduledValidBeforeInput
         ? Math.floor(new Date(scheduledValidBeforeInput).getTime() / 1000)
         : undefined
-    const effectiveFeeTokenAddress = !isRunTokenSupportedForFee
-        ? pathUsdAddress
-        : useCustomFeeToken
-            ? selectedCustomFeeTokenAddress
-            : normalizedRunTokenAddress
+    const effectiveFeeTokenAddress = useCustomFeeToken
+        ? selectedCustomFeeTokenAddress
+        : isRunTokenSupportedForFee
+            ? normalizedRunTokenAddress
+            : pathUsdAddress
     const isScheduleConfigInvalid = useScheduledTx && (
         !scheduledValidAfterInput
         || !scheduledValidBeforeInput
         || Boolean(scheduledWindowError)
     )
     const accessKeyWindowError = (() => {
-        if (!useScheduledTx || !useAccessKey) return null
-        if (!scheduledValidBeforeInput || !accessKeyExpiresAtInput) return null
-        const scheduledEndMs = new Date(scheduledValidBeforeInput).getTime()
+        if (!useAccessKey) return null
+        if (!accessKeyExpiresAtInput) return null
         const accessKeyEndMs = new Date(accessKeyExpiresAtInput).getTime()
-        if (!Number.isFinite(scheduledEndMs) || !Number.isFinite(accessKeyEndMs)) {
+        const nowMs = Date.now()
+        if (!Number.isFinite(accessKeyEndMs)) {
+            return "Invalid access key expiry."
+        }
+        if (accessKeyEndMs <= nowMs) {
+            return "Access key expiry must be later than current time."
+        }
+        if (!useScheduledTx || !scheduledValidBeforeInput) return null
+        const scheduledEndMs = new Date(scheduledValidBeforeInput).getTime()
+        if (!Number.isFinite(scheduledEndMs)) {
             return "Invalid access key expiry."
         }
         return accessKeyEndMs >= scheduledEndMs
@@ -738,6 +755,7 @@ export function ExecuteWizardModal({
                                             value={scheduledValidAfterInput}
                                             onChange={(event) => setScheduledValidAfterInput(event.target.value)}
                                             className="tempo-datetime-compact w-[144px] h-6 !text-[11px] md:!text-[11px] tempo-mono shadow-none bg-transparent border-0 rounded-none px-0 text-right focus-visible:ring-0 focus-visible:outline-none"
+                                            min={nowDateTimeLocalInput}
                                             disabled={readOnly || !canUseScheduledTxCapability}
                                         />
                                     </div>
@@ -750,6 +768,7 @@ export function ExecuteWizardModal({
                                             value={scheduledValidBeforeInput}
                                             onChange={(event) => setScheduledValidBeforeInput(event.target.value)}
                                             className="tempo-datetime-compact w-[144px] h-6 !text-[11px] md:!text-[11px] tempo-mono shadow-none bg-transparent border-0 rounded-none px-0 text-right focus-visible:ring-0 focus-visible:outline-none"
+                                            min={nowDateTimeLocalInput}
                                             disabled={readOnly || !canUseScheduledTxCapability}
                                         />
                                     </div>
@@ -792,6 +811,7 @@ export function ExecuteWizardModal({
                                     value={accessKeyExpiresAtInput}
                                     onChange={(event) => setAccessKeyExpiresAtInput(event.target.value)}
                                     className="tempo-datetime-compact w-[144px] h-6 !text-[11px] md:!text-[11px] tempo-mono shadow-none bg-transparent border-0 rounded-none px-0 text-right focus-visible:ring-0 focus-visible:outline-none"
+                                    min={nowDateTimeLocalInput}
                                     disabled={readOnly || !canToggleUseAccessKey}
                                 />
                             </div>
