@@ -21,13 +21,9 @@ import { executeRun, Item, PayrollRunStatus, submitTx } from "@/lib/api/runs"
 import { buildTransferWithMemoCall } from "@/lib/chain/tempo"
 import { getLatestAccessKeyByAccountAddress } from "@/lib/access-key-storage"
 import { useBillingStore } from "@/stores/use-billing-store"
+import { useSupportedTokensStore } from "@/stores/use-supported-tokens-store"
 
 const DEFAULT_PATH_USD = "0x20c0000000000000000000000000000000000000" as Address
-const TEMPO_SUPPORTED_FEE_TOKENS = new Set<string>([
-    "0x20c0000000000000000000000000000000000000",
-    "0x20c0000000000000000000000000000000000002",
-    "0x20c0000000000000000000000000000000000003",
-])
 
 enum ExecutionStepStatus {
     active = 'active',
@@ -95,6 +91,7 @@ export type ExecuteWizardModalProps = {
     runStatus: PayrollRunStatus
     runWalletAddress: Address
     runTokenAddress: Address
+    runTokenDecimals: number
     items: Item[]
     refreshRun: () => Promise<void>
 }
@@ -107,18 +104,34 @@ export function ExecuteWizardModal({
     runStatus,
     runWalletAddress,
     runTokenAddress,
+    runTokenDecimals,
     items,
     refreshRun,
 }: ExecuteWizardModalProps) {
     const { billingSnapshot } = useBillingStore()
+    const { supportedTokens } = useSupportedTokensStore()
     const connection = useConnection()
     const { address } = connection
     const isConnected = connection.status === "connected"
     const sendTransactionSync = useSendTransactionSync()
     const normalizedRunTokenAddress = runTokenAddress.toLowerCase() as Address
-    const defaultFeeTokenAddress = TEMPO_SUPPORTED_FEE_TOKENS.has(normalizedRunTokenAddress)
+    const systemSupportedFeeTokens = useMemo(
+        () => supportedTokens.filter((token) => token.isSystem && token.chainId === tempoModerato.id),
+        [supportedTokens],
+    )
+    const isRunTokenSupportedForFee = useMemo(
+        () => systemSupportedFeeTokens.some((token) => token.address.toLowerCase() === normalizedRunTokenAddress),
+        [normalizedRunTokenAddress, systemSupportedFeeTokens],
+    )
+    const pathUsdAddress = useMemo(() => {
+        const matched = systemSupportedFeeTokens.find(
+            (token) => token.symbol === "PathUSD" && token.address,
+        )
+        return ((matched?.address as Address | undefined) ?? DEFAULT_PATH_USD).toLowerCase() as Address
+    }, [systemSupportedFeeTokens])
+    const defaultFeeTokenAddress = isRunTokenSupportedForFee
         ? normalizedRunTokenAddress
-        : DEFAULT_PATH_USD
+        : pathUsdAddress
     const canUseScheduledTxCapability = Boolean(billingSnapshot?.capabilities?.["advanced:scheduled_tx"])
     const canUseConcurrentTxCapability = Boolean(billingSnapshot?.capabilities?.["advanced:concurrent_tx"])
     const canUseCustomFeeTokenCapability = Boolean(billingSnapshot?.capabilities?.["advanced:fee_token"])
@@ -131,6 +144,7 @@ export function ExecuteWizardModal({
     const [useCustomFeeToken, setUseCustomFeeToken] = useState(
         defaultFeeTokenAddress.toLowerCase() !== normalizedRunTokenAddress,
     )
+    const [accessKeyExpiresAtInput, setAccessKeyExpiresAtInput] = useState("")
     const [hasStoredAccessKey, setHasStoredAccessKey] = useState(false)
     const [isAccessKeyLoading, setIsAccessKeyLoading] = useState(false)
 
@@ -180,12 +194,35 @@ export function ExecuteWizardModal({
     const validBefore = useScheduledTx && scheduledValidBeforeInput
         ? Math.floor(new Date(scheduledValidBeforeInput).getTime() / 1000)
         : undefined
-    const effectiveFeeTokenAddress = useCustomFeeToken ? defaultFeeTokenAddress : normalizedRunTokenAddress
+    const effectiveFeeTokenAddress = !isRunTokenSupportedForFee
+        ? pathUsdAddress
+        : useCustomFeeToken
+            ? pathUsdAddress
+            : normalizedRunTokenAddress
     const isScheduleConfigInvalid = useScheduledTx && (
         !scheduledValidAfterInput
         || !scheduledValidBeforeInput
         || Boolean(scheduledWindowError)
     )
+    const selectedFeeTokenDecimals = useMemo(() => {
+        const matched = systemSupportedFeeTokens.find(
+            (token) => token.address.toLowerCase() === effectiveFeeTokenAddress.toLowerCase(),
+        )
+        return matched?.decimals ?? 6
+    }, [effectiveFeeTokenAddress, systemSupportedFeeTokens])
+    const feeTokenBufferRaw = useMemo(
+        () => BigInt(10) ** BigInt(selectedFeeTokenDecimals),
+        [selectedFeeTokenDecimals],
+    )
+    const runTokenAmountRaw = useMemo(
+        () => items.reduce((sum, item) => sum + BigInt(item.amount ?? "0"), BigInt(0)),
+        [items],
+    )
+    const isFeeTokenSameAsRunToken = effectiveFeeTokenAddress.toLowerCase() === normalizedRunTokenAddress.toLowerCase()
+    const accessKeyTokenAmountRaw = isFeeTokenSameAsRunToken
+        ? runTokenAmountRaw + feeTokenBufferRaw
+        : runTokenAmountRaw
+    const accessKeyFeeTokenAmountRaw = isFeeTokenSameAsRunToken ? null : feeTokenBufferRaw
 
     const allSuccess = [
         executingRunStatus,
@@ -423,6 +460,36 @@ export function ExecuteWizardModal({
         setIsRefreshing(false)
     }, [refreshRun])
 
+    const formatTokenAmountByDecimals = useCallback((value: bigint, decimals: number) => {
+        const safeDecimals = Math.max(0, decimals)
+        const divisor = BigInt(10) ** BigInt(safeDecimals)
+        const whole = value / divisor
+        const fraction = value % divisor
+        if (fraction === BigInt(0)) {
+            return whole.toString()
+        }
+        const fractionStr = fraction
+            .toString()
+            .padStart(safeDecimals, "0")
+            .replace(/0+$/, "")
+        return `${whole.toString()}.${fractionStr}`
+    }, [])
+
+    const formatAccessKeyDisplayAmount = useCallback((value: bigint, decimals: number) => {
+        const safeDecimals = Math.max(0, decimals)
+        if (safeDecimals === 0) {
+            return `${value.toString()}.00`
+        }
+
+        const divisor = BigInt(10) ** BigInt(safeDecimals)
+        const whole = value / divisor
+        const fraction = value % divisor
+        const fractionStr = fraction.toString().padStart(safeDecimals, "0")
+        const twoDigits = fractionStr.slice(0, 2).padEnd(2, "0")
+
+        return `${whole.toString()}.${twoDigits}`
+    }, [])
+
     useEffect(() => {
         if (!address || !isConnected) {
             setHasStoredAccessKey(false)
@@ -461,6 +528,20 @@ export function ExecuteWizardModal({
             setUseAccessKey(false)
         }
     }, [canToggleUseAccessKey])
+
+    useEffect(() => {
+        if (!useAccessKey) {
+            return
+        }
+        if (accessKeyExpiresAtInput) {
+            return
+        }
+        const defaultExpireAt = new Date(Date.now() + 30 * 60 * 1000)
+        const localValue = new Date(defaultExpireAt.getTime() - defaultExpireAt.getTimezoneOffset() * 60000)
+            .toISOString()
+            .slice(0, 16)
+        setAccessKeyExpiresAtInput(localValue)
+    }, [accessKeyExpiresAtInput, useAccessKey])
 
     useEffect(() => {
         if (!canUseCustomFeeTokenCapability) {
@@ -549,6 +630,7 @@ export function ExecuteWizardModal({
             setScheduledValidBeforeInput("")
             setUseConcurrentTx(false)
             setUseAccessKey(false)
+            setAccessKeyExpiresAtInput("")
             setUseCustomFeeToken(defaultFeeTokenAddress.toLowerCase() !== normalizedRunTokenAddress)
             setIsPaused(false)
             submittedTxHashRef.current = null
@@ -668,6 +750,42 @@ export function ExecuteWizardModal({
                         aria-label="Toggle use access key"
                     />
                 </div>
+                {useAccessKey ? (
+                    <div className="mt-1 pt-2 flex flex-col items-end gap-2">
+                        <div className="w-[320px] grid grid-cols-[84px_220px] items-center justify-end gap-x-3">
+                            <div className="text-[8px] text-right tempo-muted/80 uppercase tracking-[0.14em] tempo-mono whitespace-nowrap">Expire At</div>
+                            <div className="w-[220px] flex justify-end">
+                                <Input
+                                    type="datetime-local"
+                                    value={accessKeyExpiresAtInput}
+                                    onChange={(event) => setAccessKeyExpiresAtInput(event.target.value)}
+                                    className="tempo-datetime-compact w-[144px] h-6 !text-[11px] md:!text-[11px] tempo-mono shadow-none bg-transparent border-0 rounded-none px-0 text-right focus-visible:ring-0 focus-visible:outline-none"
+                                    disabled={readOnly || !canToggleUseAccessKey}
+                                />
+                            </div>
+                        </div>
+                        <div className="w-[320px] grid grid-cols-[84px_220px] items-center justify-end gap-x-3">
+                            <div className="text-[8px] text-right tempo-muted/80 uppercase tracking-[0.14em] tempo-mono whitespace-nowrap">Token Amount</div>
+                            <div className="w-[220px] text-[11px] text-foreground tempo-mono whitespace-nowrap text-right">
+                                {formatAccessKeyDisplayAmount(accessKeyTokenAmountRaw, runTokenDecimals)}
+                                {isFeeTokenSameAsRunToken ? " (includes 1 USD fee)" : ""}
+                            </div>
+                        </div>
+                        {accessKeyFeeTokenAmountRaw !== null ? (
+                            <div className="w-[320px] grid grid-cols-[84px_220px] items-center justify-end gap-x-3">
+                                <div className="text-[8px] text-right tempo-muted/80 uppercase tracking-[0.14em] tempo-mono whitespace-nowrap">Fee Token Amount</div>
+                                <div className="w-[220px] text-[11px] text-foreground tempo-mono whitespace-nowrap text-right">
+                                    {formatAccessKeyDisplayAmount(accessKeyFeeTokenAmountRaw, selectedFeeTokenDecimals)} USD
+                                </div>
+                            </div>
+                        ) : null}
+                    </div>
+                ) : null}
+                {canUseAccessKeyCapability && !hasStoredAccessKey && !isAccessKeyLoading ? (
+                    <div className="text-[10px] tempo-muted">
+                        No local access key found for this wallet. Create one in Settings first.
+                    </div>
+                ) : null}
                 <div className="flex items-center justify-between gap-4">
                     <div className="text-[11px] tempo-muted uppercase tracking-wider">Use Custom Fee Token</div>
                     <Switch
@@ -735,7 +853,7 @@ export function ExecuteWizardModal({
                                     ) : null}
                                 </div>
                             ) : null}
-                            <div className="-mx-6 px-6 pt-6 tempo-t-border rounded-t-xl">
+                            <div className="-mx-6 px-6 pt-6 tempo-t-border">
                                 {executionSteps.map((step, index) => {
                                     const status = getStepStatus(step.key)
                                     const isActive = status === ExecutionStepStatus.active

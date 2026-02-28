@@ -43,9 +43,6 @@ import { Address, formatUnits, getAddress } from "viem"
 import { useConnection } from "wagmi"
 import { chainLabelById } from "@/constants/chains"
 import { ExportRunStatementModal } from "@/components/runs/export-run-statement-modal"
-import { Switch } from "@/components/ui/switch"
-import { Input } from "@/components/ui/input"
-import { getLatestAccessKeyByAccountAddress } from "@/lib/access-key-storage"
 
 
 export default function RunDetailPage() {
@@ -84,14 +81,6 @@ export default function RunDetailPage() {
 
     const [executionItems, setExecutionItems] = useState<Item[]>([])
     const [isPreparingExecution, setIsPreparingExecution] = useState(false)
-    const [useAccessKey, setUseAccessKey] = useState(false)
-    const [useConcurrentTx, setUseConcurrentTx] = useState(false)
-    const [useScheduledTx, setUseScheduledTx] = useState(false)
-    const [scheduledValidAfterInput, setScheduledValidAfterInput] = useState("")
-    const [scheduledValidBeforeInput, setScheduledValidBeforeInput] = useState("")
-    const [useCustomFeeToken, setUseCustomFeeToken] = useState(false)
-    const [hasStoredAccessKey, setHasStoredAccessKey] = useState(false)
-    const [isAccessKeyLoading, setIsAccessKeyLoading] = useState(false)
     const [isAddItemModalOpen, setIsAddItemModalOpen] = useState(false)
     const [isSubmittingAdd, setIsSubmittingAdd] = useState(false)
     const [editingItem, setEditingItem] = useState<Item | null>(null)
@@ -136,24 +125,6 @@ export default function RunDetailPage() {
     const isExecutionInProgress = isPreparingExecution || isExecutionModalOpen
     const isItemMutating = isSubmittingAdd || isSubmittingEdit || removingItemId !== null
     const executionWalletAddress = ((run?.walletAddress as Address | null) ?? (isConnected && address ? (address as Address) : null))
-    const executionFeeTokenAddress = ((run?.feeTokenAddress as Address | null) ?? (run?.tokenAddress as Address | null))
-    const scheduledWindowError = (() => {
-        if (!useScheduledTx) return null
-        if (!scheduledValidAfterInput || !scheduledValidBeforeInput) return null
-        const startMs = new Date(scheduledValidAfterInput).getTime()
-        const endMs = new Date(scheduledValidBeforeInput).getTime()
-        if (!Number.isFinite(startMs) || !Number.isFinite(endMs)) return "Invalid schedule time."
-        return endMs > startMs ? null : "End time must be later than start time."
-    })()
-    const localTimezoneLabel = (() => {
-        const tz = Intl.DateTimeFormat().resolvedOptions().timeZone ?? "Local"
-        const offsetMinutes = -new Date().getTimezoneOffset()
-        const sign = offsetMinutes >= 0 ? "+" : "-"
-        const abs = Math.abs(offsetMinutes)
-        const hh = String(Math.floor(abs / 60)).padStart(2, "0")
-        const mm = String(abs % 60).padStart(2, "0")
-        return `${tz} (UTC${sign}${hh}:${mm})`
-    })()
 
     const canOpenWizard = (run?.itemCount ?? items.length) > 0
         && !isImportModalOpen
@@ -164,7 +135,6 @@ export default function RunDetailPage() {
         && !isRemoveItemModalOpen
         && !isItemMutating
         && !isExecutionInProgress
-        && !scheduledWindowError
     const currentOrgRole = (organizations ?? []).find((org) => org.id === currentOrgId)?.role
     const canDraftRun = currentOrgRole === 'owner' || currentOrgRole === 'member'
     const canExecuteRun = currentOrgRole === 'owner' || currentOrgRole === 'executor'
@@ -216,15 +186,6 @@ export default function RunDetailPage() {
     const canUseScheduledTxCapability = Boolean(billingSnapshot?.capabilities?.["advanced:scheduled_tx"])
     const canUseCustomFeeTokenCapability = Boolean(billingSnapshot?.capabilities?.["advanced:fee_token"])
     const isFreePlan = billingSnapshot?.plan === 'free'
-    const canToggleExecutionOptionsByRole = currentOrgRole === "owner" || currentOrgRole === "executor"
-    const canToggleUseAccessKey = canToggleExecutionOptionsByRole && canUseAccessKeyCapability && hasStoredAccessKey && isConnected && Boolean(address)
-    const scheduledValidAfterSec = useScheduledTx && scheduledValidAfterInput
-        ? Math.floor(new Date(scheduledValidAfterInput).getTime() / 1000)
-        : undefined
-    const scheduledValidBeforeSec = useScheduledTx && scheduledValidBeforeInput
-        ? Math.floor(new Date(scheduledValidBeforeInput).getTime() / 1000)
-        : undefined
-
     const validateItemForm = (input: {
         payeeAddress: string
         amount: string
@@ -275,63 +236,6 @@ export default function RunDetailPage() {
             maximumFractionDigits: 2,
         })
     }
-
-    useEffect(() => {
-        if (!address || !isConnected) {
-            setHasStoredAccessKey(false)
-            setUseAccessKey(false)
-            setIsAccessKeyLoading(false)
-            return
-        }
-
-        let active = true
-        setIsAccessKeyLoading(true)
-        getLatestAccessKeyByAccountAddress(address)
-            .then((record) => {
-                if (!active) return
-                const hasKey = Boolean(record?.accessKeyAddress)
-                setHasStoredAccessKey(hasKey)
-                if (!hasKey) {
-                    setUseAccessKey(false)
-                }
-            })
-            .catch(() => {
-                if (!active) return
-                setHasStoredAccessKey(false)
-                setUseAccessKey(false)
-            })
-            .finally(() => {
-                if (active) setIsAccessKeyLoading(false)
-            })
-
-        return () => {
-            active = false
-        }
-    }, [address, isConnected])
-
-    useEffect(() => {
-        if (!canToggleUseAccessKey) {
-            setUseAccessKey(false)
-        }
-    }, [canToggleUseAccessKey])
-
-    useEffect(() => {
-        if (!canUseCustomFeeTokenCapability) {
-            setUseCustomFeeToken(false)
-        }
-    }, [canUseCustomFeeTokenCapability])
-
-    useEffect(() => {
-        if (!canUseConcurrentTxCapability) {
-            setUseConcurrentTx(false)
-        }
-    }, [canUseConcurrentTxCapability])
-
-    useEffect(() => {
-        if (!canUseScheduledTxCapability) {
-            setUseScheduledTx(false)
-        }
-    }, [canUseScheduledTxCapability])
 
     const resetItemInlineState = useCallback(() => {
         setIsAddItemModalOpen(false)
@@ -1254,83 +1158,6 @@ export default function RunDetailPage() {
                     </div>
                 </div>
 
-                {/* Execution Options */}
-                <div className="-mx-4 py-4 px-4 tempo-t-border rounded-t-xl">
-                    <h2 className="text-[13px] font-semibold text-foreground tempo-mono">Execution Options</h2>
-                    <div className="mt-4 pt-1 flex flex-col gap-2">
-                        <div className="flex items-center justify-between gap-4">
-                            <div className="text-[11px] tempo-muted uppercase tracking-wider">Scheduled Transactions</div>
-                            <Switch
-                                checked={useScheduledTx}
-                                onCheckedChange={(checked) => setUseScheduledTx(checked)}
-                                disabled={!canToggleExecutionOptionsByRole || !canUseScheduledTxCapability}
-                                aria-label="Toggle scheduled transactions"
-                            />
-                        </div>
-                        {useScheduledTx ? (
-                            <div className="mt-1 pt-2">
-                                <div className="flex justify-end">
-                                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3 w-fit">
-                                        <div>
-                                            <div className="text-[8px] tempo-muted/80 uppercase tracking-[0.14em] tempo-mono">Execute After</div>
-                                            <Input
-                                                type="datetime-local"
-                                                value={scheduledValidAfterInput}
-                                                onChange={(event) => setScheduledValidAfterInput(event.target.value)}
-                                                className="tempo-datetime-compact w-[210px] h-6 mt-1 !text-[11px] md:!text-[11px] tempo-mono shadow-none bg-transparent border-0 rounded-none px-0 focus-visible:ring-0 focus-visible:outline-none"
-                                                disabled={!canToggleExecutionOptionsByRole || !canUseScheduledTxCapability}
-                                            />
-                                        </div>
-                                        <div>
-                                            <div className="text-[8px] tempo-muted/80 uppercase tracking-[0.14em] tempo-mono">Expire At</div>
-                                            <Input
-                                                type="datetime-local"
-                                                value={scheduledValidBeforeInput}
-                                                onChange={(event) => setScheduledValidBeforeInput(event.target.value)}
-                                                className="tempo-datetime-compact w-[210px] h-6 mt-1 !text-[11px] md:!text-[11px] tempo-mono shadow-none bg-transparent border-0 rounded-none px-0 focus-visible:ring-0 focus-visible:outline-none"
-                                                disabled={!canToggleExecutionOptionsByRole || !canUseScheduledTxCapability}
-                                            />
-                                        </div>
-                                    </div>
-                                </div>
-                                <div className="mt-1 text-right text-[10px] tempo-muted">
-                                    Local time: {localTimezoneLabel}
-                                </div>
-                                {scheduledWindowError ? (
-                                    <div className="mt-1 text-right text-[10px] text-destructive">{scheduledWindowError}</div>
-                                ) : null}
-                            </div>
-                        ) : null}
-                        <div className="flex items-center justify-between gap-4">
-                            <div className="text-[11px] tempo-muted uppercase tracking-wider">Concurrent Transactions</div>
-                            <Switch
-                                checked={useConcurrentTx}
-                                onCheckedChange={(checked) => setUseConcurrentTx(checked)}
-                                disabled={!canToggleExecutionOptionsByRole || !canUseConcurrentTxCapability}
-                                aria-label="Toggle concurrent transactions"
-                            />
-                        </div>
-                        <div className="flex items-center justify-between gap-4">
-                            <div className="text-[11px] tempo-muted uppercase tracking-wider">Use Access Key</div>
-                            <Switch
-                                checked={useAccessKey}
-                                onCheckedChange={(checked) => setUseAccessKey(checked)}
-                                disabled={!canToggleUseAccessKey || isAccessKeyLoading}
-                                aria-label="Toggle use access key"
-                            />
-                        </div>
-                        <div className="flex items-center justify-between gap-4">
-                            <div className="text-[11px] tempo-muted uppercase tracking-wider">Use Custom Fee Token</div>
-                            <Switch
-                                checked={useCustomFeeToken}
-                                onCheckedChange={(checked) => setUseCustomFeeToken(checked)}
-                                disabled={!canToggleExecutionOptionsByRole || !canUseCustomFeeTokenCapability}
-                                aria-label="Toggle custom fee token"
-                            />
-                        </div>
-                    </div>
-                </div>
-
                 {/* Timeline */}
                 <div className="-mx-4 py-4 px-4 tempo-t-border rounded-t-xl">
                     <h2 className="text-[13px] font-semibold text-foreground tempo-mono">Timeline</h2>
@@ -1662,7 +1489,7 @@ export default function RunDetailPage() {
             />
 
             <ExecuteWizardModal
-                open={isExecutionModalOpen && !!executionWalletAddress && !!executionFeeTokenAddress}
+                open={isExecutionModalOpen && !!executionWalletAddress}
                 onOpenChange={(open) => {
                     setIsExecutionModalOpen(open)
                     if (!open) setExecutionItems([])
@@ -1672,30 +1499,7 @@ export default function RunDetailPage() {
                 runStatus={run?.status as PayrollRunStatus}
                 runWalletAddress={executionWalletAddress as Address}
                 runTokenAddress={run?.tokenAddress as Address}
-                runFeeTokenAddress={executionFeeTokenAddress as Address}
-                useScheduledTx={useScheduledTx}
-                onUseScheduledTxChange={setUseScheduledTx}
-                canUseScheduledTxCapability={canUseScheduledTxCapability}
-                scheduledValidAfterInput={scheduledValidAfterInput}
-                onScheduledValidAfterInputChange={setScheduledValidAfterInput}
-                scheduledValidBeforeInput={scheduledValidBeforeInput}
-                onScheduledValidBeforeInputChange={setScheduledValidBeforeInput}
-                scheduledWindowError={scheduledWindowError}
-                localTimezoneLabel={localTimezoneLabel}
-                useConcurrentTx={useConcurrentTx}
-                onUseConcurrentTxChange={setUseConcurrentTx}
-                canUseConcurrentTxCapability={canUseConcurrentTxCapability}
-                useAccessKey={useAccessKey}
-                onUseAccessKeyChange={setUseAccessKey}
-                canToggleUseAccessKey={canToggleUseAccessKey}
-                isAccessKeyLoading={isAccessKeyLoading}
-                useCustomFeeToken={useCustomFeeToken}
-                onUseCustomFeeTokenChange={setUseCustomFeeToken}
-                canUseCustomFeeTokenCapability={canUseCustomFeeTokenCapability}
-                canToggleExecutionOptionsByRole={canToggleExecutionOptionsByRole}
-                scheduled={useScheduledTx}
-                validAfter={scheduledValidAfterSec}
-                validBefore={scheduledValidBeforeSec}
+                runTokenDecimals={run?.tokenDecimals ?? 6}
                 items={executionItems.length > 0 ? executionItems : items}
                 refreshRun={refreshRunData}
             />
