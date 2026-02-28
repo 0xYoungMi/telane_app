@@ -10,13 +10,16 @@ import {
 } from "@/components/ui/dialog"
 import { Card, CardContent, CardHeader, CardTitle, CardDescription, CardFooter } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
-import { XIcon, Loader2 } from "lucide-react"
-import { Address, Hex } from "viem"
-import { useConnection, useConnect, useConnectors, useSendTransactionSync, useEstimateGas } from "wagmi"
+import { Switch } from "@/components/ui/switch"
+import { Input } from "@/components/ui/input"
+import { XIcon, Loader2, ChevronRight, ChevronDown } from "lucide-react"
+import { Address, Hex, createWalletClient, http } from "viem"
+import { tempoModerato } from "viem/chains"
+import { Account, Transaction, WebCryptoP256 } from "viem/tempo"
+import { useConnection, useSendTransactionSync } from "wagmi"
 import { executeRun, Item, PayrollRunStatus, submitTx } from "@/lib/api/runs"
 import { buildTransferWithMemoCall } from "@/lib/chain/tempo"
-
-import { Actions } from "wagmi/tempo"
+import { getLatestAccessKeyByAccountAddress } from "@/lib/access-key-storage"
 
 enum ExecutionStepStatus {
     active = 'active',
@@ -25,8 +28,12 @@ enum ExecutionStepStatus {
     pending = 'pending'
 }
 
+enum ExecuteWizardPhase {
+    Config = 'config',
+    Executing = 'executing',
+}
+
 enum ExecutionStepKeys {
-    WalletConnect = 'wallet_connect',
     ExecutingRun = 'executing_run',
     ExecutingTransaction = 'executing_transaction',
     SubmittingTransactionHash = 'submitting_transaction_hash',
@@ -43,15 +50,6 @@ type ExecutionStep = {
 }
 
 const executionSteps: ExecutionStep[] = [
-    {
-        key: ExecutionStepKeys.WalletConnect,
-        title: 'Wallet Connect',
-        description: 'Connect your wallet to execute the run.',
-        activeMessage: 'Connecting wallet...',
-        successMessage: 'Wallet connected.',
-        failedMessage: 'Failed to connect wallet.',
-        pendingMessage: 'Connect wallet'
-    },
     {
         key: ExecutionStepKeys.ExecutingRun,
         title: 'Executing Run',
@@ -87,8 +85,32 @@ export type ExecuteWizardModalProps = {
     wizardMode: 'fresh' | 'resume'
     runId: string
     runStatus: PayrollRunStatus
-    runWalletAddress?: Address | null
+    runWalletAddress: Address
     runTokenAddress: Address
+    runFeeTokenAddress: Address
+    useScheduledTx: boolean
+    onUseScheduledTxChange: (checked: boolean) => void
+    canUseScheduledTxCapability: boolean
+    scheduledValidAfterInput: string
+    onScheduledValidAfterInputChange: (value: string) => void
+    scheduledValidBeforeInput: string
+    onScheduledValidBeforeInputChange: (value: string) => void
+    scheduledWindowError: string | null
+    localTimezoneLabel: string
+    useConcurrentTx: boolean
+    onUseConcurrentTxChange: (checked: boolean) => void
+    canUseConcurrentTxCapability: boolean
+    useAccessKey: boolean
+    onUseAccessKeyChange: (checked: boolean) => void
+    canToggleUseAccessKey: boolean
+    isAccessKeyLoading: boolean
+    useCustomFeeToken: boolean
+    onUseCustomFeeTokenChange: (checked: boolean) => void
+    canUseCustomFeeTokenCapability: boolean
+    canToggleExecutionOptionsByRole: boolean
+    scheduled?: boolean
+    validAfter?: number
+    validBefore?: number
     items: Item[]
     refreshRun: () => Promise<void>
 }
@@ -101,23 +123,46 @@ export function ExecuteWizardModal({
     runStatus,
     runWalletAddress,
     runTokenAddress,
+    runFeeTokenAddress,
+    useScheduledTx,
+    onUseScheduledTxChange,
+    canUseScheduledTxCapability,
+    scheduledValidAfterInput,
+    onScheduledValidAfterInputChange,
+    scheduledValidBeforeInput,
+    onScheduledValidBeforeInputChange,
+    scheduledWindowError,
+    localTimezoneLabel,
+    useConcurrentTx,
+    onUseConcurrentTxChange,
+    canUseConcurrentTxCapability,
+    useAccessKey,
+    onUseAccessKeyChange,
+    canToggleUseAccessKey,
+    isAccessKeyLoading,
+    useCustomFeeToken,
+    onUseCustomFeeTokenChange,
+    canUseCustomFeeTokenCapability,
+    canToggleExecutionOptionsByRole,
+    scheduled = false,
+    validAfter,
+    validBefore,
     items,
     refreshRun,
 }: ExecuteWizardModalProps) {
     const connection = useConnection()
     const { address } = connection
-    const connect = useConnect()
-    const connectors = useConnectors()
     const sendTransactionSync = useSendTransactionSync()
-    const webAuthnConnector = useMemo(
-        () => connectors.find((connector) => connector.id === 'webAuthn'),
-        [connectors],
-    )
 
-    const [walletConnectStatus, setWalletConnectStatus] = useState(ExecutionStepStatus.pending)
     const [executingRunStatus, setExecutingRunStatus] = useState(ExecutionStepStatus.pending)
     const [executingTransactionStatus, setExecutingTransactionStatus] = useState(ExecutionStepStatus.pending)
     const [submittingTxHashStatus, setSubmittingTxHashStatus] = useState(ExecutionStepStatus.pending)
+    const [phase, setPhase] = useState<ExecuteWizardPhase>(
+        wizardMode === 'fresh' ? ExecuteWizardPhase.Config : ExecuteWizardPhase.Executing,
+    )
+    const [isOptionsExpanded, setIsOptionsExpanded] = useState(
+        wizardMode === 'fresh' ? true : false,
+    )
     const [executingRunFailureReason, setExecutingRunFailureReason] = useState<'wallet_mismatch' | null>(null)
     const [executeRunErrorMessage, setExecuteRunErrorMessage] = useState<string | null>(null)
     const submittedTxHashRef = useRef<string | null>(null)
@@ -131,10 +176,7 @@ export function ExecuteWizardModal({
     const hasInitializedFreshRef = useRef(false)
     const [isRefreshing, setIsRefreshing] = useState(false)
 
-    const estimateGas = useEstimateGas()
-
     const allSuccess = [
-        walletConnectStatus,
         executingRunStatus,
         executingTransactionStatus,
         submittingTxHashStatus,
@@ -145,8 +187,6 @@ export function ExecuteWizardModal({
 
     const getStepStatus = useCallback((key: ExecutionStepKeys) => {
         switch (key) {
-            case ExecutionStepKeys.WalletConnect:
-                return walletConnectStatus
             case ExecutionStepKeys.ExecutingRun:
                 return executingRunStatus
             case ExecutionStepKeys.ExecutingTransaction:
@@ -160,12 +200,10 @@ export function ExecuteWizardModal({
         executingRunStatus,
         executingTransactionStatus,
         submittingTxHashStatus,
-        walletConnectStatus,
     ])
 
     const canCloseModal = useMemo(() => {
         const isAnyStepActive = [
-            walletConnectStatus,
             executingRunStatus,
             executingTransactionStatus,
             submittingTxHashStatus,
@@ -173,7 +211,6 @@ export function ExecuteWizardModal({
 
         return !isAnyStepActive && !isRefreshing
     }, [
-        walletConnectStatus,
         executingRunStatus,
         executingTransactionStatus,
         submittingTxHashStatus,
@@ -227,9 +264,53 @@ export function ExecuteWizardModal({
                 memo: item.memo! as Hex,
             })).map(call => buildTransferWithMemoCall(runTokenAddress as Address, call))
 
+            const txPayload: {
+                calls: ReturnType<typeof buildTransferWithMemoCall>[]
+                feeToken: Address
+                validAfter?: number
+                validBefore?: number
+            } = { calls, feeToken: runFeeTokenAddress as Address }
 
+            if (scheduled && typeof validAfter === "number") {
+                txPayload.validAfter = validAfter
+            }
+            if (scheduled && typeof validBefore === "number") {
+                txPayload.validBefore = validBefore
+            }
 
-            const receipt = await sendTransactionSync.mutateAsync({ calls})
+            console.log('txPayload(before sign):', txPayload)
+            if (!address) {
+                throw new Error('wallet address not available')
+            }
+
+            if (useAccessKey) {
+                const accessKeyRecord = await getLatestAccessKeyByAccountAddress(address)
+                if (!accessKeyRecord?.keyPair) {
+                    throw new Error('access key not found in IndexedDB')
+                }
+
+                console.log('keypair', accessKeyRecord.keyPair)
+
+                const accessKeyAccount = Account.fromWebCryptoP256(
+                    accessKeyRecord.keyPair as Awaited<ReturnType<typeof WebCryptoP256.createKeyPair>>,
+                    { access: address as Address },
+                )
+
+                const accessKeyClient = createWalletClient({
+                    account: accessKeyAccount,
+                    chain: tempoModerato,
+                    transport: http(),
+                })
+
+                const signed = await accessKeyClient.signTransaction(txPayload)
+                console.log('signed tx:', signed)
+
+                const parsedSigned = Transaction.deserialize(signed)
+
+                console.log('parsed signed tx:', parsedSigned)
+            }
+
+            const receipt = await sendTransactionSync.mutateAsync(txPayload)
 
             console.log('receipt:', receipt)
 
@@ -243,7 +324,7 @@ export function ExecuteWizardModal({
             console.error('Failed to submit transaction:', error)
             setExecutingTransactionStatus(ExecutionStepStatus.failed)
         }
-    }, [items, refreshRun, runTokenAddress, sendTransactionSync])
+    }, [address, items, refreshRun, runFeeTokenAddress, runTokenAddress, sendTransactionSync, useAccessKey])
 
     const handleExecuteRun = useCallback(async () => {
         const normalizedWalletAddress = address?.toLowerCase()
@@ -252,20 +333,36 @@ export function ExecuteWizardModal({
             setExecutingRunStatus(ExecutionStepStatus.failed)
             return
         }
-        if (runWalletAddress) {
-            const normalizedRunAddress = runWalletAddress.toLowerCase()
-            if (normalizedWalletAddress !== normalizedRunAddress) {
-                setExecutingRunFailureReason('wallet_mismatch')
-                setExecutingRunStatus(ExecutionStepStatus.failed)
-                return
-            }
+        const normalizedRunAddress = runWalletAddress.toLowerCase()
+        if (normalizedWalletAddress !== normalizedRunAddress) {
+            setExecutingRunFailureReason('wallet_mismatch')
+            setExecutingRunStatus(ExecutionStepStatus.failed)
+            return
         }
 
         setExecuteRunErrorMessage(null)
         setExecutingRunFailureReason(null)
         setExecutingRunStatus(ExecutionStepStatus.active)
         try {
-            await executeRun(runId, { walletAddress: normalizedWalletAddress })
+            let accessKeyAddress: string | undefined
+            if (useAccessKey) {
+                const accessKeyRecord = await getLatestAccessKeyByAccountAddress(normalizedWalletAddress)
+                if (!accessKeyRecord?.accessKeyAddress) {
+                    throw new Error('Access key is not available for the connected wallet')
+                }
+                accessKeyAddress = accessKeyRecord.accessKeyAddress
+            }
+
+            await executeRun(runId, {
+                walletAddress: normalizedWalletAddress,
+                feeTokenAddress: runFeeTokenAddress,
+                scheduled,
+                validAfter,
+                validBefore,
+                concurrent: useConcurrentTx,
+                useAccessKey,
+                accessKeyAddress,
+            })
             setExecutingRunStatus(ExecutionStepStatus.success)
             await refreshRun()
         } catch (error) {
@@ -276,30 +373,15 @@ export function ExecuteWizardModal({
             }
             setExecutingRunStatus(ExecutionStepStatus.failed)
         }
-    }, [address, refreshRun, runId, runWalletAddress])
+    }, [address, refreshRun, runFeeTokenAddress, runId, runWalletAddress, scheduled, useAccessKey, useConcurrentTx, validAfter, validBefore])
 
-    const handleConnectWallet = useCallback(async () => {
-        if (!webAuthnConnector) {
-            setWalletConnectStatus(ExecutionStepStatus.failed)
-            return
-        }
-        if (connect.isPending) return
-        setWalletConnectStatus(ExecutionStepStatus.active)
-        try {
-            await connect.mutateAsync({
-                connector: webAuthnConnector,
-                capabilities: { selectAccount: true, type: 'sign-in' },
-            })
-            setWalletConnectStatus(ExecutionStepStatus.success)
-        } catch (error) {
-            console.error(error)
-            setWalletConnectStatus(ExecutionStepStatus.failed)
-        }
-    }, [connect, webAuthnConnector])
-
-    const handleRetryWalletConnect = useCallback(() => {
-        setWalletConnectStatus(ExecutionStepStatus.pending)
-    }, [])
+    const handleStartExecution = useCallback(() => {
+        setIsOptionsExpanded(false)
+        setPhase(ExecuteWizardPhase.Executing)
+        setTimeout(() => {
+            handleExecuteRun()
+        }, 0)
+    }, [handleExecuteRun])
 
     const handleRetryExecuteRun = useCallback(() => {
         setExecutingRunFailureReason(null)
@@ -326,25 +408,6 @@ export function ExecuteWizardModal({
         await refreshRun()
         setIsRefreshing(false)
     }, [refreshRun])
-
-    useEffect(() => {
-        if (wizardMode === 'resume') return
-        if (walletConnectStatus !== ExecutionStepStatus.success) return
-        if (executingRunStatus !== ExecutionStepStatus.pending) return
-        if (connection.status !== 'connected' || !address) return
-        setTimeout(() => {
-            handleExecuteRun()
-        }, 0)
-    }, [wizardMode, address, connection.status, executingRunStatus, handleExecuteRun, walletConnectStatus])
-
-    useEffect(() => {
-        if (!open) return
-        if (walletConnectStatus !== ExecutionStepStatus.pending) return
-        if (connection.status !== 'connected' || !address) return
-        setTimeout(() => {
-            setWalletConnectStatus(ExecutionStepStatus.success)
-        }, 0)
-    }, [address, connection.status, open, walletConnectStatus])
 
     useEffect(() => {
         if (executingRunStatus !== ExecutionStepStatus.success) return
@@ -384,7 +447,6 @@ export function ExecuteWizardModal({
         }
         setTimeout(() => {
             setExecutingRunFailureReason(null)
-            setWalletConnectStatus(ExecutionStepStatus.success)
             setExecutingRunStatus(ExecutionStepStatus.success)
             setExecutingTransactionStatus(ExecutionStepStatus.success)
             setSubmittingTxHashStatus(ExecutionStepStatus.success)
@@ -398,6 +460,7 @@ export function ExecuteWizardModal({
         }
         if (wizardMode !== 'fresh') {
             setTimeout(() => {
+                setPhase(ExecuteWizardPhase.Executing)
                 setExecutingRunStatus(ExecutionStepStatus.success)
             }, 0)
             return
@@ -408,15 +471,13 @@ export function ExecuteWizardModal({
 
         hasInitializedFreshRef.current = true
         setTimeout(() => {
+            setPhase(ExecuteWizardPhase.Config)
+            setIsOptionsExpanded(true)
             setIsPaused(false)
             submittedTxHashRef.current = null
             hasBroadcastedTxRef.current = false
             enteredExecutingTransactionRef.current = false
             pauseFlagInitializedRef.current = true
-
-            const isConnected = connection.status === 'connected' && !!address
-            console.log('isConnected', isConnected)
-            setWalletConnectStatus(isConnected ? ExecutionStepStatus.success : ExecutionStepStatus.pending)
 
             setExecutingRunStatus(ExecutionStepStatus.pending)
             setExecutingTransactionStatus(ExecutionStepStatus.pending)
@@ -458,6 +519,91 @@ export function ExecuteWizardModal({
         }
     }, [allSuccess, handleSuccessfulClose, open])
 
+    const renderExecutionOptions = (readOnly: boolean, showHeader: boolean) => (
+        <div>
+            {showHeader ? (
+                <>
+                    <h2 className="text-[13px] font-semibold text-foreground tempo-mono">Execution Options</h2>
+                    <div className="mt-2 text-[12px] tempo-muted">
+                        Review the execution options below, then start the run.
+                    </div>
+                </>
+            ) : null}
+            <div className="mt-4 pt-1 flex flex-col gap-2">
+                <div className="flex items-center justify-between gap-4">
+                    <div className="text-[11px] tempo-muted uppercase tracking-wider">Scheduled Transactions</div>
+                    <Switch
+                        checked={useScheduledTx}
+                        onCheckedChange={onUseScheduledTxChange}
+                        disabled={readOnly || !canToggleExecutionOptionsByRole || !canUseScheduledTxCapability}
+                        aria-label="Toggle scheduled transactions"
+                    />
+                </div>
+                {useScheduledTx ? (
+                    <div className="mt-1 pt-2">
+                        <div className="flex justify-end">
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-y-3 md:gap-x-8 w-fit">
+                                <div>
+                                    <div className="text-[8px] tempo-muted/80 uppercase tracking-[0.14em] tempo-mono">Execute After</div>
+                                    <Input
+                                        type="datetime-local"
+                                        value={scheduledValidAfterInput}
+                                        onChange={(event) => onScheduledValidAfterInputChange(event.target.value)}
+                                        className="tempo-datetime-compact w-[144px] h-6 mt-1 !text-[11px] md:!text-[11px] tempo-mono shadow-none bg-transparent border-0 rounded-none px-0 focus-visible:ring-0 focus-visible:outline-none"
+                                        disabled={readOnly || !canToggleExecutionOptionsByRole || !canUseScheduledTxCapability}
+                                    />
+                                </div>
+                                <div>
+                                    <div className="text-[8px] tempo-muted/80 uppercase tracking-[0.14em] tempo-mono">Expire At</div>
+                                    <Input
+                                        type="datetime-local"
+                                        value={scheduledValidBeforeInput}
+                                        onChange={(event) => onScheduledValidBeforeInputChange(event.target.value)}
+                                        className="tempo-datetime-compact w-[144px] h-6 mt-1 !text-[11px] md:!text-[11px] tempo-mono shadow-none bg-transparent border-0 rounded-none px-0 focus-visible:ring-0 focus-visible:outline-none"
+                                        disabled={readOnly || !canToggleExecutionOptionsByRole || !canUseScheduledTxCapability}
+                                    />
+                                </div>
+                            </div>
+                        </div>
+                        <div className="mt-1 text-right text-[10px] tempo-muted">
+                            Local time: {localTimezoneLabel}
+                        </div>
+                        {scheduledWindowError ? (
+                            <div className="mt-1 text-right text-[10px] text-destructive">{scheduledWindowError}</div>
+                        ) : null}
+                    </div>
+                ) : null}
+                <div className="flex items-center justify-between gap-4">
+                    <div className="text-[11px] tempo-muted uppercase tracking-wider">Concurrent Transactions</div>
+                    <Switch
+                        checked={useConcurrentTx}
+                        onCheckedChange={onUseConcurrentTxChange}
+                        disabled={readOnly || !canToggleExecutionOptionsByRole || !canUseConcurrentTxCapability}
+                        aria-label="Toggle concurrent transactions"
+                    />
+                </div>
+                <div className="flex items-center justify-between gap-4">
+                    <div className="text-[11px] tempo-muted uppercase tracking-wider">Use Access Key</div>
+                    <Switch
+                        checked={useAccessKey}
+                        onCheckedChange={onUseAccessKeyChange}
+                        disabled={readOnly || !canToggleUseAccessKey || isAccessKeyLoading}
+                        aria-label="Toggle use access key"
+                    />
+                </div>
+                <div className="flex items-center justify-between gap-4">
+                    <div className="text-[11px] tempo-muted uppercase tracking-wider">Use Custom Fee Token</div>
+                    <Switch
+                        checked={useCustomFeeToken}
+                        onCheckedChange={onUseCustomFeeTokenChange}
+                        disabled={readOnly || !canToggleExecutionOptionsByRole || !canUseCustomFeeTokenCapability}
+                        aria-label="Toggle custom fee token"
+                    />
+                </div>
+            </div>
+        </div>
+    )
+
     return (
         <Dialog
             open={open}
@@ -479,161 +625,177 @@ export function ExecuteWizardModal({
                     <CardHeader className="px-6">
                         <CardTitle className="tempo-text-card-title">Execute Run</CardTitle>
                         <CardDescription className="tempo-text-body">
-                            Complete each step to execute this run.
+                            {wizardMode === 'fresh' && phase === ExecuteWizardPhase.Config
+                                ? 'Review the execution setup, then start the run.'
+                                : 'Complete each step to execute this run.'}
                         </CardDescription>
                     </CardHeader>
                     <CardContent className="px-6 pt-6 tempo-t-border rounded-t-xl">
+                        {wizardMode === 'fresh' && phase === ExecuteWizardPhase.Config ? (
+                            <div className="space-y-5">
+                                {renderExecutionOptions(false, true)}
+                            </div>
+                        ) : (
                         <div>
-                            {executionSteps.map((step, index) => {
-                                const status = getStepStatus(step.key)
-                                const isActive = status === ExecutionStepStatus.active
-                                const isSuccess = status === ExecutionStepStatus.success
-                                const isFailed = status === ExecutionStepStatus.failed
-                                const isPending = status === ExecutionStepStatus.pending
-                                const resolvedFailedMessage = step.key === ExecutionStepKeys.ExecutingRun
-                                    && isFailed
-                                    && executingRunFailureReason === 'wallet_mismatch'
-                                    ? 'Connected wallet does not match run wallet'
-                                    : step.failedMessage
-                                const statusLabel = isFailed
-                                    ? "Failed"
-                                    : isSuccess
-                                        ? "Completed"
-                                        : isActive
-                                            ? "In progress"
-                                            : "Pending"
+                            {wizardMode === 'fresh' ? (
+                                <div className="mb-6">
+                                    <button
+                                        type="button"
+                                        onClick={() => setIsOptionsExpanded((prev) => !prev)}
+                                        className="flex w-full items-center justify-between text-left cursor-pointer"
+                                    >
+                                        <div className="text-[13px] font-semibold text-foreground tempo-mono">Execution Options</div>
+                                        {isOptionsExpanded ? (
+                                            <ChevronDown className="h-4 w-4 text-muted-foreground" />
+                                        ) : (
+                                            <ChevronRight className="h-4 w-4 text-muted-foreground" />
+                                        )}
+                                    </button>
+                                    {isOptionsExpanded ? (
+                                        <div className="mt-4">
+                                            {renderExecutionOptions(true, false)}
+                                        </div>
+                                    ) : null}
+                                </div>
+                            ) : null}
+                            <div className="-mx-6 px-6 pt-6 tempo-t-border rounded-t-xl">
+                                {executionSteps.map((step, index) => {
+                                    const status = getStepStatus(step.key)
+                                    const isActive = status === ExecutionStepStatus.active
+                                    const isSuccess = status === ExecutionStepStatus.success
+                                    const isFailed = status === ExecutionStepStatus.failed
+                                    const resolvedFailedMessage = step.key === ExecutionStepKeys.ExecutingRun
+                                        && isFailed
+                                        && executingRunFailureReason === 'wallet_mismatch'
+                                        ? 'Connected wallet does not match run wallet'
+                                        : step.failedMessage
+                                    const statusLabel = isFailed
+                                        ? "Failed"
+                                        : isSuccess
+                                            ? "Completed"
+                                            : isActive
+                                                ? "In progress"
+                                                : "Pending"
 
-                                const statusLabelClass = isFailed
-                                    ? "tempo-status-error"
-                                    : isSuccess
-                                        ? "tempo-status-success"
-                                        : isActive
-                                            ? "text-[var(--tempo-fg)]"
-                                            : "tempo-muted"
+                                    const statusLabelClass = isFailed
+                                        ? "tempo-status-error"
+                                        : isSuccess
+                                            ? "tempo-status-success"
+                                            : isActive
+                                                ? "text-[var(--tempo-fg)]"
+                                                : "tempo-muted"
 
-                                return (
-                                    <div key={step.key} className="">
-                                        <div className="flex flex-col gap-2 md:flex-row md:items-start md:justify-between">
-                                            <div className="space-y-1">
-                                                <div className="text-[13px] font-semibold text-[var(--tempo-fg)]">
-                                                    {index + 1}. {step.title}
-                                                </div>
-                                                <div className="text-[12px] tempo-muted mt-2">
-                                                    {step.description}
-                                                </div>
-                                                {isFailed && (
-                                                    <div className="text-[11px] tempo-status-error tempo-mono">
-                                                        {resolvedFailedMessage}
+                                    return (
+                                        <div key={step.key} className="">
+                                            <div className="flex flex-col gap-2 md:flex-row md:items-start md:justify-between">
+                                                <div className="space-y-1">
+                                                    <div className="text-[13px] font-semibold text-[var(--tempo-fg)]">
+                                                        {index + 1}. {step.title}
                                                     </div>
-                                                )}
-                                            </div>
+                                                    <div className="text-[12px] tempo-muted mt-2">
+                                                        {step.description}
+                                                    </div>
+                                                    {isFailed && (
+                                                        <div className="text-[11px] tempo-status-error tempo-mono">
+                                                            {resolvedFailedMessage}
+                                                        </div>
+                                                    )}
+                                                </div>
                                             <div className={`text-[12px] font-medium whitespace-nowrap ${statusLabelClass}`}>
                                                 {statusLabel}
                                                 {isActive && <span className="tempo-ellipsis" aria-hidden />}
                                             </div>
                                         </div>
-                                        {step.key === ExecutionStepKeys.ExecutingTransaction
-                                            && isPaused
-                                            && executingTransactionStatus === ExecutionStepStatus.pending && (
-                                                <div className="text-[11px] tempo-muted tempo-mono">
-                                                    You may refresh to wait for reconciliation, or manually submit the transaction if it has not been sent.
-                                                </div>
-                                            )}
-                                        {step.key === ExecutionStepKeys.WalletConnect && (isPending || isActive) && (
-                                            <div className="mt-3 space-y-3">
-                                                <Button
-                                                    variant="outline"
-                                                    onClick={handleConnectWallet}
-                                                    disabled={isRefreshing || isActive}
-                                                    size="sm"
-                                                    className="tempo-btn-secondary cursor-pointer"
-                                                >
-                                                    {(isRefreshing || isActive) && (
-                                                        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                                                    )}
-                                                    {isActive ? step.activeMessage : step.pendingMessage}
-                                                </Button>
-                                            </div>
-                                        )}
-                                        {step.key === ExecutionStepKeys.WalletConnect && isFailed && (
-                                            <div className="mt-3 space-y-3">
-                                                <Button onClick={handleRetryWalletConnect} disabled={isRefreshing || isActive} size="sm" className="tempo-btn-secondary cursor-pointer">
-                                                    {(isRefreshing || isActive) && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                                                    {isActive ? step.activeMessage : 'Retry'}
-                                                </Button>
-                                            </div>
-                                        )}
-                                        {step.key === ExecutionStepKeys.ExecutingRun && isFailed && (
-                                            <div className="mt-3 space-y-3">
-                                                {executeRunErrorMessage && (
-                                                    <div className="mb-2 text-[11px] tempo-status-error tempo-mono">
-                                                        {executeRunErrorMessage}
+                                            {step.key === ExecutionStepKeys.ExecutingTransaction
+                                                && isPaused
+                                                && executingTransactionStatus === ExecutionStepStatus.pending && (
+                                                    <div className="text-[11px] tempo-muted tempo-mono">
+                                                        You may refresh to wait for reconciliation, or manually submit the transaction if it has not been sent.
                                                     </div>
                                                 )}
-                                                <Button onClick={handleRetryExecuteRun} disabled={isRefreshing || isActive} size="sm" className="tempo-btn-secondary cursor-pointer">
-                                                    {(isRefreshing || isActive) && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                                                    {isActive ? step.activeMessage : 'Retry'}
-                                                </Button>
-                                            </div>
-                                        )}
-                                        {step.key === ExecutionStepKeys.ExecutingTransaction
-                                            && isPaused
-                                            && executingTransactionStatus === ExecutionStepStatus.pending && (
+                                            {step.key === ExecutionStepKeys.ExecutingRun && isFailed && (
                                                 <div className="mt-3 space-y-3">
-                                                    <div className="flex flex-wrap gap-2">
-                                                        {showSendConfirm ? (
-                                                            <>
-                                                                <Button variant="outline" onClick={() => setShowSendConfirm(false)} disabled={isRefreshing || isActive} size="sm" className="tempo-btn-secondary cursor-pointer">
-                                                                    Cancel
-                                                                </Button>
-                                                                <Button
-                                                                    onClick={() => {
-                                                                        enteredExecutingTransactionRef.current = true
-                                                                        setShowSendConfirm(false)
-                                                                        handleSubmitTransaction()
-                                                                    }}
-                                                                    disabled={isRefreshing || isActive}
-                                                                    size="sm"
-                                                                    className="tempo-btn-primary cursor-pointer"
-                                                                >
-                                                                    {isActive && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                                                                    {isActive ? step.activeMessage : 'Confirm send'}
-                                                                </Button>
-                                                            </>
-                                                        ) : (
-                                                            <Button onClick={() => setShowSendConfirm(true)} disabled={isRefreshing || isActive} size="sm" className="tempo-btn-primary cursor-pointer">
-                                                                Send transaction
-                                                            </Button>
-                                                        )}
-                                                    </div>
+                                                    {executeRunErrorMessage && (
+                                                        <div className="mb-2 text-[11px] tempo-status-error tempo-mono">
+                                                            {executeRunErrorMessage}
+                                                        </div>
+                                                    )}
+                                                    <Button onClick={handleRetryExecuteRun} disabled={isRefreshing || isActive} size="sm" className="tempo-btn-secondary cursor-pointer">
+                                                        {(isRefreshing || isActive) && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                                                        {isActive ? step.activeMessage : 'Retry'}
+                                                    </Button>
                                                 </div>
                                             )}
-                                        {step.key === ExecutionStepKeys.ExecutingTransaction && isFailed && (
-                                            <div className="mt-3 space-y-3">
-                                                <Button onClick={handleRetryExecutingTransaction} disabled={isRefreshing || isActive} size="sm" className="tempo-btn-secondary cursor-pointer">
-                                                    {(isRefreshing || isActive) && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                                                    {isActive ? step.activeMessage : 'Retry'}
-                                                </Button>
-                                            </div>
-                                        )}
-                                        {step.key === ExecutionStepKeys.SubmittingTransactionHash && isFailed && (
-                                            <div className="mt-3 space-y-3">
-                                                <Button onClick={handleRetrySubmittingTxHash} disabled={isRefreshing || isActive} size="sm" className="tempo-btn-secondary cursor-pointer">
-                                                    {(isRefreshing || isActive) && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                                                    {isActive ? step.activeMessage : 'Retry'}
-                                                </Button>
-                                            </div>
-                                        )}
-                                        {index < executionSteps.length - 1 && (
-                                            <div className="my-6 -mx-6 tempo-divider-dashed" />
-                                        )}
-                                    </div>
-                                )
-                            })}
+                                            {step.key === ExecutionStepKeys.ExecutingTransaction
+                                                && isPaused
+                                                && executingTransactionStatus === ExecutionStepStatus.pending && (
+                                                    <div className="mt-3 space-y-3">
+                                                        <div className="flex flex-wrap gap-2">
+                                                            {showSendConfirm ? (
+                                                                <>
+                                                                    <Button variant="outline" onClick={() => setShowSendConfirm(false)} disabled={isRefreshing || isActive} size="sm" className="tempo-btn-secondary cursor-pointer">
+                                                                        Cancel
+                                                                    </Button>
+                                                                    <Button
+                                                                        onClick={() => {
+                                                                            enteredExecutingTransactionRef.current = true
+                                                                            setShowSendConfirm(false)
+                                                                            handleSubmitTransaction()
+                                                                        }}
+                                                                        disabled={isRefreshing || isActive}
+                                                                        size="sm"
+                                                                        className="tempo-btn-primary cursor-pointer"
+                                                                    >
+                                                                        {isActive && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                                                                        {isActive ? step.activeMessage : 'Confirm send'}
+                                                                    </Button>
+                                                                </>
+                                                            ) : (
+                                                                <Button onClick={() => setShowSendConfirm(true)} disabled={isRefreshing || isActive} size="sm" className="tempo-btn-primary cursor-pointer">
+                                                                    Send transaction
+                                                                </Button>
+                                                            )}
+                                                        </div>
+                                                    </div>
+                                                )}
+                                            {step.key === ExecutionStepKeys.ExecutingTransaction && isFailed && (
+                                                <div className="mt-3 space-y-3">
+                                                    <Button onClick={handleRetryExecutingTransaction} disabled={isRefreshing || isActive} size="sm" className="tempo-btn-secondary cursor-pointer">
+                                                        {(isRefreshing || isActive) && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                                                        {isActive ? step.activeMessage : 'Retry'}
+                                                    </Button>
+                                                </div>
+                                            )}
+                                            {step.key === ExecutionStepKeys.SubmittingTransactionHash && isFailed && (
+                                                <div className="mt-3 space-y-3">
+                                                    <Button onClick={handleRetrySubmittingTxHash} disabled={isRefreshing || isActive} size="sm" className="tempo-btn-secondary cursor-pointer">
+                                                        {(isRefreshing || isActive) && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                                                        {isActive ? step.activeMessage : 'Retry'}
+                                                    </Button>
+                                                </div>
+                                            )}
+                                            {index < executionSteps.length - 1 && (
+                                                <div className="my-6 -mx-6 tempo-divider-dashed" />
+                                            )}
+                                        </div>
+                                    )
+                                })}
+                            </div>
                         </div>
+                        )}
                     </CardContent>
                     <CardFooter className="tempo-t-border rounded-t-xl px-6 pt-6">
                         <div className="flex flex-row gap-2 w-full justify-end">
+                            {wizardMode === 'fresh' && phase === ExecuteWizardPhase.Config && (
+                                <Button
+                                    onClick={handleStartExecution}
+                                    disabled={connection.status !== 'connected' || !address || isRefreshing}
+                                    size="sm"
+                                    className="tempo-btn-primary cursor-pointer"
+                                >
+                                    Start
+                                </Button>
+                            )}
                             {shouldShowRefreshStatus && (
                                 <Button variant="outline" onClick={handleRefreshStatus} disabled={isRefreshing} size="sm" className="tempo-btn-secondary cursor-pointer">
                                     {isRefreshing && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}

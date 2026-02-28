@@ -18,6 +18,7 @@ export interface Run {
 
     chainId: number
     walletAddress?: string | null
+    feeTokenAddress?: string | null
     tokenSymbol: string
     tokenAddress: string
     tokenDecimals: number
@@ -45,6 +46,7 @@ export interface Item {
     id: string
     runId: string
     itemIndex: number
+    txSequence: number
     payeeLabel?: string
     payeeAddress: string
     amount: string
@@ -76,10 +78,13 @@ export interface CreateRunPayload {
 
 export interface ExecuteRunPayload {
     walletAddress: string
+    feeTokenAddress: string
     scheduled?: boolean
     validAfter?: number
     validBefore?: number
-    timezone?: string
+    concurrent?: boolean
+    useAccessKey?: boolean
+    accessKeyAddress?: string
 }
 
 export interface ListRunsResponse {
