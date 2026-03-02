@@ -27,9 +27,18 @@ export interface Run {
     status: PayrollRunStatus
     itemCount?: number
     totalAmount?: string
+    lastTxSequence?: number | null
+    transactionSnapshots?: RunTransactionSnapshot[]
 
     createdAt: string
     updatedAt: string
+}
+
+export interface RunTransactionSnapshot {
+    txSequence: number
+    txHash: string | null
+    status: 'submitted' | 'confirmed' | 'failed' | null
+    latestScheduledTxRequestStatus: 'pending' | 'submitted' | 'failed' | null
 }
 
 export interface SupportedToken {
@@ -159,6 +168,7 @@ export enum PayrollRunStatus {
     EXECUTING = 'executing',
     SUBMITTED = 'submitted',
     SETTLED = 'settled',
+    PARTIAL_FAILED = 'partial_failed',
     FAILED = 'failed'
 }
 

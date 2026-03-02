@@ -6,6 +6,7 @@ import { Layout } from "@/components/layout/layout"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { ExecuteWizardModal } from "@/components/execute/execute-wizard-modal"
+import { ExecuteResumeModal } from "@/components/execute/execute-resume-modal"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import {
     getRun,
@@ -162,7 +163,11 @@ export default function RunDetailPage() {
         && !isRemoveItemModalOpen
         && !isItemMutating
     const canExecute = run?.status === PayrollRunStatus.READY && canExecuteRun
-    const canContinue = run?.status === PayrollRunStatus.EXECUTING && !hasEverSubmitted && canExecuteRun
+    const canContinue = (
+        run?.status === PayrollRunStatus.EXECUTING
+        || run?.status === PayrollRunStatus.PARTIAL_FAILED
+        || run?.status === PayrollRunStatus.FAILED
+    ) && canExecuteRun
     const canCancel = run?.status === PayrollRunStatus.EXECUTING && !hasEverSubmitted && canExecuteRun
     const canReinspect = run?.status === PayrollRunStatus.FAILED && hasEverSubmitted && canExecuteRun
     const canReexecute = run?.status === PayrollRunStatus.FAILED && !hasEverSubmitted && !hasDraftToExecuting && canExecuteRun
@@ -1032,10 +1037,10 @@ export default function RunDetailPage() {
                                             {isPreparingExecution ? (
                                                 <>
                                                     <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                                                    Resuming...
+                                                    Opening resume...
                                                 </>
                                             ) : (
-                                                "Continue"
+                                                "Resume"
                                             )}
                                         </Button>
                                     </>
@@ -1489,20 +1494,35 @@ export default function RunDetailPage() {
             />
 
             <ExecuteWizardModal
-                open={isExecutionModalOpen && !!executionWalletAddress}
+                open={isExecutionModalOpen && wizardMode === 'fresh' && !!executionWalletAddress}
                 onOpenChange={(open) => {
                     setIsExecutionModalOpen(open)
                     if (!open) setExecutionItems([])
                 }}
-                wizardMode={wizardMode}
                 runId={runId}
                 runIndex={run?.runIndex ?? 0}
                 runStatus={run?.status as PayrollRunStatus}
+                runWalletAddress={executionWalletAddress as Address}
+                runFeeTokenAddress={(run?.feeTokenAddress as Address | null | undefined) ?? null}
+                runTokenAddress={run?.tokenAddress as Address}
+                runTokenDecimals={run?.tokenDecimals ?? 6}
+                items={executionItems.length > 0 ? executionItems : items}
+                refreshRun={refreshRunData}
+            />
+            <ExecuteResumeModal
+                open={isExecutionModalOpen && wizardMode === 'resume' && !!executionWalletAddress}
+                onOpenChange={(open) => {
+                    setIsExecutionModalOpen(open)
+                    if (!open) setExecutionItems([])
+                }}
+                runId={runId}
+                runIndex={run?.runIndex ?? 0}
                 runMetadata={run?.metadata}
                 runWalletAddress={executionWalletAddress as Address}
                 runFeeTokenAddress={(run?.feeTokenAddress as Address | null | undefined) ?? null}
                 runTokenAddress={run?.tokenAddress as Address}
                 runTokenDecimals={run?.tokenDecimals ?? 6}
+                runTransactionSnapshots={run?.transactionSnapshots}
                 items={executionItems.length > 0 ? executionItems : items}
                 refreshRun={refreshRunData}
             />

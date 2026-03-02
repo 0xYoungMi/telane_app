@@ -85,11 +85,9 @@ const executionSteps: ExecutionStep[] = [
 export type ExecuteWizardModalProps = {
     open: boolean
     onOpenChange: (open: boolean) => void
-    wizardMode: 'fresh' | 'resume'
     runId: string
     runIndex: number
     runStatus: PayrollRunStatus
-    runMetadata?: Record<string, unknown> | null
     runWalletAddress: Address
     runFeeTokenAddress?: Address | null
     runTokenAddress: Address
@@ -102,11 +100,9 @@ export type ExecuteWizardModalProps = {
 export function ExecuteWizardModal({
     open,
     onOpenChange,
-    wizardMode,
     runId,
     runIndex,
     runStatus,
-    runMetadata,
     runWalletAddress,
     runFeeTokenAddress,
     runTokenAddress,
@@ -168,12 +164,8 @@ export function ExecuteWizardModal({
     const [processingTotalCount, setProcessingTotalCount] = useState(0)
     const [processingBroadcastedCount, setProcessingBroadcastedCount] = useState(0)
     const [processingFailedCount, setProcessingFailedCount] = useState(0)
-    const [phase, setPhase] = useState<ExecuteWizardPhase>(
-        wizardMode === 'fresh' ? ExecuteWizardPhase.Config : ExecuteWizardPhase.Executing,
-    )
-    const [isOptionsExpanded, setIsOptionsExpanded] = useState(
-        wizardMode === 'fresh' ? true : false,
-    )
+    const [phase, setPhase] = useState<ExecuteWizardPhase>(ExecuteWizardPhase.Config)
+    const [isOptionsExpanded, setIsOptionsExpanded] = useState(true)
     const [executingRunFailureReason, setExecutingRunFailureReason] = useState<'wallet_mismatch' | null>(null)
     const [executeRunErrorMessage, setExecuteRunErrorMessage] = useState<string | null>(null)
     const broadcastedSequencesRef = useRef<Set<number>>(new Set())
@@ -187,6 +179,7 @@ export function ExecuteWizardModal({
     const hasInitializedFreshRef = useRef(false)
     const [isRefreshing, setIsRefreshing] = useState(false)
     const canToggleUseAccessKey = canUseAccessKeyCapability && isConnected && Boolean(address)
+
     const nowDateTimeLocalInput = (() => {
         const now = new Date()
         return new Date(now.getTime() - now.getTimezoneOffset() * 60000)
@@ -232,9 +225,8 @@ export function ExecuteWizardModal({
     )
     const accessKeyWindowError = (() => {
         if (!useAccessKey) return null
-        const requiresExpiryInput =
-            wizardMode !== 'fresh' || isNewAccessKey || accessKeyOnchainExpiry === null
-        if (wizardMode === 'fresh' && !isNewAccessKey && accessKeyOnchainExpiry !== null) {
+        const requiresExpiryInput = isNewAccessKey || accessKeyOnchainExpiry === null
+        if (!isNewAccessKey && accessKeyOnchainExpiry !== null) {
             if (accessKeyOnchainExpiry <= BigInt(0)) {
                 return null
             }
@@ -267,8 +259,7 @@ export function ExecuteWizardModal({
             : "Access key expiry must be at or after the scheduled expiry."
     })()
     const requiresAccessKeyExpiryInput = useAccessKey && (
-        wizardMode !== 'fresh'
-        || isNewAccessKey
+        isNewAccessKey
         || accessKeyOnchainExpiry === null
     )
     const isAccessKeyConfigInvalid = useAccessKey && (
@@ -298,7 +289,6 @@ export function ExecuteWizardModal({
         : runTokenAmountRaw
     const accessKeyFeeTokenAmountRaw = isFeeTokenSameAsRunToken ? null : feeTokenBufferRaw
     const needsAccessKeyLimitUpdate = useAccessKey
-        && wizardMode === 'fresh'
         && !isNewAccessKey
         && accessKeyRemainingLimitRaw !== null
         && accessKeyRemainingLimitRaw < accessKeyTokenAmountRaw
@@ -521,78 +511,81 @@ export function ExecuteWizardModal({
             let accessKeyAccount:
                 | ReturnType<typeof Account.fromWebCryptoP256>
                 | null = null
+            const shouldUseAccessKeySigner = useAccessKey
 
             if (useAccessKey) {
                 accessKeyRecord = activeAccessKeyRecord ?? await getLatestAccessKeyByAccountAddress(address)
-                if (!accessKeyRecord?.keyPair || !accessKeyRecord.accessKeyAddress) {
-                    throw new Error('access key not found in IndexedDB')
-                }
-
-                if (!walletClient) {
-                    throw new Error('wallet client not available')
-                }
-
-                if (!isNewAccessKey && needsAccessKeyLimitUpdate) {
-                    const updateLimitData = encodeFunctionData({
-                        abi: Abis.accountKeychain,
-                        functionName: 'updateSpendingLimit',
-                        args: [
-                            accessKeyRecord.accessKeyAddress as Address,
-                            runTokenAddress as Address,
-                            accessKeyTokenAmountRaw,
-                        ],
-                    })
-
-                    const updateLimitPayload = {
-                        account: normalizedWalletAddress as Address,
-                        chain: tempoModerato,
-                        calls: [{ to: ACCOUNT_KEYCHAIN_PRECOMPILE, data: updateLimitData }],
-                        feeToken: effectiveFeeTokenAddress,
-                    } satisfies Parameters<NonNullable<typeof walletClient>['sendTransaction']>[0]
-
-                    const updateLimitHash = await walletClient.sendTransaction(updateLimitPayload)
-                    await publicClient.waitForTransactionReceipt({ hash: updateLimitHash })
-                    await new Promise((resolve) => setTimeout(resolve, 2000))
-                    setAccessKeyRemainingLimitRaw(accessKeyTokenAmountRaw)
-                }
-
-                if (isNewAccessKey) {
-                    if (!accessKeyExpiresAtInput) {
-                        throw new Error('access key expiry is required')
+                if (shouldUseAccessKeySigner) {
+                    if (!accessKeyRecord?.keyPair || !accessKeyRecord.accessKeyAddress) {
+                        throw new Error('access key not found in IndexedDB')
                     }
 
-                    const accessKeyExpiry = BigInt(Math.floor(new Date(accessKeyExpiresAtInput).getTime() / 1000))
-                    const authorizeKeyData = encodeFunctionData({
-                        abi: Abis.accountKeychain,
-                        functionName: 'authorizeKey',
-                        args: [
-                            accessKeyRecord.accessKeyAddress as Address,
-                            1,
-                            accessKeyExpiry,
-                            true,
-                            [{ token: runTokenAddress as Address, amount: accessKeyTokenAmountRaw }],
-                        ],
-                    })
+                    if (!walletClient) {
+                        throw new Error('wallet client not available')
+                    }
 
-                    const authorizeKeyPayload = {
-                        account: normalizedWalletAddress as Address,
-                        chain: tempoModerato,
-                        calls: [{ to: ACCOUNT_KEYCHAIN_PRECOMPILE, data: authorizeKeyData }],
-                        feeToken: effectiveFeeTokenAddress,
-                    } satisfies Parameters<NonNullable<typeof walletClient>['sendTransaction']>[0]
+                    if (!isNewAccessKey && needsAccessKeyLimitUpdate) {
+                        const updateLimitData = encodeFunctionData({
+                            abi: Abis.accountKeychain,
+                            functionName: 'updateSpendingLimit',
+                            args: [
+                                accessKeyRecord.accessKeyAddress as Address,
+                                runTokenAddress as Address,
+                                accessKeyTokenAmountRaw,
+                            ],
+                        })
 
-                    const authorizeKeyHash = await walletClient.sendTransaction(authorizeKeyPayload)
-                    await publicClient.waitForTransactionReceipt({ hash: authorizeKeyHash })
-                    await new Promise((resolve) => setTimeout(resolve, 2000))
-                    setIsNewAccessKey(false)
-                    setAccessKeyOnchainExpiry(accessKeyExpiry)
-                    setAccessKeyRemainingLimitRaw(accessKeyTokenAmountRaw)
+                        const updateLimitPayload = {
+                            account: normalizedWalletAddress as Address,
+                            chain: tempoModerato,
+                            calls: [{ to: ACCOUNT_KEYCHAIN_PRECOMPILE, data: updateLimitData }],
+                            feeToken: effectiveFeeTokenAddress,
+                        } satisfies Parameters<NonNullable<typeof walletClient>['sendTransaction']>[0]
+
+                        const updateLimitHash = await walletClient.sendTransaction(updateLimitPayload)
+                        await publicClient.waitForTransactionReceipt({ hash: updateLimitHash })
+                        await new Promise((resolve) => setTimeout(resolve, 2000))
+                        setAccessKeyRemainingLimitRaw(accessKeyTokenAmountRaw)
+                    }
+
+                    if (isNewAccessKey) {
+                        if (!accessKeyExpiresAtInput) {
+                            throw new Error('access key expiry is required')
+                        }
+
+                        const accessKeyExpiry = BigInt(Math.floor(new Date(accessKeyExpiresAtInput).getTime() / 1000))
+                        const authorizeKeyData = encodeFunctionData({
+                            abi: Abis.accountKeychain,
+                            functionName: 'authorizeKey',
+                            args: [
+                                accessKeyRecord.accessKeyAddress as Address,
+                                1,
+                                accessKeyExpiry,
+                                true,
+                                [{ token: runTokenAddress as Address, amount: accessKeyTokenAmountRaw }],
+                            ],
+                        })
+
+                        const authorizeKeyPayload = {
+                            account: normalizedWalletAddress as Address,
+                            chain: tempoModerato,
+                            calls: [{ to: ACCOUNT_KEYCHAIN_PRECOMPILE, data: authorizeKeyData }],
+                            feeToken: effectiveFeeTokenAddress,
+                        } satisfies Parameters<NonNullable<typeof walletClient>['sendTransaction']>[0]
+
+                        const authorizeKeyHash = await walletClient.sendTransaction(authorizeKeyPayload)
+                        await publicClient.waitForTransactionReceipt({ hash: authorizeKeyHash })
+                        await new Promise((resolve) => setTimeout(resolve, 2000))
+                        setIsNewAccessKey(false)
+                        setAccessKeyOnchainExpiry(accessKeyExpiry)
+                        setAccessKeyRemainingLimitRaw(accessKeyTokenAmountRaw)
+                    }
+
+                    accessKeyAccount = Account.fromWebCryptoP256(
+                        accessKeyRecord.keyPair as Awaited<ReturnType<typeof WebCryptoP256.createKeyPair>>,
+                        { access: address as Address },
+                    )
                 }
-
-                accessKeyAccount = Account.fromWebCryptoP256(
-                    accessKeyRecord.keyPair as Awaited<ReturnType<typeof WebCryptoP256.createKeyPair>>,
-                    { access: address as Address },
-                )
             }
 
             const groupedItems = new Map<number, Item[]>()
@@ -610,6 +603,7 @@ export function ExecuteWizardModal({
             const sequencesToProcess = nextProcessingMode === 'direct'
                 ? sequences.filter((txSequence) => !broadcastedSequencesRef.current.has(txSequence))
                 : sequences
+
             setProcessingMode(nextProcessingMode)
             setProcessingTotalCount(sequences.length)
             setProcessingBroadcastedCount(broadcastedSequencesRef.current.size)
@@ -618,11 +612,11 @@ export function ExecuteWizardModal({
 
             if (sequencesToProcess.length === 0) {
                 if (nextProcessingMode === 'direct') {
-                    setProcessingStatusText(`${broadcastedSequencesRef.current.size} / ${sequences.length} broadcasted`)
+                    setProcessingStatusText(`${broadcastedSequencesRef.current.size} / ${sequencesToProcess.length} broadcasted`)
                 } else {
                     setProcessingStatusText('Submitting to backend...')
+                    setExecutingTransactionStatus(ExecutionStepStatus.success)
                 }
-                setExecutingTransactionStatus(ExecutionStepStatus.success)
                 return
             }
 
@@ -632,7 +626,7 @@ export function ExecuteWizardModal({
                 nonce: bigint
                 serializedTransaction: Hex
             }> = []
-            const signerMode = useAccessKey ? 'access-key' : 'wallet'
+            const signerMode = shouldUseAccessKeySigner ? 'access-key' : 'wallet'
             const runIndexBig = BigInt(runIndex)
             if (runIndexBig <= BigInt(0)) {
                 throw new Error('run index is invalid')
@@ -645,7 +639,7 @@ export function ExecuteWizardModal({
                     ? `Signing ${sequencesToProcess.length} transactions...`
                     : useConcurrentTx
                         ? `Signing ${sequencesToProcess.length} transactions...`
-                        : `Processing tx ${broadcastedSequencesRef.current.size + 1} of ${sequences.length}`,
+                        : `Processing tx ${broadcastedSequencesRef.current.size + 1} of ${sequencesToProcess.length}`,
             )
 
             for (const txSequence of sequencesToProcess) {
@@ -788,11 +782,11 @@ export function ExecuteWizardModal({
                 if (failedCount > 0) {
                     throw new Error('Some transactions failed to broadcast')
                 }
-                setProcessingStatusText(`${broadcastedSequencesRef.current.size} / ${sequences.length} broadcasted`)
+                setProcessingStatusText(`${broadcastedSequencesRef.current.size} / ${sequencesToProcess.length} broadcasted`)
             } else {
                 let currentBroadcastedCount = broadcastedSequencesRef.current.size
                 for (const entry of signedEntries) {
-                    setProcessingStatusText(`Processing tx ${currentBroadcastedCount + 1} of ${sequences.length}`)
+                    setProcessingStatusText(`Processing tx ${currentBroadcastedCount + 1} of ${sequencesToProcess.length}`)
                     let txHash: Hex
                     try {
                         txHash = await publicClient.sendRawTransaction({
@@ -812,7 +806,7 @@ export function ExecuteWizardModal({
                     setProcessingBroadcastedCount(currentBroadcastedCount)
                     submitBroadcastedTxInBackground(submittedEntry)
                 }
-                setProcessingStatusText(`${broadcastedSequencesRef.current.size} / ${sequences.length} broadcasted`)
+                setProcessingStatusText(`${broadcastedSequencesRef.current.size} / ${sequencesToProcess.length} broadcasted`)
             }
 
             setExecutingTransactionStatus(ExecutionStepStatus.success)
@@ -960,9 +954,7 @@ export function ExecuteWizardModal({
             setAccessKeyOnchainExpiry(null)
             setAccessKeyRemainingLimitRaw(null)
             setAccessKeyPreparationError(null)
-            if (wizardMode === 'fresh') {
-                setUseAccessKey(false)
-            }
+            setUseAccessKey(false)
             setIsAccessKeyLoading(false)
             return
         }
@@ -985,20 +977,17 @@ export function ExecuteWizardModal({
         return () => {
             active = false
         }
-    }, [address, isConnected, wizardMode])
+    }, [address, isConnected])
 
     useEffect(() => {
         if (!useAccessKey || !address || !isConnected) {
             return
         }
 
-        void loadAccessKeyState(address as Address, false, wizardMode === 'fresh')
-    }, [address, isConnected, loadAccessKeyState, useAccessKey, wizardMode])
+        void loadAccessKeyState(address as Address, false, true)
+    }, [address, isConnected, loadAccessKeyState, useAccessKey])
 
     useEffect(() => {
-        if (wizardMode !== 'fresh') {
-            return
-        }
         if (!useAccessKey) {
             return
         }
@@ -1032,47 +1021,34 @@ export function ExecuteWizardModal({
         scheduledValidBeforeInput,
         useAccessKey,
         useScheduledTx,
-        wizardMode,
     ])
 
     useEffect(() => {
-        if (wizardMode !== 'fresh') {
-            return
-        }
         if (!canUseCustomFeeTokenCapability) {
             setUseCustomFeeToken(false)
         }
-    }, [canUseCustomFeeTokenCapability, wizardMode])
+    }, [canUseCustomFeeTokenCapability])
 
     useEffect(() => {
-        if (wizardMode !== 'fresh') {
-            return
-        }
         const exists = systemSupportedFeeTokens.some(
             (token) => token.address.toLowerCase() === selectedCustomFeeTokenAddress.toLowerCase(),
         )
         if (!exists) {
             setSelectedCustomFeeTokenAddress(pathUsdAddress)
         }
-    }, [pathUsdAddress, selectedCustomFeeTokenAddress, systemSupportedFeeTokens, wizardMode])
+    }, [pathUsdAddress, selectedCustomFeeTokenAddress, systemSupportedFeeTokens])
 
     useEffect(() => {
-        if (wizardMode !== 'fresh') {
-            return
-        }
         if (!canUseConcurrentTxCapability) {
             setUseConcurrentTx(false)
         }
-    }, [canUseConcurrentTxCapability, wizardMode])
+    }, [canUseConcurrentTxCapability])
 
     useEffect(() => {
-        if (wizardMode !== 'fresh') {
-            return
-        }
         if (!canUseScheduledTxCapability) {
             setUseScheduledTx(false)
         }
-    }, [canUseScheduledTxCapability, wizardMode])
+    }, [canUseScheduledTxCapability])
 
     useEffect(() => {
         if (executingRunStatus !== ExecutionStepStatus.success) return
@@ -1114,49 +1090,6 @@ export function ExecuteWizardModal({
             hasInitializedFreshRef.current = false
             return
         }
-        if (wizardMode !== 'fresh') {
-            setTimeout(() => {
-                const metadata = (runMetadata ?? {}) as {
-                    scheduled?: { enabled?: boolean; validAfter?: number; validBefore?: number }
-                    concurrent?: { enabled?: boolean }
-                    accessKey?: { enabled?: boolean; expiresAt?: number }
-                }
-                const toLocalInputValue = (epochSeconds?: number) => {
-                    if (typeof epochSeconds !== 'number' || !Number.isFinite(epochSeconds)) return ""
-                    const date = new Date(epochSeconds * 1000)
-                    return new Date(date.getTime() - date.getTimezoneOffset() * 60000)
-                        .toISOString()
-                        .slice(0, 16)
-                }
-
-                setIsOptionsExpanded(true)
-                setUseScheduledTx(metadata.scheduled?.enabled === true)
-                setScheduledValidAfterInput(toLocalInputValue(metadata.scheduled?.validAfter))
-                setScheduledValidBeforeInput(toLocalInputValue(metadata.scheduled?.validBefore))
-                setUseConcurrentTx(metadata.concurrent?.enabled === true)
-                setUseAccessKey(metadata.accessKey?.enabled === true)
-                setAccessKeyExpiresAtInput(toLocalInputValue(metadata.accessKey?.expiresAt))
-                const feeTokenAddress = runFeeTokenAddress?.toLowerCase() as Address | undefined
-                setUseCustomFeeToken(
-                    Boolean(feeTokenAddress) && feeTokenAddress !== normalizedRunTokenAddress,
-                )
-                if (feeTokenAddress) {
-                    setSelectedCustomFeeTokenAddress(feeTokenAddress)
-                }
-                broadcastedSequencesRef.current = new Set()
-                failedSequencesRef.current = new Set()
-                enteredExecutingTransactionRef.current = false
-                setProcessingMode(metadata.scheduled?.enabled === true ? 'scheduled' : 'direct')
-                setProcessingStatusText(null)
-                setProcessingTotalCount(0)
-                setProcessingBroadcastedCount(0)
-                setProcessingFailedCount(0)
-                setPhase(ExecuteWizardPhase.Executing)
-                setExecutingRunStatus(ExecutionStepStatus.success)
-                setExecutingTransactionStatus(ExecutionStepStatus.pending)
-            }, 0)
-            return
-        }
         if (hasInitializedFreshRef.current) {
             return
         }
@@ -1189,7 +1122,7 @@ export function ExecuteWizardModal({
             setExecutingRunFailureReason(null)
             successCountdownRef.current = 3
         }, 0)
-    }, [defaultFeeTokenAddress, normalizedRunTokenAddress, open, runFeeTokenAddress, runMetadata, wizardMode])
+    }, [defaultFeeTokenAddress, normalizedRunTokenAddress, open, runFeeTokenAddress])
 
     useEffect(() => {
         if (!open || !allSuccess) {
@@ -1302,7 +1235,7 @@ export function ExecuteWizardModal({
                 </div>
                 {useAccessKey ? (
                     <div className="flex flex-col items-end gap-1 mb-1">
-                        {!readOnly && wizardMode === 'fresh' && !isNewAccessKey && activeAccessKeyRecord ? (
+                        {!readOnly && !isNewAccessKey && activeAccessKeyRecord ? (
                             <div className="w-[420px] flex justify-end mb-1">
                                 <Button
                                     type="button"
@@ -1336,7 +1269,7 @@ export function ExecuteWizardModal({
                                         min={nowDateTimeLocalInput}
                                         disabled={
                                             readOnly
-                                            || (wizardMode === 'fresh' && (!isNewAccessKey || useScheduledTx))
+                                            || (!isNewAccessKey || useScheduledTx)
                                             || !canToggleUseAccessKey
                                         }
                                     />
@@ -1350,7 +1283,7 @@ export function ExecuteWizardModal({
                                 {isFeeTokenSameAsRunToken ? " (includes 1 USD fee)" : ""}
                             </div>
                         </div>
-                        {wizardMode === 'fresh' && !isNewAccessKey && accessKeyRemainingLimitRaw !== null ? (
+                        {!isNewAccessKey && accessKeyRemainingLimitRaw !== null ? (
                             <div className="w-[420px] grid grid-cols-[184px_220px] items-center justify-end gap-x-3">
                                 <div className="text-[8px] text-right tempo-muted/80 uppercase tracking-[0.14em] tempo-mono whitespace-nowrap">Current Remaining Limit</div>
                                 <div className="w-[220px] text-[11px] text-foreground tempo-mono whitespace-nowrap text-right">
@@ -1474,43 +1407,37 @@ export function ExecuteWizardModal({
                     <CardHeader className="px-6">
                         <CardTitle className="tempo-text-card-title">Execute Run</CardTitle>
                         <CardDescription className="tempo-text-body">
-                            {wizardMode === 'fresh' && phase === ExecuteWizardPhase.Config
+                            {phase === ExecuteWizardPhase.Config
                                 ? 'Review the execution setup, then start the run.'
                                 : 'Complete each step to execute this run.'}
                         </CardDescription>
                     </CardHeader>
                     <CardContent className="px-6 pt-6 tempo-t-border rounded-t-xl">
-                        {wizardMode === 'fresh' && phase === ExecuteWizardPhase.Config ? (
+                        {phase === ExecuteWizardPhase.Config ? (
                             <div className="space-y-5">
                                 {renderExecutionOptions(false, true)}
                             </div>
                         ) : (
                             <div>
-                                {wizardMode === 'fresh' ? (
-                                    <div className="mb-6">
-                                        <button
-                                            type="button"
-                                            onClick={() => setIsOptionsExpanded((prev) => !prev)}
-                                            className="flex w-full items-center justify-between text-left cursor-pointer"
-                                        >
-                                            <div className="text-[13px] font-semibold text-foreground tempo-mono">Execution Options</div>
-                                            {isOptionsExpanded ? (
-                                                <ChevronDown className="h-4 w-4 text-muted-foreground" />
-                                            ) : (
-                                                <ChevronRight className="h-4 w-4 text-muted-foreground" />
-                                            )}
-                                        </button>
+                                <div className="mb-6">
+                                    <button
+                                        type="button"
+                                        onClick={() => setIsOptionsExpanded((prev) => !prev)}
+                                        className="flex w-full items-center justify-between text-left cursor-pointer"
+                                    >
+                                        <div className="text-[13px] font-semibold text-foreground tempo-mono">Execution Options</div>
                                         {isOptionsExpanded ? (
-                                            <div className="mt-4">
-                                                {renderExecutionOptions(true, false)}
-                                            </div>
-                                        ) : null}
-                                    </div>
-                                ) : (
-                                    <div className="mb-6">
-                                        {renderExecutionOptions(true, true)}
-                                    </div>
-                                )}
+                                            <ChevronDown className="h-4 w-4 text-muted-foreground" />
+                                        ) : (
+                                            <ChevronRight className="h-4 w-4 text-muted-foreground" />
+                                        )}
+                                    </button>
+                                    {isOptionsExpanded ? (
+                                        <div className="mt-4">
+                                            {renderExecutionOptions(true, false)}
+                                        </div>
+                                    ) : null}
+                                </div>
                                 <div className="-mx-6 px-6 pt-6 tempo-t-border">
                                     {executionSteps.map((step, index) => {
                                         const status = getStepStatus(step.key)
@@ -1649,7 +1576,7 @@ export function ExecuteWizardModal({
                     </CardContent>
                     <CardFooter className="tempo-t-border rounded-t-xl px-6 pt-6">
                         <div className="flex flex-row gap-2 w-full justify-end">
-                            {wizardMode === 'fresh' && phase === ExecuteWizardPhase.Config && (
+                            {phase === ExecuteWizardPhase.Config && (
                                 <Button
                                     onClick={handleStartExecution}
                                     disabled={
