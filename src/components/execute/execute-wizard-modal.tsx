@@ -14,17 +14,23 @@ import { Switch } from "@/components/ui/switch"
 import { Input } from "@/components/ui/input"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { XIcon, Loader2, ChevronRight, ChevronDown, ChevronsUpDown, Check } from "lucide-react"
-import { Address, Hex, createPublicClient, http, maxUint256 } from "viem"
+import { Address, Hex, createPublicClient, encodeFunctionData, http, maxUint256 } from "viem"
 import { tempoModerato } from "viem/chains"
-import { Account, Actions, WebCryptoP256 } from "viem/tempo"
+import { Abis, Account, Actions, WebCryptoP256 } from "viem/tempo"
 import { useConnection, useWalletClient } from "wagmi"
 import { executeRun, Item, PayrollRunStatus, submitScheduledTxRequests, submitTxs } from "@/lib/api/runs"
 import { buildTransferWithMemoCall } from "@/lib/chain/tempo"
-import { getLatestAccessKeyByAccountAddress } from "@/lib/access-key-storage"
+import {
+    deleteAccessKeyPairFromIndexedDb,
+    getLatestAccessKeyByAccountAddress,
+    saveAccessKeyPairToIndexedDb,
+    type StoredAccessKeyPair,
+} from "@/lib/access-key-storage"
 import { useBillingStore } from "@/stores/use-billing-store"
 import { useSupportedTokensStore } from "@/stores/use-supported-tokens-store"
 
 const DEFAULT_PATH_USD = "0x20c0000000000000000000000000000000000000" as Address
+const ACCOUNT_KEYCHAIN_PRECOMPILE = "0xaaaaaaaa00000000000000000000000000000000" as const
 
 const RESERVED_NONCE_KEYS_PER_RUN = BigInt(32)
 
@@ -157,8 +163,13 @@ export function ExecuteWizardModal({
     const [selectedCustomFeeTokenAddress, setSelectedCustomFeeTokenAddress] = useState<Address>(pathUsdAddress)
     const [isFeeTokenPopoverOpen, setIsFeeTokenPopoverOpen] = useState(false)
     const [accessKeyExpiresAtInput, setAccessKeyExpiresAtInput] = useState("")
-    const [hasStoredAccessKey, setHasStoredAccessKey] = useState(false)
     const [isAccessKeyLoading, setIsAccessKeyLoading] = useState(false)
+    const [activeAccessKeyRecord, setActiveAccessKeyRecord] = useState<StoredAccessKeyPair | null>(null)
+    const [isNewAccessKey, setIsNewAccessKey] = useState(false)
+    const [accessKeyOnchainExpiry, setAccessKeyOnchainExpiry] = useState<bigint | null>(null)
+    const [accessKeyRemainingLimitRaw, setAccessKeyRemainingLimitRaw] = useState<bigint | null>(null)
+    const [accessKeyPreparationError, setAccessKeyPreparationError] = useState<string | null>(null)
+    const [isPreparingAccessKey, setIsPreparingAccessKey] = useState(false)
 
     const [executingRunStatus, setExecutingRunStatus] = useState(ExecutionStepStatus.pending)
     const [executingTransactionStatus, setExecutingTransactionStatus] = useState(ExecutionStepStatus.pending)
@@ -193,7 +204,7 @@ export function ExecuteWizardModal({
     const [showSendConfirm, setShowSendConfirm] = useState(false)
     const hasInitializedFreshRef = useRef(false)
     const [isRefreshing, setIsRefreshing] = useState(false)
-    const canToggleUseAccessKey = canUseAccessKeyCapability && hasStoredAccessKey && isConnected && Boolean(address)
+    const canToggleUseAccessKey = canUseAccessKeyCapability && isConnected && Boolean(address)
     const nowDateTimeLocalInput = (() => {
         const now = new Date()
         return new Date(now.getTime() - now.getTimezoneOffset() * 60000)
@@ -239,6 +250,22 @@ export function ExecuteWizardModal({
     )
     const accessKeyWindowError = (() => {
         if (!useAccessKey) return null
+        const requiresExpiryInput =
+            wizardMode !== 'fresh' || isNewAccessKey || accessKeyOnchainExpiry === null
+        if (wizardMode === 'fresh' && !isNewAccessKey && accessKeyOnchainExpiry !== null) {
+            if (accessKeyOnchainExpiry <= BigInt(0)) {
+                return null
+            }
+            if (!useScheduledTx || typeof validBefore !== 'number') {
+                return null
+            }
+            return BigInt(validBefore) <= accessKeyOnchainExpiry
+                ? null
+                : 'Current access key expires before scheduled expiry. Adjust Valid Before or create a new access key.'
+        }
+        if (requiresExpiryInput && !accessKeyExpiresAtInput) {
+            return "Access key expiry is required."
+        }
         if (!accessKeyExpiresAtInput) return null
         const accessKeyEndMs = new Date(accessKeyExpiresAtInput).getTime()
         const nowMs = Date.now()
@@ -257,8 +284,16 @@ export function ExecuteWizardModal({
             ? null
             : "Access key expiry must be at or after the scheduled expiry."
     })()
+    const requiresAccessKeyExpiryInput = useAccessKey && (
+        wizardMode !== 'fresh'
+        || isNewAccessKey
+        || accessKeyOnchainExpiry === null
+    )
     const isAccessKeyConfigInvalid = useAccessKey && (
-        !accessKeyExpiresAtInput
+        isPreparingAccessKey
+        || Boolean(accessKeyPreparationError)
+        || !activeAccessKeyRecord
+        || (requiresAccessKeyExpiryInput && !accessKeyExpiresAtInput)
         || Boolean(accessKeyWindowError)
     )
     const selectedFeeTokenDecimals = useMemo(() => {
@@ -280,6 +315,11 @@ export function ExecuteWizardModal({
         ? runTokenAmountRaw + feeTokenBufferRaw
         : runTokenAmountRaw
     const accessKeyFeeTokenAmountRaw = isFeeTokenSameAsRunToken ? null : feeTokenBufferRaw
+    const needsAccessKeyLimitUpdate = useAccessKey
+        && wizardMode === 'fresh'
+        && !isNewAccessKey
+        && accessKeyRemainingLimitRaw !== null
+        && accessKeyRemainingLimitRaw < accessKeyTokenAmountRaw
     const allSuccess = [
         executingRunStatus,
         executingTransactionStatus,
@@ -319,6 +359,137 @@ export function ExecuteWizardModal({
         executingTransactionStatus,
         submittingTxHashStatus,
         isRefreshing
+    ])
+
+    const formatUnixSecondsForInput = useCallback((seconds: bigint) => {
+        const millis = Number(seconds) * 1000
+        if (!Number.isFinite(millis) || millis <= 0) {
+            return ""
+        }
+        const value = new Date(millis)
+        return new Date(value.getTime() - value.getTimezoneOffset() * 60000)
+            .toISOString()
+            .slice(0, 16)
+    }, [])
+
+    const createReplacementAccessKey = useCallback(async (accountAddress: Address) => {
+        const keyPair = await WebCryptoP256.createKeyPair()
+        const accessKey = Account.fromWebCryptoP256(keyPair, { access: accountAddress })
+        const record = await saveAccessKeyPairToIndexedDb(accountAddress, accessKey.accessKeyAddress, keyPair)
+        setActiveAccessKeyRecord(record)
+        setIsNewAccessKey(true)
+        setAccessKeyExpiresAtInput("")
+        setAccessKeyOnchainExpiry(null)
+        setAccessKeyRemainingLimitRaw(null)
+        setAccessKeyPreparationError(null)
+        return record
+    }, [])
+
+    const loadAccessKeyState = useCallback(async (
+        accountAddress: Address,
+        forceCreateNew = false,
+        allowCreateNew = true,
+    ) => {
+        setIsPreparingAccessKey(true)
+        setAccessKeyPreparationError(null)
+        const publicClient = createPublicClient({
+            chain: tempoModerato,
+            transport: http(),
+        })
+
+        try {
+            const record = forceCreateNew ? null : await getLatestAccessKeyByAccountAddress(accountAddress)
+
+            if (forceCreateNew && activeAccessKeyRecord) {
+                await deleteAccessKeyPairFromIndexedDb(activeAccessKeyRecord.id)
+            }
+
+            if (!record) {
+                if (!allowCreateNew) {
+                    setActiveAccessKeyRecord(null)
+                    setIsNewAccessKey(false)
+                    setAccessKeyOnchainExpiry(null)
+                    setAccessKeyRemainingLimitRaw(null)
+                    setAccessKeyPreparationError('Access key not found in IndexedDB')
+                    return
+                }
+                await createReplacementAccessKey(accountAddress)
+                return
+            }
+
+            setActiveAccessKeyRecord(record)
+
+            const [keyInfo, remaining] = await Promise.all([
+                publicClient.readContract({
+                    address: ACCOUNT_KEYCHAIN_PRECOMPILE,
+                    abi: Abis.accountKeychain,
+                    functionName: 'getKey',
+                    args: [accountAddress, record.accessKeyAddress as Address],
+                }),
+                publicClient.readContract({
+                    address: ACCOUNT_KEYCHAIN_PRECOMPILE,
+                    abi: Abis.accountKeychain,
+                    functionName: 'getRemainingLimit',
+                    args: [accountAddress, record.accessKeyAddress as Address, runTokenAddress as Address],
+                }),
+            ])
+
+            const parsed = keyInfo as {
+                keyId?: string
+                expiry?: bigint
+                enforceLimits?: boolean
+                isRevoked?: boolean
+            }
+
+            const normalizedStored = record.accessKeyAddress.toLowerCase()
+            const onchainKeyId = (parsed.keyId ?? '').toLowerCase()
+            const isZeroKey = /^0x0{40}$/.test(onchainKeyId)
+
+            if (!onchainKeyId || isZeroKey || onchainKeyId !== normalizedStored) {
+                setIsNewAccessKey(true)
+                setAccessKeyOnchainExpiry(null)
+                setAccessKeyRemainingLimitRaw(null)
+                return
+            }
+
+            const expiry = typeof parsed.expiry === 'bigint' ? parsed.expiry : BigInt(String(parsed.expiry ?? 0))
+            const nowSec = BigInt(Math.floor(Date.now() / 1000))
+            if (Boolean(parsed.isRevoked) || (expiry > BigInt(0) && expiry <= nowSec)) {
+                if (!allowCreateNew) {
+                    await deleteAccessKeyPairFromIndexedDb(record.id)
+                    setActiveAccessKeyRecord(null)
+                    setIsNewAccessKey(false)
+                    setAccessKeyOnchainExpiry(null)
+                    setAccessKeyRemainingLimitRaw(null)
+                    setAccessKeyPreparationError('Current access key is no longer valid')
+                    return
+                }
+                await deleteAccessKeyPairFromIndexedDb(record.id)
+                await createReplacementAccessKey(accountAddress)
+                return
+            }
+
+            const remainingLimit = typeof remaining === 'bigint' ? remaining : BigInt(String(remaining))
+            setIsNewAccessKey(false)
+            setAccessKeyOnchainExpiry(expiry)
+            setAccessKeyRemainingLimitRaw(parsed.enforceLimits ? remainingLimit : maxUint256)
+            if (expiry > BigInt(0)) {
+                setAccessKeyExpiresAtInput(formatUnixSecondsForInput(expiry))
+            }
+        } catch (error) {
+            setAccessKeyPreparationError(error instanceof Error ? error.message : 'Failed to prepare access key')
+            setActiveAccessKeyRecord(null)
+            setIsNewAccessKey(false)
+            setAccessKeyOnchainExpiry(null)
+            setAccessKeyRemainingLimitRaw(null)
+        } finally {
+            setIsPreparingAccessKey(false)
+        }
+    }, [
+        activeAccessKeyRecord,
+        createReplacementAccessKey,
+        formatUnixSecondsForInput,
+        runTokenAddress,
     ])
 
     const handleDialogOpenChange = useCallback((nextOpen: boolean) => {
@@ -388,6 +559,92 @@ export function ExecuteWizardModal({
                 throw new Error('wallet address not available')
             }
 
+            const normalizedWalletAddress = address.toLowerCase()
+            const publicClient = createPublicClient({
+                chain: tempoModerato,
+                transport: http(),
+            })
+
+            let accessKeyRecord:
+                | Awaited<ReturnType<typeof getLatestAccessKeyByAccountAddress>>
+                | null = null
+            let accessKeyAccount:
+                | ReturnType<typeof Account.fromWebCryptoP256>
+                | null = null
+
+            if (useAccessKey) {
+                accessKeyRecord = activeAccessKeyRecord ?? await getLatestAccessKeyByAccountAddress(address)
+                if (!accessKeyRecord?.keyPair || !accessKeyRecord.accessKeyAddress) {
+                    throw new Error('access key not found in IndexedDB')
+                }
+
+                if (!walletClient) {
+                    throw new Error('wallet client not available')
+                }
+
+                if (!isNewAccessKey && needsAccessKeyLimitUpdate) {
+                    const updateLimitData = encodeFunctionData({
+                        abi: Abis.accountKeychain,
+                        functionName: 'updateSpendingLimit',
+                        args: [
+                            accessKeyRecord.accessKeyAddress as Address,
+                            runTokenAddress as Address,
+                            accessKeyTokenAmountRaw,
+                        ],
+                    })
+
+                    const updateLimitPayload = {
+                        account: normalizedWalletAddress as Address,
+                        chain: tempoModerato,
+                        calls: [{ to: ACCOUNT_KEYCHAIN_PRECOMPILE, data: updateLimitData }],
+                        feeToken: effectiveFeeTokenAddress,
+                    } satisfies Parameters<NonNullable<typeof walletClient>['sendTransaction']>[0]
+
+                    const updateLimitHash = await walletClient.sendTransaction(updateLimitPayload)
+                    await publicClient.waitForTransactionReceipt({ hash: updateLimitHash })
+                    await new Promise((resolve) => setTimeout(resolve, 2000))
+                    setAccessKeyRemainingLimitRaw(accessKeyTokenAmountRaw)
+                }
+
+                if (isNewAccessKey) {
+                    if (!accessKeyExpiresAtInput) {
+                        throw new Error('access key expiry is required')
+                    }
+
+                    const accessKeyExpiry = BigInt(Math.floor(new Date(accessKeyExpiresAtInput).getTime() / 1000))
+                    const authorizeKeyData = encodeFunctionData({
+                        abi: Abis.accountKeychain,
+                        functionName: 'authorizeKey',
+                        args: [
+                            accessKeyRecord.accessKeyAddress as Address,
+                            1,
+                            accessKeyExpiry,
+                            true,
+                            [{ token: runTokenAddress as Address, amount: accessKeyTokenAmountRaw }],
+                        ],
+                    })
+
+                    const authorizeKeyPayload = {
+                        account: normalizedWalletAddress as Address,
+                        chain: tempoModerato,
+                        calls: [{ to: ACCOUNT_KEYCHAIN_PRECOMPILE, data: authorizeKeyData }],
+                        feeToken: effectiveFeeTokenAddress,
+                    } satisfies Parameters<NonNullable<typeof walletClient>['sendTransaction']>[0]
+
+                    const authorizeKeyHash = await walletClient.sendTransaction(authorizeKeyPayload)
+                    await publicClient.waitForTransactionReceipt({ hash: authorizeKeyHash })
+                    await new Promise((resolve) => setTimeout(resolve, 2000))
+                    setIsNewAccessKey(false)
+                    setAccessKeyOnchainExpiry(accessKeyExpiry)
+                    setAccessKeyRemainingLimitRaw(accessKeyTokenAmountRaw)
+                }
+
+                accessKeyAccount = Account.fromWebCryptoP256(
+                    accessKeyRecord.keyPair as Awaited<ReturnType<typeof WebCryptoP256.createKeyPair>>,
+                    { access: address as Address },
+                )
+            }
+
             const groupedItems = new Map<number, Item[]>()
             for (const item of items) {
                 const sequenceItems = groupedItems.get(item.txSequence)
@@ -399,10 +656,6 @@ export function ExecuteWizardModal({
             }
 
             const sequences = Array.from(groupedItems.keys()).sort((a, b) => a - b)
-            const publicClient = createPublicClient({
-                chain: tempoModerato,
-                transport: http(),
-            })
             const signedEntries: Array<{
                 txSequence: number
                 nonceKey: bigint
@@ -416,25 +669,6 @@ export function ExecuteWizardModal({
             }
             const nonceKeyStart =
                 (maxUint256 - BigInt(1)) - ((runIndexBig - BigInt(1)) * RESERVED_NONCE_KEYS_PER_RUN)
-
-            let accessKeyRecord:
-                | Awaited<ReturnType<typeof getLatestAccessKeyByAccountAddress>>
-                | null = null
-            let accessKeyAccount:
-                | ReturnType<typeof Account.fromWebCryptoP256>
-                | null = null
-
-            if (useAccessKey) {
-                accessKeyRecord = await getLatestAccessKeyByAccountAddress(address)
-                if (!accessKeyRecord?.keyPair || !accessKeyRecord.accessKeyAddress) {
-                    throw new Error('access key not found in IndexedDB')
-                }
-
-                accessKeyAccount = Account.fromWebCryptoP256(
-                    accessKeyRecord.keyPair as Awaited<ReturnType<typeof WebCryptoP256.createKeyPair>>,
-                    { access: address as Address },
-                )
-            }
 
             for (const txSequence of sequences) {
                 const sequenceItems = groupedItems.get(txSequence) ?? []
@@ -581,9 +815,14 @@ export function ExecuteWizardModal({
             setExecutingTransactionStatus(ExecutionStepStatus.failed)
         }
     }, [
+        accessKeyExpiresAtInput,
+        accessKeyTokenAmountRaw,
+        activeAccessKeyRecord,
         address,
         effectiveFeeTokenAddress,
+        isNewAccessKey,
         items,
+        needsAccessKeyLimitUpdate,
         refreshRun,
         runTokenAddress,
         scheduled,
@@ -615,7 +854,7 @@ export function ExecuteWizardModal({
         try {
             let accessKeyAddress: string | undefined
             if (useAccessKey) {
-                const accessKeyRecord = await getLatestAccessKeyByAccountAddress(normalizedWalletAddress)
+                const accessKeyRecord = activeAccessKeyRecord
                 if (!accessKeyRecord?.accessKeyAddress) {
                     throw new Error('Access key is not available for the connected wallet')
                 }
@@ -643,10 +882,26 @@ export function ExecuteWizardModal({
             const message = (error as { message?: string })?.message
             if (message === 'The run is not in a valid state for this operation') {
                 setExecuteRunErrorMessage('Run status changed. Please refresh and try again.')
+            } else if (message) {
+                setExecuteRunErrorMessage(message)
             }
             setExecutingRunStatus(ExecutionStepStatus.failed)
         }
-    }, [accessKeyExpiresAtInput, accessKeyTokenAmountRaw, address, effectiveFeeTokenAddress, refreshRun, runId, runWalletAddress, scheduled, useAccessKey, useConcurrentTx, validAfter, validBefore])
+    }, [
+        accessKeyExpiresAtInput,
+        accessKeyTokenAmountRaw,
+        activeAccessKeyRecord,
+        address,
+        effectiveFeeTokenAddress,
+        refreshRun,
+        runId,
+        runWalletAddress,
+        scheduled,
+        useAccessKey,
+        useConcurrentTx,
+        validAfter,
+        validBefore,
+    ])
 
     const handleStartExecution = useCallback(() => {
         if (isScheduleConfigInvalid || isAccessKeyConfigInvalid) {
@@ -707,7 +962,11 @@ export function ExecuteWizardModal({
 
     useEffect(() => {
         if (!address || !isConnected) {
-            setHasStoredAccessKey(false)
+            setActiveAccessKeyRecord(null)
+            setIsNewAccessKey(false)
+            setAccessKeyOnchainExpiry(null)
+            setAccessKeyRemainingLimitRaw(null)
+            setAccessKeyPreparationError(null)
             if (wizardMode === 'fresh') {
                 setUseAccessKey(false)
             }
@@ -720,18 +979,11 @@ export function ExecuteWizardModal({
         getLatestAccessKeyByAccountAddress(address)
             .then((record) => {
                 if (!active) return
-                const hasKey = Boolean(record?.accessKeyAddress)
-                setHasStoredAccessKey(hasKey)
-                if (!hasKey && wizardMode === 'fresh') {
-                    setUseAccessKey(false)
-                }
+                setActiveAccessKeyRecord(record)
             })
             .catch(() => {
                 if (!active) return
-                setHasStoredAccessKey(false)
-                if (wizardMode === 'fresh') {
-                    setUseAccessKey(false)
-                }
+                setActiveAccessKeyRecord(null)
             })
             .finally(() => {
                 if (active) setIsAccessKeyLoading(false)
@@ -743,13 +995,33 @@ export function ExecuteWizardModal({
     }, [address, isConnected, wizardMode])
 
     useEffect(() => {
-        if (wizardMode === 'fresh' && !canToggleUseAccessKey) {
-            setUseAccessKey(false)
+        if (!useAccessKey || !address || !isConnected) {
+            return
         }
-    }, [canToggleUseAccessKey, wizardMode])
+
+        void loadAccessKeyState(address as Address, false, wizardMode === 'fresh')
+    }, [address, isConnected, loadAccessKeyState, useAccessKey, wizardMode])
 
     useEffect(() => {
+        if (wizardMode !== 'fresh') {
+            return
+        }
         if (!useAccessKey) {
+            return
+        }
+        if (!isNewAccessKey && accessKeyOnchainExpiry !== null) {
+            return
+        }
+        if (useScheduledTx) {
+            if (!scheduledValidBeforeInput) {
+                if (accessKeyExpiresAtInput) {
+                    setAccessKeyExpiresAtInput("")
+                }
+                return
+            }
+            if (accessKeyExpiresAtInput !== scheduledValidBeforeInput) {
+                setAccessKeyExpiresAtInput(scheduledValidBeforeInput)
+            }
             return
         }
         if (accessKeyExpiresAtInput) {
@@ -760,34 +1032,54 @@ export function ExecuteWizardModal({
             .toISOString()
             .slice(0, 16)
         setAccessKeyExpiresAtInput(localValue)
-    }, [accessKeyExpiresAtInput, useAccessKey])
+    }, [
+        accessKeyExpiresAtInput,
+        accessKeyOnchainExpiry,
+        isNewAccessKey,
+        scheduledValidBeforeInput,
+        useAccessKey,
+        useScheduledTx,
+        wizardMode,
+    ])
 
     useEffect(() => {
+        if (wizardMode !== 'fresh') {
+            return
+        }
         if (!canUseCustomFeeTokenCapability) {
             setUseCustomFeeToken(false)
         }
-    }, [canUseCustomFeeTokenCapability])
+    }, [canUseCustomFeeTokenCapability, wizardMode])
 
     useEffect(() => {
+        if (wizardMode !== 'fresh') {
+            return
+        }
         const exists = systemSupportedFeeTokens.some(
             (token) => token.address.toLowerCase() === selectedCustomFeeTokenAddress.toLowerCase(),
         )
         if (!exists) {
             setSelectedCustomFeeTokenAddress(pathUsdAddress)
         }
-    }, [pathUsdAddress, selectedCustomFeeTokenAddress, systemSupportedFeeTokens])
+    }, [pathUsdAddress, selectedCustomFeeTokenAddress, systemSupportedFeeTokens, wizardMode])
 
     useEffect(() => {
+        if (wizardMode !== 'fresh') {
+            return
+        }
         if (!canUseConcurrentTxCapability) {
             setUseConcurrentTx(false)
         }
-    }, [canUseConcurrentTxCapability])
+    }, [canUseConcurrentTxCapability, wizardMode])
 
     useEffect(() => {
+        if (wizardMode !== 'fresh') {
+            return
+        }
         if (!canUseScheduledTxCapability) {
             setUseScheduledTx(false)
         }
-    }, [canUseScheduledTxCapability])
+    }, [canUseScheduledTxCapability, wizardMode])
 
     useEffect(() => {
         if (executingRunStatus !== ExecutionStepStatus.success) return
@@ -1014,6 +1306,28 @@ export function ExecuteWizardModal({
                 </div>
                 {useAccessKey ? (
                     <div className="flex flex-col items-end gap-1 mb-1">
+                        {!readOnly && wizardMode === 'fresh' && !isNewAccessKey && activeAccessKeyRecord ? (
+                            <div className="w-[420px] flex justify-end mb-1">
+                                <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="sm"
+                                    className="h-7 px-2 text-[11px] tempo-mono tempo-muted hover:bg-muted/30 hover:!text-[var(--tempo-blue)] cursor-pointer"
+                                    disabled={isPreparingAccessKey || !address}
+                                    onClick={() => {
+                                        if (!address) return
+                                        void loadAccessKeyState(address as Address, true)
+                                    }}
+                                >
+                                    Create New Access Key
+                                </Button>
+                            </div>
+                        ) : null}
+                        {isPreparingAccessKey ? (
+                            <div className="w-[420px] text-[10px] tempo-muted text-right">
+                                Preparing access key...
+                            </div>
+                        ) : null}
                         {!readOnly || accessKeyExpiresAtInput ? (
                             <div className="w-[420px] grid grid-cols-[184px_220px] items-center justify-end gap-x-3">
                                 <div className="text-[8px] text-right tempo-muted/80 uppercase tracking-[0.14em] tempo-mono whitespace-nowrap">Expire At</div>
@@ -1024,7 +1338,11 @@ export function ExecuteWizardModal({
                                         onChange={(event) => setAccessKeyExpiresAtInput(event.target.value)}
                                         className="tempo-datetime-compact w-[144px] h-6 !text-[11px] md:!text-[11px] tempo-mono shadow-none bg-transparent border-0 rounded-none px-0 text-right focus-visible:ring-0 focus-visible:outline-none"
                                         min={nowDateTimeLocalInput}
-                                        disabled={readOnly || !canToggleUseAccessKey}
+                                        disabled={
+                                            readOnly
+                                            || (wizardMode === 'fresh' && (!isNewAccessKey || useScheduledTx))
+                                            || !canToggleUseAccessKey
+                                        }
                                     />
                                 </div>
                             </div>
@@ -1036,6 +1354,14 @@ export function ExecuteWizardModal({
                                 {isFeeTokenSameAsRunToken ? " (includes 1 USD fee)" : ""}
                             </div>
                         </div>
+                        {wizardMode === 'fresh' && !isNewAccessKey && accessKeyRemainingLimitRaw !== null ? (
+                            <div className="w-[420px] grid grid-cols-[184px_220px] items-center justify-end gap-x-3">
+                                <div className="text-[8px] text-right tempo-muted/80 uppercase tracking-[0.14em] tempo-mono whitespace-nowrap">Current Remaining Limit</div>
+                                <div className="w-[220px] text-[11px] text-foreground tempo-mono whitespace-nowrap text-right">
+                                    {formatAccessKeyDisplayAmount(accessKeyRemainingLimitRaw, runTokenDecimals)}
+                                </div>
+                            </div>
+                        ) : null}
                         {accessKeyFeeTokenAmountRaw !== null ? (
                             <div className="w-[420px] grid grid-cols-[184px_220px] items-center justify-end gap-x-3">
                                 <div className="text-[8px] text-right tempo-muted/80 uppercase tracking-[0.14em] tempo-mono whitespace-nowrap">Fee Token Amount Spending Limits</div>
@@ -1049,11 +1375,16 @@ export function ExecuteWizardModal({
                                 {accessKeyWindowError}
                             </div>
                         ) : null}
-                    </div>
-                ) : null}
-                {!readOnly && canUseAccessKeyCapability && !hasStoredAccessKey && !isAccessKeyLoading ? (
-                    <div className="text-[10px] tempo-muted">
-                        No local access key found for this wallet. Create one in Settings first.
+                        {needsAccessKeyLimitUpdate ? (
+                            <div className="w-[420px] text-[10px] tempo-status-error text-right">
+                                Current access key limit is insufficient. A limit update will be submitted before execution.
+                            </div>
+                        ) : null}
+                        {accessKeyPreparationError ? (
+                            <div className="w-[420px] text-[10px] tempo-status-error text-right">
+                                {accessKeyPreparationError}
+                            </div>
+                        ) : null}
                     </div>
                 ) : null}
                 <div className="flex items-center justify-between gap-4">

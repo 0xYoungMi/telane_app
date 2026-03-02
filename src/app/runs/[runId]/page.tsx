@@ -1496,8 +1496,11 @@ export default function RunDetailPage() {
                 }}
                 wizardMode={wizardMode}
                 runId={runId}
+                runIndex={run?.runIndex ?? 0}
                 runStatus={run?.status as PayrollRunStatus}
+                runMetadata={run?.metadata}
                 runWalletAddress={executionWalletAddress as Address}
+                runFeeTokenAddress={(run?.feeTokenAddress as Address | null | undefined) ?? null}
                 runTokenAddress={run?.tokenAddress as Address}
                 runTokenDecimals={run?.tokenDecimals ?? 6}
                 items={executionItems.length > 0 ? executionItems : items}

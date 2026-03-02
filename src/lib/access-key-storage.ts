@@ -39,6 +39,18 @@ function putRecord(db: IDBDatabase, record: StoredAccessKeyPair): Promise<void> 
   })
 }
 
+function deleteRecord(db: IDBDatabase, id: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE_NAME, 'readwrite')
+    const store = tx.objectStore(STORE_NAME)
+    store.delete(id)
+
+    tx.oncomplete = () => resolve()
+    tx.onerror = () => reject(tx.error ?? new Error('failed to delete IndexedDB record'))
+    tx.onabort = () => reject(tx.error ?? new Error('transaction aborted'))
+  })
+}
+
 function getLatestRecordByAccount(db: IDBDatabase, accountAddress: string): Promise<StoredAccessKeyPair | null> {
   return new Promise((resolve, reject) => {
     const tx = db.transaction(STORE_NAME, 'readonly')
@@ -60,7 +72,7 @@ export async function saveAccessKeyPairToIndexedDb(
   accountAddress: string,
   accessKeyAddress: string,
   keyPair: unknown,
-): Promise<{ id: string; createdAt: string; accessKeyAddress: string }> {
+): Promise<StoredAccessKeyPair> {
   if (typeof window === 'undefined' || !window.indexedDB) {
     throw new Error('IndexedDB is not available in current environment')
   }
@@ -69,20 +81,22 @@ export async function saveAccessKeyPairToIndexedDb(
   const id = `ak_${normalizedAddress}_${Date.now()}`
   const createdAt = new Date().toISOString()
 
+  const record: StoredAccessKeyPair = {
+    id,
+    accountAddress: normalizedAddress,
+    accessKeyAddress: accessKeyAddress.toLowerCase(),
+    createdAt,
+    keyPair,
+  }
+
   const db = await openDb()
   try {
-    await putRecord(db, {
-      id,
-      accountAddress: normalizedAddress,
-      accessKeyAddress: accessKeyAddress.toLowerCase(),
-      createdAt,
-      keyPair,
-    })
+    await putRecord(db, record)
   } finally {
     db.close()
   }
 
-  return { id, createdAt, accessKeyAddress: accessKeyAddress.toLowerCase() }
+  return record
 }
 
 export async function getLatestAccessKeyByAccountAddress(accountAddress: string): Promise<StoredAccessKeyPair | null> {
@@ -93,6 +107,19 @@ export async function getLatestAccessKeyByAccountAddress(accountAddress: string)
   const db = await openDb()
   try {
     return await getLatestRecordByAccount(db, accountAddress)
+  } finally {
+    db.close()
+  }
+}
+
+export async function deleteAccessKeyPairFromIndexedDb(id: string): Promise<void> {
+  if (typeof window === 'undefined' || !window.indexedDB) {
+    return
+  }
+
+  const db = await openDb()
+  try {
+    await deleteRecord(db, id)
   } finally {
     db.close()
   }

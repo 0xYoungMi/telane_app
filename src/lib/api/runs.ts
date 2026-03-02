@@ -11,6 +11,7 @@ export interface CreateItemPayload {
 
 export interface Run {
     id: string
+    runIndex: number
     orgId: string
     period: string
     purpose: PayrollRunPurpose
@@ -85,6 +86,35 @@ export interface ExecuteRunPayload {
     concurrent?: boolean
     useAccessKey?: boolean
     accessKeyAddress?: string
+    accessKeyExpiresAt?: number
+    accessKeyTokenAmountLimit?: string
+}
+
+export interface SubmitScheduledTxRequestEntryPayload {
+    txSequence: number
+    nonceKey: string
+    nonce: string
+    validAfter: number
+    validBefore: number
+    serializedTransaction: string
+    isAccessKeySignature?: boolean
+    accessKeyAddress?: string
+    isFeeToken?: boolean
+    feeTokenAddress?: string
+}
+
+export interface SubmitScheduledTxRequestsPayload {
+    entries: SubmitScheduledTxRequestEntryPayload[]
+    concurrent?: boolean
+}
+
+export interface SubmitTxEntryPayload {
+    txSequence: number
+    txHash: string
+}
+
+export interface SubmitTxsPayload {
+    entries: SubmitTxEntryPayload[]
 }
 
 export interface ListRunsResponse {
@@ -168,8 +198,15 @@ export async function cancelExecute(runId: string): Promise<Run> {
     return apiClient.post<Run>(`/runs/${runId}/execute/cancel`)
 }
 
-export async function submitTx(runId: string, txHash: string): Promise<Run> {
-    return apiClient.post<Run>(`/runs/${runId}/submit-tx`, { txHash })
+export async function submitTxs(runId: string, payload: SubmitTxsPayload): Promise<Run> {
+    return apiClient.post<Run>(`/runs/${runId}/submit-txs`, payload)
+}
+
+export async function submitScheduledTxRequests(
+    runId: string,
+    payload: SubmitScheduledTxRequestsPayload,
+): Promise<{ ok: true; runId: string; concurrent: boolean; count: number }> {
+    return apiClient.post(`/runs/${runId}/submit-scheduled-txs`, payload)
 }
 
 export async function submitReinspect(runId: string, reason?: string): Promise<{ id: string }> {
