@@ -49,7 +49,6 @@ enum ExecuteWizardPhase {
 enum ExecutionStepKeys {
     ExecutingRun = 'executing_run',
     ExecutingTransaction = 'executing_transaction',
-    SubmittingTransactionHash = 'submitting_transaction_hash',
 }
 
 type ExecutionStep = {
@@ -74,21 +73,12 @@ const executionSteps: ExecutionStep[] = [
     },
     {
         key: ExecutionStepKeys.ExecutingTransaction,
-        title: 'Executing Transaction',
-        description: 'Signing and submitting the transaction on-chain.',
-        activeMessage: 'Executing transaction...',
-        successMessage: 'Transaction completed.',
-        failedMessage: 'Failed to execute transaction.',
-        pendingMessage: 'Executing transaction'
-    },
-    {
-        key: ExecutionStepKeys.SubmittingTransactionHash,
-        title: 'Submitting Transaction Hash',
-        description: 'Submitting the transaction hash.',
-        activeMessage: 'Submitting transaction hash...',
-        successMessage: 'Transaction hash submitted.',
-        failedMessage: 'Failed to submit transaction hash.',
-        pendingMessage: 'Submitting transaction hash'
+        title: 'Processing Transactions',
+        description: 'Process the transaction flow for this run.',
+        activeMessage: 'Processing transactions...',
+        successMessage: 'Transactions processed.',
+        failedMessage: 'Failed to process transactions.',
+        pendingMessage: 'Processing transactions'
     }
 ]
 
@@ -173,7 +163,11 @@ export function ExecuteWizardModal({
 
     const [executingRunStatus, setExecutingRunStatus] = useState(ExecutionStepStatus.pending)
     const [executingTransactionStatus, setExecutingTransactionStatus] = useState(ExecutionStepStatus.pending)
-    const [submittingTxHashStatus, setSubmittingTxHashStatus] = useState(ExecutionStepStatus.pending)
+    const [processingMode, setProcessingMode] = useState<'direct' | 'scheduled'>('direct')
+    const [processingStatusText, setProcessingStatusText] = useState<string | null>(null)
+    const [processingTotalCount, setProcessingTotalCount] = useState(0)
+    const [processingBroadcastedCount, setProcessingBroadcastedCount] = useState(0)
+    const [processingFailedCount, setProcessingFailedCount] = useState(0)
     const [phase, setPhase] = useState<ExecuteWizardPhase>(
         wizardMode === 'fresh' ? ExecuteWizardPhase.Config : ExecuteWizardPhase.Executing,
     )
@@ -182,20 +176,8 @@ export function ExecuteWizardModal({
     )
     const [executingRunFailureReason, setExecutingRunFailureReason] = useState<'wallet_mismatch' | null>(null)
     const [executeRunErrorMessage, setExecuteRunErrorMessage] = useState<string | null>(null)
-    const submittedTxEntriesRef = useRef<Array<{ txSequence: number; txHash: string }>>([])
-    const scheduledEntriesRef = useRef<Array<{
-        txSequence: number
-        nonceKey: string
-        nonce: string
-        validAfter: number
-        validBefore: number
-        serializedTransaction: string
-        isAccessKeySignature?: boolean
-        accessKeyAddress?: string
-        isFeeToken?: boolean
-        feeTokenAddress?: string
-    }>>([])
-    const hasBroadcastedTxRef = useRef(false)
+    const broadcastedSequencesRef = useRef<Set<number>>(new Set())
+    const failedSequencesRef = useRef<Set<number>>(new Set())
     const enteredExecutingTransactionRef = useRef(false)
     const pauseFlagInitializedRef = useRef(false)
     const successCountdownRef = useRef(3)
@@ -323,7 +305,6 @@ export function ExecuteWizardModal({
     const allSuccess = [
         executingRunStatus,
         executingTransactionStatus,
-        submittingTxHashStatus,
     ].every((status) => status === ExecutionStepStatus.success)
 
     const shouldShowRefreshStatus = isPaused
@@ -335,29 +316,24 @@ export function ExecuteWizardModal({
                 return executingRunStatus
             case ExecutionStepKeys.ExecutingTransaction:
                 return executingTransactionStatus
-            case ExecutionStepKeys.SubmittingTransactionHash:
-                return submittingTxHashStatus
             default:
                 return ExecutionStepStatus.pending
         }
     }, [
         executingRunStatus,
         executingTransactionStatus,
-        submittingTxHashStatus,
     ])
 
     const canCloseModal = useMemo(() => {
         const isAnyStepActive = [
             executingRunStatus,
             executingTransactionStatus,
-            submittingTxHashStatus,
         ].includes(ExecutionStepStatus.active)
 
         return !isAnyStepActive && !isRefreshing
     }, [
         executingRunStatus,
         executingTransactionStatus,
-        submittingTxHashStatus,
         isRefreshing
     ])
 
@@ -508,50 +484,24 @@ export function ExecuteWizardModal({
         onOpenChange(false)
     }, [onOpenChange, refreshRun])
 
-    const handleSubmitTxHash = useCallback(async () => {
-        if (scheduled) {
-            if (scheduledEntriesRef.current.length === 0) {
-                setSubmittingTxHashStatus(ExecutionStepStatus.failed)
-                return
+    const submitBroadcastedTxInBackground = useCallback((entry: { txSequence: number; txHash: string }) => {
+        void (async () => {
+            for (let attempt = 0; attempt < 3; attempt += 1) {
+                try {
+                    await submitTxs(runId, { entries: [entry] })
+                    return
+                } catch (error) {
+                    if (attempt === 2) {
+                        console.warn('Failed to submit tx hash in background:', error, entry)
+                        return
+                    }
+                    await new Promise((resolve) => setTimeout(resolve, (attempt + 1) * 500))
+                }
             }
-
-            setSubmittingTxHashStatus(ExecutionStepStatus.active)
-
-            try {
-                await submitScheduledTxRequests(runId, {
-                    entries: scheduledEntriesRef.current,
-                    concurrent: useConcurrentTx,
-                })
-                await refreshRun()
-
-                setSubmittingTxHashStatus(ExecutionStepStatus.success)
-            } catch (error) {
-                console.error('Failed to submit scheduled tx requests:', error)
-                setSubmittingTxHashStatus(ExecutionStepStatus.failed)
-            }
-            return
-        }
-
-        if (submittedTxEntriesRef.current.length === 0) {
-            setSubmittingTxHashStatus(ExecutionStepStatus.failed)
-            return
-        }
-        setSubmittingTxHashStatus(ExecutionStepStatus.active)
-
-        try {
-            await submitTxs(runId, { entries: submittedTxEntriesRef.current })
-            await refreshRun()
-
-            setSubmittingTxHashStatus(ExecutionStepStatus.success)
-        } catch (error) {
-            console.error('Failed to submit tx hash:', error)
-            setSubmittingTxHashStatus(ExecutionStepStatus.failed)
-        }
-    }, [refreshRun, runId, scheduled, useConcurrentTx])
+        })()
+    }, [runId])
 
     const handleProcessTransaction = useCallback(async () => {
-        submittedTxEntriesRef.current = []
-        scheduledEntriesRef.current = []
         setExecutingTransactionStatus(ExecutionStepStatus.active)
 
         try {
@@ -656,6 +606,26 @@ export function ExecuteWizardModal({
             }
 
             const sequences = Array.from(groupedItems.keys()).sort((a, b) => a - b)
+            const nextProcessingMode = scheduled ? 'scheduled' : 'direct'
+            const sequencesToProcess = nextProcessingMode === 'direct'
+                ? sequences.filter((txSequence) => !broadcastedSequencesRef.current.has(txSequence))
+                : sequences
+            setProcessingMode(nextProcessingMode)
+            setProcessingTotalCount(sequences.length)
+            setProcessingBroadcastedCount(broadcastedSequencesRef.current.size)
+            failedSequencesRef.current = new Set()
+            setProcessingFailedCount(0)
+
+            if (sequencesToProcess.length === 0) {
+                if (nextProcessingMode === 'direct') {
+                    setProcessingStatusText(`${broadcastedSequencesRef.current.size} / ${sequences.length} broadcasted`)
+                } else {
+                    setProcessingStatusText('Submitting to backend...')
+                }
+                setExecutingTransactionStatus(ExecutionStepStatus.success)
+                return
+            }
+
             const signedEntries: Array<{
                 txSequence: number
                 nonceKey: bigint
@@ -670,7 +640,15 @@ export function ExecuteWizardModal({
             const nonceKeyStart =
                 (maxUint256 - BigInt(1)) - ((runIndexBig - BigInt(1)) * RESERVED_NONCE_KEYS_PER_RUN)
 
-            for (const txSequence of sequences) {
+            setProcessingStatusText(
+                nextProcessingMode === 'scheduled'
+                    ? `Signing ${sequencesToProcess.length} transactions...`
+                    : useConcurrentTx
+                        ? `Signing ${sequencesToProcess.length} transactions...`
+                        : `Processing tx ${broadcastedSequencesRef.current.size + 1} of ${sequences.length}`,
+            )
+
+            for (const txSequence of sequencesToProcess) {
                 const sequenceItems = groupedItems.get(txSequence) ?? []
                 const calls = sequenceItems
                     .map((item) => ({
@@ -754,20 +732,24 @@ export function ExecuteWizardModal({
                 if (signerMode === 'access-key' && !accessKeyAddress) {
                     throw new Error('access key client not available')
                 }
-
-                scheduledEntriesRef.current = signedEntries.map((entry) => ({
-                    txSequence: entry.txSequence,
-                    nonceKey: entry.nonceKey.toString(),
-                    nonce: entry.nonce.toString(),
-                    validAfter: validAfter!,
-                    validBefore: validBefore!,
-                    serializedTransaction: entry.serializedTransaction,
-                    isAccessKeySignature: useAccessKey || undefined,
-                    accessKeyAddress,
-                    isFeeToken: true,
-                    feeTokenAddress: effectiveFeeTokenAddress,
-                }))
+                setProcessingStatusText('Submitting to backend...')
+                await submitScheduledTxRequests(runId, {
+                    entries: signedEntries.map((entry) => ({
+                        txSequence: entry.txSequence,
+                        nonceKey: entry.nonceKey.toString(),
+                        nonce: entry.nonce.toString(),
+                        validAfter: validAfter!,
+                        validBefore: validBefore!,
+                        serializedTransaction: entry.serializedTransaction,
+                        isAccessKeySignature: useAccessKey || undefined,
+                        accessKeyAddress,
+                        isFeeToken: true,
+                        feeTokenAddress: effectiveFeeTokenAddress,
+                    })),
+                    concurrent: useConcurrentTx,
+                })
             } else if (useConcurrentTx) {
+                setProcessingStatusText(`Broadcasting ${signedEntries.length} transactions...`)
                 const broadcastResults = await Promise.allSettled(
                     signedEntries.map(async (entry) => {
                         const txHash = await publicClient.sendRawTransaction({
@@ -780,33 +762,57 @@ export function ExecuteWizardModal({
                     }),
                 )
 
-                const firstRejected = broadcastResults.find(
-                    (result): result is PromiseRejectedResult => result.status === 'rejected',
-                )
-                if (firstRejected) {
-                    throw firstRejected.reason
-                }
-
+                let failedCount = 0
                 for (const result of broadcastResults) {
-                    if (result.status !== 'fulfilled') continue
-                    submittedTxEntriesRef.current.push(result.value)
+                    if (result.status === 'fulfilled') {
+                        broadcastedSequencesRef.current.add(result.value.txSequence)
+                        setProcessingBroadcastedCount(broadcastedSequencesRef.current.size)
+                        submitBroadcastedTxInBackground(result.value)
+                    } else {
+                        failedCount += 1
+                    }
                 }
-                hasBroadcastedTxRef.current = submittedTxEntriesRef.current.length > 0
-                await refreshRun()
-            } else {
-                for (const entry of signedEntries) {
-                    const txHash = await publicClient.sendRawTransaction({
-                        serializedTransaction: entry.serializedTransaction,
-                    })
 
-                    submittedTxEntriesRef.current.push({
+                failedSequencesRef.current = new Set(
+                    signedEntries
+                        .map((entry, index) => ({ entry, result: broadcastResults[index] }))
+                        .filter(
+                            (
+                                item,
+                            ): item is { entry: typeof signedEntries[number]; result: PromiseRejectedResult } =>
+                                item.result.status === 'rejected',
+                        )
+                        .map((item) => item.entry.txSequence),
+                )
+                setProcessingFailedCount(failedSequencesRef.current.size || failedCount)
+                if (failedCount > 0) {
+                    throw new Error('Some transactions failed to broadcast')
+                }
+                setProcessingStatusText(`${broadcastedSequencesRef.current.size} / ${sequences.length} broadcasted`)
+            } else {
+                let currentBroadcastedCount = broadcastedSequencesRef.current.size
+                for (const entry of signedEntries) {
+                    setProcessingStatusText(`Processing tx ${currentBroadcastedCount + 1} of ${sequences.length}`)
+                    let txHash: Hex
+                    try {
+                        txHash = await publicClient.sendRawTransaction({
+                            serializedTransaction: entry.serializedTransaction,
+                        })
+                    } catch (error) {
+                        failedSequencesRef.current = new Set([entry.txSequence])
+                        setProcessingFailedCount(failedSequencesRef.current.size)
+                        throw error
+                    }
+                    const submittedEntry = {
                         txSequence: entry.txSequence,
                         txHash,
-                    })
+                    }
+                    broadcastedSequencesRef.current.add(entry.txSequence)
+                    currentBroadcastedCount = broadcastedSequencesRef.current.size
+                    setProcessingBroadcastedCount(currentBroadcastedCount)
+                    submitBroadcastedTxInBackground(submittedEntry)
                 }
-
-                hasBroadcastedTxRef.current = submittedTxEntriesRef.current.length > 0
-                await refreshRun()
+                setProcessingStatusText(`${broadcastedSequencesRef.current.size} / ${sequences.length} broadcasted`)
             }
 
             setExecutingTransactionStatus(ExecutionStepStatus.success)
@@ -823,9 +829,10 @@ export function ExecuteWizardModal({
         isNewAccessKey,
         items,
         needsAccessKeyLimitUpdate,
-        refreshRun,
+        runId,
         runTokenAddress,
         scheduled,
+        submitBroadcastedTxInBackground,
         useAccessKey,
         useConcurrentTx,
         validAfter,
@@ -876,7 +883,6 @@ export function ExecuteWizardModal({
                 accessKeyTokenAmountLimit: useAccessKey ? accessKeyTokenAmountRaw.toString() : undefined,
             })
             setExecutingRunStatus(ExecutionStepStatus.success)
-            await refreshRun()
         } catch (error) {
             console.error('Failed to execute run:', error)
             const message = (error as { message?: string })?.message
@@ -893,7 +899,6 @@ export function ExecuteWizardModal({
         activeAccessKeyRecord,
         address,
         effectiveFeeTokenAddress,
-        refreshRun,
         runId,
         runWalletAddress,
         scheduled,
@@ -921,23 +926,11 @@ export function ExecuteWizardModal({
 
     const handleRetryExecutingTransaction = useCallback(() => {
         enteredExecutingTransactionRef.current = false
-        hasBroadcastedTxRef.current = false
+        failedSequencesRef.current = new Set()
+        setProcessingStatusText(null)
+        setProcessingFailedCount(0)
         setExecutingTransactionStatus(ExecutionStepStatus.pending)
     }, [])
-
-    const handleRetrySubmittingTxHash = useCallback(() => {
-        if (!scheduled && submittedTxEntriesRef.current.length === 0) {
-            enteredExecutingTransactionRef.current = false
-            hasBroadcastedTxRef.current = false
-            setExecutingTransactionStatus(ExecutionStepStatus.pending)
-        }
-        if (scheduled && scheduledEntriesRef.current.length === 0) {
-            enteredExecutingTransactionRef.current = false
-            hasBroadcastedTxRef.current = false
-            setExecutingTransactionStatus(ExecutionStepStatus.pending)
-        }
-        setSubmittingTxHashStatus(ExecutionStepStatus.pending)
-    }, [scheduled])
 
     const handleRefreshStatus = useCallback(async () => {
         setIsRefreshing(true)
@@ -1094,14 +1087,6 @@ export function ExecuteWizardModal({
     }, [executingRunStatus, executingTransactionStatus, handleProcessTransaction, isPaused, runStatus])
 
     useEffect(() => {
-        if (executingTransactionStatus !== ExecutionStepStatus.success) return
-        if (submittingTxHashStatus !== ExecutionStepStatus.pending) return
-        setTimeout(() => {
-            handleSubmitTxHash()
-        }, 0)
-    }, [executingTransactionStatus, handleSubmitTxHash, submittingTxHashStatus])
-
-    useEffect(() => {
         if (!open) {
             pauseFlagInitializedRef.current = false
             return
@@ -1121,7 +1106,6 @@ export function ExecuteWizardModal({
             setExecutingRunFailureReason(null)
             setExecutingRunStatus(ExecutionStepStatus.success)
             setExecutingTransactionStatus(ExecutionStepStatus.success)
-            setSubmittingTxHashStatus(ExecutionStepStatus.success)
         }, 0)
     }, [runStatus])
 
@@ -1159,8 +1143,17 @@ export function ExecuteWizardModal({
                 if (feeTokenAddress) {
                     setSelectedCustomFeeTokenAddress(feeTokenAddress)
                 }
+                broadcastedSequencesRef.current = new Set()
+                failedSequencesRef.current = new Set()
+                enteredExecutingTransactionRef.current = false
+                setProcessingMode(metadata.scheduled?.enabled === true ? 'scheduled' : 'direct')
+                setProcessingStatusText(null)
+                setProcessingTotalCount(0)
+                setProcessingBroadcastedCount(0)
+                setProcessingFailedCount(0)
                 setPhase(ExecuteWizardPhase.Executing)
                 setExecutingRunStatus(ExecutionStepStatus.success)
+                setExecutingTransactionStatus(ExecutionStepStatus.pending)
             }, 0)
             return
         }
@@ -1180,15 +1173,18 @@ export function ExecuteWizardModal({
             setAccessKeyExpiresAtInput("")
             setUseCustomFeeToken(defaultFeeTokenAddress.toLowerCase() !== normalizedRunTokenAddress)
             setIsPaused(false)
-            submittedTxEntriesRef.current = []
-            scheduledEntriesRef.current = []
-            hasBroadcastedTxRef.current = false
+            broadcastedSequencesRef.current = new Set()
+            failedSequencesRef.current = new Set()
             enteredExecutingTransactionRef.current = false
             pauseFlagInitializedRef.current = true
 
             setExecutingRunStatus(ExecutionStepStatus.pending)
             setExecutingTransactionStatus(ExecutionStepStatus.pending)
-            setSubmittingTxHashStatus(ExecutionStepStatus.pending)
+            setProcessingMode('direct')
+            setProcessingStatusText(null)
+            setProcessingTotalCount(0)
+            setProcessingBroadcastedCount(0)
+            setProcessingFailedCount(0)
             setShowSendConfirm(false)
             setExecutingRunFailureReason(null)
             successCountdownRef.current = 3
@@ -1552,6 +1548,22 @@ export function ExecuteWizardModal({
                                                         <div className="text-[12px] tempo-muted mt-2">
                                                             {step.description}
                                                         </div>
+                                                        {step.key === ExecutionStepKeys.ExecutingTransaction && processingStatusText && (
+                                                            <div className="text-[11px] tempo-muted tempo-mono">
+                                                                {processingStatusText}
+                                                            </div>
+                                                        )}
+                                                        {step.key === ExecutionStepKeys.ExecutingTransaction
+                                                            && processingMode === 'direct'
+                                                            && processingTotalCount > 0 && (
+                                                                <div className="text-[11px] tempo-muted tempo-mono">
+                                                                    {processingBroadcastedCount} / {processingTotalCount} broadcasted
+                                                                    {" · "}
+                                                                    {Math.max(processingTotalCount - processingBroadcastedCount - processingFailedCount, 0)} pending
+                                                                    {" · "}
+                                                                    {processingFailedCount} failed
+                                                                </div>
+                                                            )}
                                                         {isFailed && (
                                                             <div className="text-[11px] tempo-status-error tempo-mono">
                                                                 {resolvedFailedMessage}
@@ -1567,7 +1579,9 @@ export function ExecuteWizardModal({
                                                     && isPaused
                                                     && executingTransactionStatus === ExecutionStepStatus.pending && (
                                                         <div className="text-[11px] tempo-muted tempo-mono">
-                                                            You may refresh to wait for reconciliation, or manually submit the transaction if it has not been sent.
+                                                            {processingMode === 'scheduled'
+                                                                ? 'You may refresh to wait for reconciliation, or continue processing to sign and submit the scheduled requests.'
+                                                                : 'You may refresh to wait for reconciliation, or continue processing if the transactions have not been sent.'}
                                                         </div>
                                                     )}
                                                 {step.key === ExecutionStepKeys.ExecutingRun && isFailed && (
@@ -1604,12 +1618,12 @@ export function ExecuteWizardModal({
                                                                             className="tempo-btn-primary cursor-pointer"
                                                                         >
                                                                             {isActive && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                                                                            {isActive ? step.activeMessage : 'Confirm send'}
+                                                                            {isActive ? step.activeMessage : 'Confirm continue'}
                                                                         </Button>
                                                                     </>
                                                                 ) : (
                                                                     <Button onClick={() => setShowSendConfirm(true)} disabled={isRefreshing || isActive} size="sm" className="tempo-btn-primary cursor-pointer">
-                                                                        Send transaction
+                                                                        {processingMode === 'scheduled' ? 'Continue processing' : 'Continue processing'}
                                                                     </Button>
                                                                 )}
                                                             </div>
@@ -1618,14 +1632,6 @@ export function ExecuteWizardModal({
                                                 {step.key === ExecutionStepKeys.ExecutingTransaction && isFailed && (
                                                     <div className="mt-3 space-y-3">
                                                         <Button onClick={handleRetryExecutingTransaction} disabled={isRefreshing || isActive} size="sm" className="tempo-btn-secondary cursor-pointer">
-                                                            {(isRefreshing || isActive) && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                                                            {isActive ? step.activeMessage : 'Retry'}
-                                                        </Button>
-                                                    </div>
-                                                )}
-                                                {step.key === ExecutionStepKeys.SubmittingTransactionHash && isFailed && (
-                                                    <div className="mt-3 space-y-3">
-                                                        <Button onClick={handleRetrySubmittingTxHash} disabled={isRefreshing || isActive} size="sm" className="tempo-btn-secondary cursor-pointer">
                                                             {(isRefreshing || isActive) && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
                                                             {isActive ? step.activeMessage : 'Retry'}
                                                         </Button>
