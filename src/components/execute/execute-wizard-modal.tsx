@@ -70,6 +70,8 @@ type TransactionExecutionViewState = {
     broadcastedCount: number
     failedCount: number
     errorMessage: string | null
+    sequenceOrder: number[]
+    sequenceStates: Record<number, SequenceDisplayState>
 }
 
 type TransactionStageFailure = {
@@ -110,6 +112,9 @@ type TransactionExecutionEvent =
     }
     | {
         type: 'success'
+    }
+    | {
+        type: 'clear-sequence-order'
     }
     | {
         type: 'sequence-complete'
@@ -205,6 +210,8 @@ const initialTransactionExecutionViewState: TransactionExecutionViewState = {
     broadcastedCount: 0,
     failedCount: 0,
     errorMessage: null,
+    sequenceOrder: [],
+    sequenceStates: {},
 }
 
 const initialWizardState: WizardState = {
@@ -254,6 +261,12 @@ function reduceTransactionExecutionViewState(
                 ...state,
                 status: ExecutionStepStatus.success,
                 errorMessage: null,
+            }
+        case 'clear-sequence-order':
+            return {
+                ...state,
+                sequenceOrder: [],
+                sequenceStates: {},
             }
         case 'error':
             return {
@@ -402,8 +415,6 @@ export function ExecuteWizardModal({
     const activeAccessKeyRecordRef = useRef<StoredAccessKeyPair | null>(null)
     const [isRefreshing, setIsRefreshing] = useState(false)
     const wizardContextRef = useRef<WizardContext | null>(null)
-    const sequenceDisplayOrderRef = useRef<number[]>([])
-    const sequenceDisplayStateRef = useRef(new Map<number, SequenceDisplayState>())
     const executeRunSubjectRef = useRef(new Subject<void>())
     const processTransactionsSubjectRef = useRef(new Subject<void>())
     const executeRunSubscriptionRef = useRef<Subscription | null>(null)
@@ -794,15 +805,15 @@ export function ExecuteWizardModal({
 
     const dispatchTransactionEvent = useCallback((event: TransactionExecutionEvent) => {
         const applySequencedDisplay = (txView: TransactionExecutionViewState): TransactionExecutionViewState => {
-            const displaySequence = sequenceDisplayOrderRef.current.find((txSequence) => {
-                const state = sequenceDisplayStateRef.current.get(txSequence)
+            const displaySequence = txView.sequenceOrder.find((txSequence) => {
+                const state = txView.sequenceStates[txSequence]
                 return state ? !state.completed : true
             })
             if (typeof displaySequence !== 'number') {
                 return txView
             }
 
-            const displayState = sequenceDisplayStateRef.current.get(displaySequence)
+            const displayState = txView.sequenceStates[displaySequence]
             if (!displayState) {
                 return txView
             }
@@ -817,9 +828,9 @@ export function ExecuteWizardModal({
 
         setExecutionViewState((current) => {
             if (event.type === 'reset') {
-                sequenceDisplayOrderRef.current = event.sequenceOrder ?? []
-                sequenceDisplayStateRef.current = new Map(
-                    sequenceDisplayOrderRef.current.map((txSequence) => [
+                const sequenceOrder = event.sequenceOrder ?? []
+                const sequenceStates = Object.fromEntries(
+                    sequenceOrder.map((txSequence) => [
                         txSequence,
                         {
                             stage: 'idle',
@@ -828,25 +839,35 @@ export function ExecuteWizardModal({
                             completed: false,
                         } satisfies SequenceDisplayState,
                     ]),
-                )
+                ) as Record<number, SequenceDisplayState>
                 return {
                     ...current,
-                    txView: reduceTransactionExecutionViewState(current.txView, event),
+                    txView: {
+                        ...reduceTransactionExecutionViewState(current.txView, event),
+                        sequenceOrder,
+                        sequenceStates,
+                    },
                 }
             }
 
             if (event.type === 'stage' && typeof event.txSequence === 'number') {
-                const previous = sequenceDisplayStateRef.current.get(event.txSequence)
-                sequenceDisplayStateRef.current.set(event.txSequence, {
-                    stage: event.stage,
-                    statusText: event.statusText,
-                    errorMessage: previous?.errorMessage ?? null,
-                    completed: previous?.completed ?? false,
-                })
+                const previous = current.txView.sequenceStates[event.txSequence]
+                const nextTxView = {
+                    ...current.txView,
+                    sequenceStates: {
+                        ...current.txView.sequenceStates,
+                        [event.txSequence]: {
+                            stage: event.stage,
+                            statusText: event.statusText,
+                            errorMessage: previous?.errorMessage ?? null,
+                            completed: previous?.completed ?? false,
+                        },
+                    },
+                }
                 return {
                     ...current,
                     txView: applySequencedDisplay({
-                        ...current.txView,
+                        ...nextTxView,
                         stage: event.stage,
                         statusText: event.statusText,
                     }),
@@ -854,32 +875,43 @@ export function ExecuteWizardModal({
             }
 
             if (event.type === 'sequence-complete') {
-                const previous = sequenceDisplayStateRef.current.get(event.txSequence)
-                sequenceDisplayStateRef.current.set(event.txSequence, {
-                    stage: previous?.stage ?? 'idle',
-                    statusText: previous?.statusText ?? null,
-                    errorMessage: previous?.errorMessage ?? null,
-                    completed: true,
-                })
+                const previous = current.txView.sequenceStates[event.txSequence]
                 return {
                     ...current,
-                    txView: applySequencedDisplay(current.txView),
+                    txView: applySequencedDisplay({
+                        ...current.txView,
+                        sequenceStates: {
+                            ...current.txView.sequenceStates,
+                            [event.txSequence]: {
+                                stage: previous?.stage ?? 'idle',
+                                statusText: previous?.statusText ?? null,
+                                errorMessage: previous?.errorMessage ?? null,
+                                completed: true,
+                            },
+                        },
+                    }),
                 }
             }
 
             if (event.type === 'error' && typeof event.txSequence === 'number') {
-                const previous = sequenceDisplayStateRef.current.get(event.txSequence)
-                sequenceDisplayStateRef.current.set(event.txSequence, {
-                    stage: previous?.stage ?? 'idle',
-                    statusText: previous?.statusText ?? null,
-                    errorMessage: event.message,
-                    completed: false,
-                })
+                const previous = current.txView.sequenceStates[event.txSequence]
+                const nextTxView = {
+                    ...current.txView,
+                    sequenceStates: {
+                        ...current.txView.sequenceStates,
+                        [event.txSequence]: {
+                            stage: previous?.stage ?? 'idle',
+                            statusText: previous?.statusText ?? null,
+                            errorMessage: event.message,
+                            completed: false,
+                        },
+                    },
+                }
                 return {
                     ...current,
                     txView: {
                         ...applySequencedDisplay({
-                            ...current.txView,
+                            ...nextTxView,
                             status: ExecutionStepStatus.failed,
                         }),
                         status: ExecutionStepStatus.failed,
@@ -1563,6 +1595,7 @@ export function ExecuteWizardModal({
                         const state = results[0]
 
                         if (state.context.scheduled) {
+                            state.context.dispatchTransactionEvent({ type: 'clear-sequence-order' })
                             state.context.dispatchTransactionEvent({
                                 type: 'stage',
                                 stage: 'scheduled-submit',
@@ -1583,7 +1616,7 @@ export function ExecuteWizardModal({
                                 })),
                                 concurrent: state.context.useConcurrentTx,
                             }).catch((error: unknown) => {
-                                throw createTransactionStageFailure('scheduled-submit', error, state.signedEntry?.txSequence)
+                                throw createTransactionStageFailure('scheduled-submit', error)
                             })).pipe(
                                 tap(() => {
                                     state.context.dispatchTransactionEvent({
@@ -1597,6 +1630,7 @@ export function ExecuteWizardModal({
                         }
 
                         if (state.context.useConcurrentTx) {
+                            state.context.dispatchTransactionEvent({ type: 'clear-sequence-order' })
                             state.context.dispatchTransactionEvent({
                                 type: 'stage',
                                 stage: 'broadcast',
@@ -1652,7 +1686,6 @@ export function ExecuteWizardModal({
                                         throw createTransactionStageFailure(
                                             'broadcast',
                                             failedEntries[0]?.reason ?? new Error('Some transactions failed to broadcast'),
-                                            failedEntries[0]?.txSequence,
                                         )
                                     }
 
