@@ -15,10 +15,9 @@ import { Switch } from "@/components/ui/switch"
 import { Input } from "@/components/ui/input"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Loader2, ChevronRight, ChevronDown, ChevronsUpDown, Check } from "lucide-react"
-import { Address, Hex, WalletClient, createPublicClient, encodeFunctionData, http, maxUint256 } from "viem"
+import { Address, Hex, createPublicClient, encodeFunctionData, http, maxUint256 } from "viem"
 import { Abis, Account, Actions, WebCryptoP256 } from "viem/tempo"
 import { useConnection, useSendTransactionSync, useWalletClient } from "wagmi"
-import type { UseWalletClientReturnType, UseSendTransactionSyncReturnType } from 'wagmi'
 import { executeRun, Item, PayrollRunStatus, submitScheduledTxRequests, submitTxs } from "@/lib/api/runs"
 import { buildTransferWithMemoCall } from "@/lib/chain/tempo"
 import {
@@ -111,11 +110,6 @@ type WizardState = {
     txView: TransactionExecutionViewState
 }
 
-type WalletClientData = WalletClient | undefined | null
-type SendTransactionSyncHook = {
-    mutateAsync: (variables: any) => Promise<any>
-}
-
 type WizardContext = {
     runId: string
     runIndex: number
@@ -136,8 +130,6 @@ type WizardContext = {
     validAfter?: number
     validBefore?: number
     useConcurrentTx: boolean
-    walletClient: WalletClientData
-    sendTransactionSync: SendTransactionSyncHook
     dispatchTransactionEvent: (event: TransactionExecutionEvent) => void
     submitBroadcastedTxsInBackground: (entries: { txSequence: number; txHash: string }[]) => void
 }
@@ -155,11 +147,12 @@ type SubmittedEntry = {
 }
 
 type BufferedExecutionResult = {
-    entry: SignedEntry
     context: WizardContext & { address: Address }
     totalCount: number
     publicClient: ReturnType<typeof createPublicClient>
     accessKeyRecord: StoredAccessKeyPair | null
+    signedEntry?: SignedEntry
+    directState?: SequenceFlowState
 }
 
 type SequenceFlowState = {
@@ -319,6 +312,10 @@ export function ExecuteWizardModal({
     const isConnected = connection.status === "connected"
     const sendTransactionSync = useSendTransactionSync()
     const { data: walletClient } = useWalletClient()
+    const sendTransactionSyncRef = useRef(sendTransactionSync.mutateAsync)
+    const walletClientRef = useRef(walletClient)
+    sendTransactionSyncRef.current = sendTransactionSync.mutateAsync
+    walletClientRef.current = walletClient
 
     const normalizedRunTokenAddress = runTokenAddress.toLowerCase() as Address
     const systemSupportedFeeTokens = useMemo(
@@ -820,8 +817,6 @@ export function ExecuteWizardModal({
         validAfter,
         validBefore,
         useConcurrentTx,
-        walletClient,
-        sendTransactionSync,
         dispatchTransactionEvent,
         submitBroadcastedTxsInBackground,
     }
@@ -1196,7 +1191,7 @@ export function ExecuteWizardModal({
                                     state.context.accessKeyTokenAmountRaw,
                                 ],
                             })
-                            await state.context.sendTransactionSync.mutateAsync({
+                            await sendTransactionSyncRef.current({
                                 calls: [{ to: ACCOUNT_KEYCHAIN_PRECOMPILE, data: updateLimitData }],
                                 feeToken: state.context.effectiveFeeTokenAddress,
                             } as never)
@@ -1231,7 +1226,7 @@ export function ExecuteWizardModal({
                                     }],
                                 ],
                             })
-                            await state.context.sendTransactionSync.mutateAsync({
+                            await sendTransactionSyncRef.current({
                                 calls: [{ to: ACCOUNT_KEYCHAIN_PRECOMPILE, data: authorizeKeyData }],
                                 feeToken: state.context.effectiveFeeTokenAddress,
                             } as never)
@@ -1283,9 +1278,13 @@ export function ExecuteWizardModal({
                             prepareNonce,
                         }
                     }),
-                    // 6) 统一使用 prepareTransactionRequest 准备签名参数。
-                    concatMap(async (state: SequenceFlowState): Promise<SequenceFlowState> =>
-                        prepareTransactionRequest(state.publicClient as never, {
+                    // 6) 只有 scheduled 继续预构建签名请求；direct 交给 sendTransactionSync 处理。
+                    concatMap(async (state: SequenceFlowState): Promise<SequenceFlowState> => {
+                        if (!state.context.scheduled) {
+                            return state
+                        }
+
+                        return prepareTransactionRequest(state.publicClient as never, {
                             ...state.txPayloadBase,
                             account: state.context.address,
                             chain: state.context.chain,
@@ -1296,21 +1295,21 @@ export function ExecuteWizardModal({
                             }
                             const preparedSigningRequest = {
                                 ...preparedRequest,
-                                ...(state.context.scheduled
-                                    ? {
-                                        gas: (preparedRequest.gas * BigInt(3) + BigInt(1)) / BigInt(2),
-                                        maxFeePerGas: preparedRequest.maxFeePerGas * BigInt(3),
-                                    }
-                                    : {}),
+                                gas: (preparedRequest.gas * BigInt(3) + BigInt(1)) / BigInt(2),
+                                maxFeePerGas: preparedRequest.maxFeePerGas * BigInt(3),
                             }
                             return {
                                 ...state,
                                 preparedSigningRequest,
                             } as SequenceFlowState
-                        }),
-                    ),
-                    // 7) 用当前 signer 生成 serializedTransaction。
+                        })
+                    }),
+                    // 7) 只有 scheduled 继续本地签名生成 serializedTransaction。
                     concatMap(async (state: SequenceFlowState): Promise<SequenceFlowState> => {
+                        if (!state.context.scheduled) {
+                            return state
+                        }
+
                         if (state.context.useAccessKey) {
                             const currentAccessKeyAccount = accessKeyAccount
                             if (!currentAccessKeyAccount) {
@@ -1325,7 +1324,12 @@ export function ExecuteWizardModal({
                                 }))
                         }
 
-                        return (state.context.walletClient as { signTransaction: (request: unknown) => Promise<Hex> }).signTransaction({
+                        const client = walletClientRef.current
+                        if (!client) {
+                            throw new Error('wallet client is not connected')
+                        }
+
+                        return client.signTransaction({
                             ...state.txPayloadBase,
                             nonce: state.prepareNonce!,
                             chain: state.context.chain,
@@ -1339,22 +1343,31 @@ export function ExecuteWizardModal({
                                 accessKeyRecord: accessKeyRecord ?? null,
                             }))
                     }),
-                    // 8) 按模式决定是缓存到后续批处理，还是直接串行广播。
+                    // 8) scheduled 缓存 signed tx；concurrent 缓存 direct payload；serial 直接发送。
                     concatMap((state: SequenceFlowState) => {
-                        const signedEntry: SignedEntry = {
-                            txSequence: state.txSequence,
-                            nonceKey: state.nonceKey,
-                            nonce: state.nonce!,
-                            serializedTransaction: state.serializedTransaction!,
-                        }
-
-                        if (state.context.scheduled || state.context.useConcurrentTx) {
+                        if (state.context.scheduled) {
+                            const signedEntry: SignedEntry = {
+                                txSequence: state.txSequence,
+                                nonceKey: state.nonceKey,
+                                nonce: state.nonce!,
+                                serializedTransaction: state.serializedTransaction!,
+                            }
                             return of({
-                                entry: signedEntry,
                                 context: state.context,
                                 totalCount: state.totalCount,
                                 publicClient: state.publicClient,
                                 accessKeyRecord: state.accessKeyRecord ?? null,
+                                signedEntry,
+                            } satisfies BufferedExecutionResult)
+                        }
+
+                        if (state.context.useConcurrentTx) {
+                            return of({
+                                context: state.context,
+                                totalCount: state.totalCount,
+                                publicClient: state.publicClient,
+                                accessKeyRecord: state.accessKeyRecord ?? null,
+                                directState: state,
                             } satisfies BufferedExecutionResult)
                         }
 
@@ -1365,24 +1378,25 @@ export function ExecuteWizardModal({
                             statusText: `Processing tx ${broadcastedSequencesRef.current.size + 1} of ${state.totalCount}`,
                         })
                         return from(
-                            state.publicClient
-                                .sendRawTransaction({
-                                    serializedTransaction: signedEntry.serializedTransaction,
-                                })
-                                .then((txHash: Hex) => {
-                                    const submittedEntry = { txSequence: signedEntry.txSequence, txHash }
-                                    broadcastedSequencesRef.current.add(signedEntry.txSequence)
+                            sendTransactionSyncRef.current({
+                                    ...state.txPayloadBase,
+                                    nonce: state.prepareNonce!,
+                                } as never)
+                                .then((receipt) => {
+                                    const txHash = receipt.transactionHash as Hex
+                                    const submittedEntry = { txSequence: state.txSequence, txHash }
+                                    broadcastedSequencesRef.current.add(state.txSequence)
                                     state.context.dispatchTransactionEvent({
                                         type: 'broadcasted',
                                         count: broadcastedSequencesRef.current.size,
                                     })
                                     state.context.submitBroadcastedTxsInBackground([submittedEntry])
                                     return {
-                                        entry: signedEntry,
                                         context: state.context,
                                         totalCount: state.totalCount,
                                         publicClient: state.publicClient,
                                         accessKeyRecord: state.accessKeyRecord ?? null,
+                                        directState: state,
                                     } satisfies BufferedExecutionResult
                                 }),
                         )
@@ -1405,12 +1419,12 @@ export function ExecuteWizardModal({
                             })
                             return from(submitScheduledTxRequests(state.context.runId, {
                                 entries: results.map((result) => ({
-                                    txSequence: result.entry.txSequence,
-                                    nonceKey: result.entry.nonceKey.toString(),
-                                    nonce: result.entry.nonce.toString(),
+                                    txSequence: result.signedEntry!.txSequence,
+                                    nonceKey: result.signedEntry!.nonceKey.toString(),
+                                    nonce: result.signedEntry!.nonce.toString(),
                                     validAfter: state.context.validAfter!,
                                     validBefore: state.context.validBefore!,
-                                    serializedTransaction: result.entry.serializedTransaction,
+                                    serializedTransaction: result.signedEntry!.serializedTransaction,
                                     isAccessKeySignature: state.context.useAccessKey || undefined,
                                     accessKeyAddress: state.accessKeyRecord?.accessKeyAddress,
                                     isFeeToken: true,
@@ -1439,17 +1453,19 @@ export function ExecuteWizardModal({
                             return from(
                                 Promise.allSettled(
                                     results.map(async (result): Promise<SubmittedEntry> => {
-                                        const txHash = await state.publicClient.sendRawTransaction({
-                                            serializedTransaction: result.entry.serializedTransaction,
-                                        })
+                                        const directState = result.directState!
+                                        const receipt = await sendTransactionSyncRef.current({
+                                            ...directState.txPayloadBase,
+                                            nonce: directState.prepareNonce!,
+                                        } as never)
                                         return {
-                                            txSequence: result.entry.txSequence,
-                                            txHash,
+                                            txSequence: directState.txSequence,
+                                            txHash: receipt.transactionHash as Hex,
                                         }
                                     }),
                                 ).then((settledResults) => {
                                     const fulfilledEntries: SubmittedEntry[] = []
-                                    const failedEntries: { entry: SignedEntry; reason: unknown }[] = []
+                                    const failedEntries: { txSequence: number; reason: unknown }[] = []
 
                                     settledResults.forEach((settledResult, index) => {
                                         const sourceResult = results[index]
@@ -1458,7 +1474,7 @@ export function ExecuteWizardModal({
                                             broadcastedSequencesRef.current.add(settledResult.value.txSequence)
                                         } else {
                                             failedEntries.push({
-                                                entry: sourceResult.entry,
+                                                txSequence: sourceResult.directState!.txSequence,
                                                 reason: settledResult.reason,
                                             })
                                         }
@@ -1473,7 +1489,7 @@ export function ExecuteWizardModal({
                                     }
 
                                     failedSequencesRef.current = new Set(
-                                        failedEntries.map((result) => result.entry.txSequence),
+                                        failedEntries.map((result) => result.txSequence),
                                     )
                                     state.context.dispatchTransactionEvent({
                                         type: 'failed',
