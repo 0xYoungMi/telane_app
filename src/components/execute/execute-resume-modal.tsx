@@ -3,14 +3,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
     Dialog,
-    DialogClose,
     DialogContent,
     DialogDescription,
     DialogTitle,
 } from "@/components/ui/dialog"
 import { Card, CardContent, CardHeader, CardTitle, CardDescription, CardFooter } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
-import { XIcon, Loader2, ChevronDown, ChevronRight } from "lucide-react"
+import { Loader2, ChevronDown, ChevronRight } from "lucide-react"
 import { Address, Hex, createPublicClient, http, maxUint256 } from "viem"
 import { tempoModerato } from "viem/chains"
 import { Abis, Account, Actions, WebCryptoP256 } from "viem/tempo"
@@ -564,13 +563,6 @@ export function ExecuteResumeModal({
                     Review the current transaction status and continue processing resumable sequences.
                 </DialogDescription>
                 <Card className="w-full max-w-none tempo-popover shadow-none">
-                    <DialogClose
-                        className="ring-offset-background focus:ring-ring data-[state=open]:bg-accent data-[state=open]:text-muted-foreground absolute top-4 right-4 rounded-xs opacity-70 transition-opacity hover:opacity-100 focus:ring-2 focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 cursor-pointer z-50"
-                        disabled={!canCloseModal}
-                    >
-                        <XIcon />
-                        <span className="sr-only">Close</span>
-                    </DialogClose>
                     <CardHeader className="px-6">
                         <CardTitle className="tempo-text-card-title">Resume Run</CardTitle>
                         <CardDescription className="tempo-text-body">
