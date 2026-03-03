@@ -810,7 +810,12 @@ export function ExecuteWizardModal({
                 return state ? !state.completed : true
             })
             if (typeof displaySequence !== 'number') {
-                return txView
+                return {
+                    ...txView,
+                    stage: 'idle',
+                    statusText: null,
+                    errorMessage: txView.status === ExecutionStepStatus.success ? null : txView.errorMessage,
+                }
             }
 
             const displayState = txView.sequenceStates[displaySequence]
