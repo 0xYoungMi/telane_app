@@ -1952,7 +1952,7 @@ export function ExecuteWizardModal({
                                                                     {processingBroadcastedCount} / {processingTotalCount} broadcasted
                                                                     {" · "}
                                                                     {Math.max(processingTotalCount - processingBroadcastedCount - processingFailedCount, 0)} pending
-                                                                    {processingFailedCount > 0 ? (
+                                                                    {useConcurrentTx && processingFailedCount > 0 ? (
                                                                         <>
                                                                             {" · "}
                                                                             {processingFailedCount} failed
