@@ -72,6 +72,19 @@ type TransactionExecutionViewState = {
     errorMessage: string | null
 }
 
+type TransactionStageFailure = {
+    stage: TransactionExecutionStage
+    error: unknown
+    txSequence?: number
+}
+
+type SequenceDisplayState = {
+    stage: TransactionExecutionStage
+    statusText: string | null
+    errorMessage: string | null
+    completed: boolean
+}
+
 type TransactionExecutionEvent =
     | {
         type: 'reset'
@@ -79,9 +92,11 @@ type TransactionExecutionEvent =
         totalCount: number
         broadcastedCount: number
         failedCount: number
+        sequenceOrder?: number[]
     }
     | {
         type: 'stage'
+        txSequence?: number
         stage: TransactionExecutionStage
         statusText: string | null
     }
@@ -97,7 +112,12 @@ type TransactionExecutionEvent =
         type: 'success'
     }
     | {
+        type: 'sequence-complete'
+        txSequence: number
+    }
+    | {
         type: 'error'
+        txSequence?: number
         message: string
     }
 
@@ -246,6 +266,19 @@ function reduceTransactionExecutionViewState(
     }
 }
 
+function createTransactionStageFailure(
+    stage: TransactionExecutionStage,
+    error: unknown,
+    txSequence?: number,
+): TransactionStageFailure {
+    return { stage, error, txSequence }
+}
+
+function isTransactionStageFailure(error: unknown): error is TransactionStageFailure {
+    if (!error || typeof error !== 'object') return false
+    return 'stage' in error && 'error' in error
+}
+
 type ExecutionStep = {
     key: ExecutionStepKeys
     title: string
@@ -369,6 +402,8 @@ export function ExecuteWizardModal({
     const activeAccessKeyRecordRef = useRef<StoredAccessKeyPair | null>(null)
     const [isRefreshing, setIsRefreshing] = useState(false)
     const wizardContextRef = useRef<WizardContext | null>(null)
+    const sequenceDisplayOrderRef = useRef<number[]>([])
+    const sequenceDisplayStateRef = useRef(new Map<number, SequenceDisplayState>())
     const executeRunSubjectRef = useRef(new Subject<void>())
     const processTransactionsSubjectRef = useRef(new Subject<void>())
     const executeRunSubscriptionRef = useRef<Subscription | null>(null)
@@ -758,10 +793,105 @@ export function ExecuteWizardModal({
     }, [refreshRun])
 
     const dispatchTransactionEvent = useCallback((event: TransactionExecutionEvent) => {
-        setExecutionViewState((current) => ({
-            ...current,
-            txView: reduceTransactionExecutionViewState(current.txView, event),
-        }))
+        const applySequencedDisplay = (txView: TransactionExecutionViewState): TransactionExecutionViewState => {
+            const displaySequence = sequenceDisplayOrderRef.current.find((txSequence) => {
+                const state = sequenceDisplayStateRef.current.get(txSequence)
+                return state ? !state.completed : true
+            })
+            if (typeof displaySequence !== 'number') {
+                return txView
+            }
+
+            const displayState = sequenceDisplayStateRef.current.get(displaySequence)
+            if (!displayState) {
+                return txView
+            }
+
+            return {
+                ...txView,
+                stage: displayState.stage,
+                statusText: displayState.statusText,
+                errorMessage: displayState.errorMessage,
+            }
+        }
+
+        setExecutionViewState((current) => {
+            if (event.type === 'reset') {
+                sequenceDisplayOrderRef.current = event.sequenceOrder ?? []
+                sequenceDisplayStateRef.current = new Map(
+                    sequenceDisplayOrderRef.current.map((txSequence) => [
+                        txSequence,
+                        {
+                            stage: 'idle',
+                            statusText: null,
+                            errorMessage: null,
+                            completed: false,
+                        } satisfies SequenceDisplayState,
+                    ]),
+                )
+                return {
+                    ...current,
+                    txView: reduceTransactionExecutionViewState(current.txView, event),
+                }
+            }
+
+            if (event.type === 'stage' && typeof event.txSequence === 'number') {
+                const previous = sequenceDisplayStateRef.current.get(event.txSequence)
+                sequenceDisplayStateRef.current.set(event.txSequence, {
+                    stage: event.stage,
+                    statusText: event.statusText,
+                    errorMessage: previous?.errorMessage ?? null,
+                    completed: previous?.completed ?? false,
+                })
+                return {
+                    ...current,
+                    txView: applySequencedDisplay({
+                        ...current.txView,
+                        stage: event.stage,
+                        statusText: event.statusText,
+                    }),
+                }
+            }
+
+            if (event.type === 'sequence-complete') {
+                const previous = sequenceDisplayStateRef.current.get(event.txSequence)
+                sequenceDisplayStateRef.current.set(event.txSequence, {
+                    stage: previous?.stage ?? 'idle',
+                    statusText: previous?.statusText ?? null,
+                    errorMessage: previous?.errorMessage ?? null,
+                    completed: true,
+                })
+                return {
+                    ...current,
+                    txView: applySequencedDisplay(current.txView),
+                }
+            }
+
+            if (event.type === 'error' && typeof event.txSequence === 'number') {
+                const previous = sequenceDisplayStateRef.current.get(event.txSequence)
+                sequenceDisplayStateRef.current.set(event.txSequence, {
+                    stage: previous?.stage ?? 'idle',
+                    statusText: previous?.statusText ?? null,
+                    errorMessage: event.message,
+                    completed: false,
+                })
+                return {
+                    ...current,
+                    txView: {
+                        ...applySequencedDisplay({
+                            ...current.txView,
+                            status: ExecutionStepStatus.failed,
+                        }),
+                        status: ExecutionStepStatus.failed,
+                    },
+                }
+            }
+
+            return {
+                ...current,
+                txView: reduceTransactionExecutionViewState(current.txView, event),
+            }
+        })
     }, [])
 
     const getDisplayErrorMessage = useCallback((error: unknown) => {
@@ -1033,7 +1163,6 @@ export function ExecuteWizardModal({
         ).subscribe()
         executeRunSubscriptionRef.current = executeRunSubscription
 
-        let transactionStage: TransactionExecutionStage = 'idle'
         let accessKeyRecord: StoredAccessKeyPair | null = null
         let accessKeyAccount: ReturnType<typeof Account.fromWebCryptoP256> | null = null
         let accessKeyReady = false
@@ -1052,7 +1181,6 @@ export function ExecuteWizardModal({
                 }
 
                 const context = source as WizardContext & { address: Address }
-                transactionStage = 'idle'
                 accessKeyRecord = null
                 accessKeyAccount = null
                 accessKeyReady = false
@@ -1076,6 +1204,7 @@ export function ExecuteWizardModal({
                     totalCount: sequences.length,
                     broadcastedCount: broadcastedSequencesRef.current.size,
                     failedCount: 0,
+                    sequenceOrder: sequencesToProcess,
                 })
 
                 if (sequencesToProcess.length === 0) {
@@ -1094,7 +1223,7 @@ export function ExecuteWizardModal({
                 if (runIndexBig <= BigInt(0)) {
                     context.dispatchTransactionEvent({
                         type: 'error',
-                        message: formatTransactionStageErrorRef.current(transactionStage, new Error('run index is invalid')),
+                        message: formatTransactionStageErrorRef.current('idle', new Error('run index is invalid')),
                     })
                     return of(null)
                 }
@@ -1158,98 +1287,104 @@ export function ExecuteWizardModal({
                     }),
                     // 3) 如果需要 access key，先阻塞完成检查、补额度和授权。
                     concatMap(async (state: SequenceFlowState): Promise<SequenceFlowState> => {
+                        let currentStage: TransactionExecutionStage = 'access-key-check'
                         if (accessKeyReady || !state.context.useAccessKey) {
                             return state
                         }
 
-                        transactionStage = 'access-key-check'
                         state.context.dispatchTransactionEvent({
                             type: 'stage',
-                            stage: transactionStage,
+                            txSequence: state.txSequence,
+                            stage: currentStage,
                             statusText: 'Checking access key status...',
                         })
-
-                        const resolvedAccessKeyRecord = state.context.activeAccessKeyRecord
-                            ?? await getLatestAccessKeyByAccountAddress(state.context.address)
-                        if (!resolvedAccessKeyRecord?.keyPair || !resolvedAccessKeyRecord.accessKeyAddress) {
-                            throw new Error('access key not found in IndexedDB')
-                        }
-
-                        if (!state.context.isNewAccessKey && state.context.needsAccessKeyLimitUpdate) {
-                            transactionStage = 'access-key-limit-update'
-                            state.context.dispatchTransactionEvent({
-                                type: 'stage',
-                                stage: transactionStage,
-                                statusText: 'Updating access key limit...',
-                            })
-                            const updateLimitData = encodeFunctionData({
-                                abi: Abis.accountKeychain,
-                                functionName: 'updateSpendingLimit',
-                                args: [
-                                    resolvedAccessKeyRecord.accessKeyAddress as Address,
-                                    state.context.runTokenAddress as Address,
-                                    state.context.accessKeyTokenAmountRaw,
-                                ],
-                            })
-                            await sendTransactionSyncRef.current({
-                                calls: [{ to: ACCOUNT_KEYCHAIN_PRECOMPILE, data: updateLimitData }],
-                                feeToken: state.context.effectiveFeeTokenAddress,
-                            } as never)
-                            await new Promise((resolve) => setTimeout(resolve, 2000))
-                            setAccessKeyRemainingLimitRaw(state.context.accessKeyTokenAmountRaw)
-                        }
-
-                        if (state.context.isNewAccessKey) {
-                            if (!state.context.accessKeyExpiresAtInput) {
-                                throw new Error('access key expiry is required')
+                        try {
+                            const resolvedAccessKeyRecord = state.context.activeAccessKeyRecord
+                                ?? await getLatestAccessKeyByAccountAddress(state.context.address)
+                            if (!resolvedAccessKeyRecord?.keyPair || !resolvedAccessKeyRecord.accessKeyAddress) {
+                                throw new Error('access key not found in IndexedDB')
                             }
-                            transactionStage = 'access-key-authorize'
-                            state.context.dispatchTransactionEvent({
-                                type: 'stage',
-                                stage: transactionStage,
-                                statusText: 'Authorizing access key...',
-                            })
-                            const accessKeyExpiry = BigInt(
-                                Math.floor(new Date(state.context.accessKeyExpiresAtInput).getTime() / 1000),
-                            )
-                            const authorizeKeyData = encodeFunctionData({
-                                abi: Abis.accountKeychain,
-                                functionName: 'authorizeKey',
-                                args: [
-                                    resolvedAccessKeyRecord.accessKeyAddress as Address,
-                                    1,
-                                    accessKeyExpiry,
-                                    true,
-                                    [{
-                                        token: state.context.runTokenAddress as Address,
-                                        amount: state.context.accessKeyTokenAmountRaw,
-                                    }],
-                                ],
-                            })
-                            await sendTransactionSyncRef.current({
-                                calls: [{ to: ACCOUNT_KEYCHAIN_PRECOMPILE, data: authorizeKeyData }],
-                                feeToken: state.context.effectiveFeeTokenAddress,
-                            } as never)
-                            await new Promise((resolve) => setTimeout(resolve, 2000))
-                            setIsNewAccessKey(false)
-                            setAccessKeyOnchainExpiry(accessKeyExpiry)
-                            setAccessKeyRemainingLimitRaw(state.context.accessKeyTokenAmountRaw)
-                        }
 
-                        const resolvedAccessKeyAccount = Account.fromWebCryptoP256(
-                            resolvedAccessKeyRecord.keyPair as Awaited<ReturnType<typeof WebCryptoP256.createKeyPair>>,
-                            { access: state.context.address },
-                        )
-                        accessKeyRecord = resolvedAccessKeyRecord
-                        accessKeyAccount = resolvedAccessKeyAccount
-                        accessKeyReady = true
-                        return state
+                            if (!state.context.isNewAccessKey && state.context.needsAccessKeyLimitUpdate) {
+                                currentStage = 'access-key-limit-update'
+                                state.context.dispatchTransactionEvent({
+                                    type: 'stage',
+                                    txSequence: state.txSequence,
+                                    stage: currentStage,
+                                    statusText: 'Updating access key limit...',
+                                })
+                                const updateLimitData = encodeFunctionData({
+                                    abi: Abis.accountKeychain,
+                                    functionName: 'updateSpendingLimit',
+                                    args: [
+                                        resolvedAccessKeyRecord.accessKeyAddress as Address,
+                                        state.context.runTokenAddress as Address,
+                                        state.context.accessKeyTokenAmountRaw,
+                                    ],
+                                })
+                                await sendTransactionSyncRef.current({
+                                    calls: [{ to: ACCOUNT_KEYCHAIN_PRECOMPILE, data: updateLimitData }],
+                                    feeToken: state.context.effectiveFeeTokenAddress,
+                                } as never)
+                                await new Promise((resolve) => setTimeout(resolve, 2000))
+                                setAccessKeyRemainingLimitRaw(state.context.accessKeyTokenAmountRaw)
+                            }
+
+                            if (state.context.isNewAccessKey) {
+                                if (!state.context.accessKeyExpiresAtInput) {
+                                    throw new Error('access key expiry is required')
+                                }
+                                currentStage = 'access-key-authorize'
+                                state.context.dispatchTransactionEvent({
+                                    type: 'stage',
+                                    txSequence: state.txSequence,
+                                    stage: currentStage,
+                                    statusText: 'Authorizing access key...',
+                                })
+                                const accessKeyExpiry = BigInt(
+                                    Math.floor(new Date(state.context.accessKeyExpiresAtInput).getTime() / 1000),
+                                )
+                                const authorizeKeyData = encodeFunctionData({
+                                    abi: Abis.accountKeychain,
+                                    functionName: 'authorizeKey',
+                                    args: [
+                                        resolvedAccessKeyRecord.accessKeyAddress as Address,
+                                        1,
+                                        accessKeyExpiry,
+                                        true,
+                                        [{
+                                            token: state.context.runTokenAddress as Address,
+                                            amount: state.context.accessKeyTokenAmountRaw,
+                                        }],
+                                    ],
+                                })
+                                await sendTransactionSyncRef.current({
+                                    calls: [{ to: ACCOUNT_KEYCHAIN_PRECOMPILE, data: authorizeKeyData }],
+                                    feeToken: state.context.effectiveFeeTokenAddress,
+                                } as never)
+                                await new Promise((resolve) => setTimeout(resolve, 2000))
+                                setIsNewAccessKey(false)
+                                setAccessKeyOnchainExpiry(accessKeyExpiry)
+                                setAccessKeyRemainingLimitRaw(state.context.accessKeyTokenAmountRaw)
+                            }
+
+                            const resolvedAccessKeyAccount = Account.fromWebCryptoP256(
+                                resolvedAccessKeyRecord.keyPair as Awaited<ReturnType<typeof WebCryptoP256.createKeyPair>>,
+                                { access: state.context.address },
+                            )
+                            accessKeyRecord = resolvedAccessKeyRecord
+                            accessKeyAccount = resolvedAccessKeyAccount
+                            accessKeyReady = true
+                            return state
+                        } catch (error) {
+                            throw createTransactionStageFailure(currentStage, error, state.txSequence)
+                        }
                     }),
                     // 4) 切到签名阶段，先为当前 sequence 获取最新 nonce。
                     tap((state: SequenceFlowState) => {
-                        transactionStage = 'sign'
                         state.context.dispatchTransactionEvent({
                             type: 'stage',
+                            txSequence: state.txSequence,
                             stage: 'sign',
                             statusText: !state.context.scheduled && !state.context.useConcurrentTx
                                 ? `Processing tx ${broadcastedSequencesRef.current.size + 1} of ${state.totalCount}`
@@ -1264,14 +1399,16 @@ export function ExecuteWizardModal({
                             }).then((nonceValue) => ({
                                 ...state,
                                 nonce: BigInt(nonceValue),
-                            })),
+                            })).catch((error: unknown) => {
+                                throw createTransactionStageFailure('sign', error, state.txSequence)
+                            }),
                         ),
                     ),
                     // 5) 把 nonce 规范成 prepare 所需的 number。
                     map((state: SequenceFlowState): SequenceFlowState => {
                         const prepareNonce = Number(state.nonce!)
                         if (!Number.isFinite(prepareNonce) || !Number.isInteger(prepareNonce)) {
-                            throw new Error('invalid nonce value for transaction preparation')
+                            throw createTransactionStageFailure('sign', new Error('invalid nonce value for transaction preparation'), state.txSequence)
                         }
                         return {
                             ...state,
@@ -1302,6 +1439,8 @@ export function ExecuteWizardModal({
                                 ...state,
                                 preparedSigningRequest,
                             } as SequenceFlowState
+                        }).catch((error: unknown) => {
+                            throw createTransactionStageFailure('sign', error, state.txSequence)
                         })
                     }),
                     // 7) 只有 scheduled 继续本地签名生成 serializedTransaction。
@@ -1322,11 +1461,14 @@ export function ExecuteWizardModal({
                                     serializedTransaction: serializedTransaction as Hex,
                                     accessKeyRecord: accessKeyRecord ?? null,
                                 }))
+                                .catch((error: unknown) => {
+                                    throw createTransactionStageFailure('sign', error, state.txSequence)
+                                })
                         }
 
                         const client = walletClientRef.current
                         if (!client) {
-                            throw new Error('wallet client is not connected')
+                            throw createTransactionStageFailure('sign', new Error('wallet client is not connected'), state.txSequence)
                         }
 
                         return client.signTransaction({
@@ -1342,6 +1484,9 @@ export function ExecuteWizardModal({
                                 serializedTransaction: serializedTransaction as Hex,
                                 accessKeyRecord: accessKeyRecord ?? null,
                             }))
+                            .catch((error: unknown) => {
+                                throw createTransactionStageFailure('sign', error, state.txSequence)
+                            })
                     }),
                     // 8) scheduled 缓存 signed tx；concurrent 缓存 direct payload；serial 直接发送。
                     concatMap((state: SequenceFlowState) => {
@@ -1371,9 +1516,9 @@ export function ExecuteWizardModal({
                             } satisfies BufferedExecutionResult)
                         }
 
-                        transactionStage = 'broadcast'
                         state.context.dispatchTransactionEvent({
                             type: 'stage',
+                            txSequence: state.txSequence,
                             stage: 'broadcast',
                             statusText: `Processing tx ${broadcastedSequencesRef.current.size + 1} of ${state.totalCount}`,
                         })
@@ -1391,6 +1536,10 @@ export function ExecuteWizardModal({
                                         count: broadcastedSequencesRef.current.size,
                                     })
                                     state.context.submitBroadcastedTxsInBackground([submittedEntry])
+                                    state.context.dispatchTransactionEvent({
+                                        type: 'sequence-complete',
+                                        txSequence: state.txSequence,
+                                    })
                                     return {
                                         context: state.context,
                                         totalCount: state.totalCount,
@@ -1398,6 +1547,9 @@ export function ExecuteWizardModal({
                                         accessKeyRecord: state.accessKeyRecord ?? null,
                                         directState: state,
                                     } satisfies BufferedExecutionResult
+                                })
+                                .catch((error: unknown) => {
+                                    throw createTransactionStageFailure('broadcast', error, state.txSequence)
                                 }),
                         )
                     }),
@@ -1411,7 +1563,6 @@ export function ExecuteWizardModal({
                         const state = results[0]
 
                         if (state.context.scheduled) {
-                            transactionStage = 'scheduled-submit'
                             state.context.dispatchTransactionEvent({
                                 type: 'stage',
                                 stage: 'scheduled-submit',
@@ -1431,6 +1582,8 @@ export function ExecuteWizardModal({
                                     feeTokenAddress: state.context.effectiveFeeTokenAddress,
                                 })),
                                 concurrent: state.context.useConcurrentTx,
+                            }).catch((error: unknown) => {
+                                throw createTransactionStageFailure('scheduled-submit', error, state.signedEntry?.txSequence)
                             })).pipe(
                                 tap(() => {
                                     state.context.dispatchTransactionEvent({
@@ -1444,7 +1597,6 @@ export function ExecuteWizardModal({
                         }
 
                         if (state.context.useConcurrentTx) {
-                            transactionStage = 'broadcast'
                             state.context.dispatchTransactionEvent({
                                 type: 'stage',
                                 stage: 'broadcast',
@@ -1497,7 +1649,11 @@ export function ExecuteWizardModal({
                                     })
 
                                     if (failedSequencesRef.current.size > 0) {
-                                        throw failedEntries[0]?.reason ?? new Error('Some transactions failed to broadcast')
+                                        throw createTransactionStageFailure(
+                                            'broadcast',
+                                            failedEntries[0]?.reason ?? new Error('Some transactions failed to broadcast'),
+                                            failedEntries[0]?.txSequence,
+                                        )
                                     }
 
                                     state.context.dispatchTransactionEvent({
@@ -1521,9 +1677,12 @@ export function ExecuteWizardModal({
                     }),
                     catchError((error) => {
                         console.error('Failed to submit transaction:', error)
+                        const resolvedStage = isTransactionStageFailure(error) ? error.stage : 'idle'
+                        const resolvedError = isTransactionStageFailure(error) ? error.error : error
                         context.dispatchTransactionEvent({
                             type: 'error',
-                            message: formatTransactionStageErrorRef.current(transactionStage, error),
+                            txSequence: isTransactionStageFailure(error) ? error.txSequence : undefined,
+                            message: formatTransactionStageErrorRef.current(resolvedStage, resolvedError),
                         })
                         return of(null)
                     }),
