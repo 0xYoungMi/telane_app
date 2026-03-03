@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { defer, from, of, Subject, Subscription } from "rxjs"
-import { bufferCount, catchError, concatMap, map, tap } from "rxjs/operators"
+import { bufferCount, catchError, concatMap, exhaustMap, map, tap } from "rxjs/operators"
 import {
     Dialog,
     DialogContent,
@@ -15,9 +15,10 @@ import { Switch } from "@/components/ui/switch"
 import { Input } from "@/components/ui/input"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Loader2, ChevronRight, ChevronDown, ChevronsUpDown, Check } from "lucide-react"
-import { Address, Hex, createPublicClient, encodeFunctionData, http, maxUint256 } from "viem"
+import { Address, Hex, WalletClient, createPublicClient, encodeFunctionData, http, maxUint256 } from "viem"
 import { Abis, Account, Actions, WebCryptoP256 } from "viem/tempo"
 import { useConnection, useSendTransactionSync, useWalletClient } from "wagmi"
+import type { UseWalletClientReturnType, UseSendTransactionSyncReturnType } from 'wagmi'
 import { executeRun, Item, PayrollRunStatus, submitScheduledTxRequests, submitTxs } from "@/lib/api/runs"
 import { buildTransferWithMemoCall } from "@/lib/chain/tempo"
 import {
@@ -32,10 +33,6 @@ import { prepareTransactionRequest } from "viem/actions"
 
 const DEFAULT_PATH_USD = "0x20c0000000000000000000000000000000000000" as Address
 const ACCOUNT_KEYCHAIN_PRECOMPILE = "0xaaaaaaaa00000000000000000000000000000000" as const
-const executeRunSubject = new Subject<void>()
-const processTransactionsSubject = new Subject<void>()
-let executeRunSubscription: Subscription | null = null
-let processTransactionsSubscription: Subscription | null = null
 
 const RESERVED_NONCE_KEYS_PER_RUN = BigInt(32)
 
@@ -114,6 +111,11 @@ type WizardState = {
     txView: TransactionExecutionViewState
 }
 
+type WalletClientData = WalletClient | undefined | null
+type SendTransactionSyncHook = {
+    mutateAsync: (variables: any) => Promise<any>
+}
+
 type WizardContext = {
     runId: string
     runIndex: number
@@ -134,6 +136,10 @@ type WizardContext = {
     validAfter?: number
     validBefore?: number
     useConcurrentTx: boolean
+    walletClient: WalletClientData
+    sendTransactionSync: SendTransactionSyncHook
+    dispatchTransactionEvent: (event: TransactionExecutionEvent) => void
+    submitBroadcastedTxsInBackground: (entries: { txSequence: number; txHash: string }[]) => void
 }
 
 type SignedEntry = {
@@ -366,6 +372,21 @@ export function ExecuteWizardModal({
     const activeAccessKeyRecordRef = useRef<StoredAccessKeyPair | null>(null)
     const [isRefreshing, setIsRefreshing] = useState(false)
     const wizardContextRef = useRef<WizardContext | null>(null)
+    const executeRunSubjectRef = useRef(new Subject<void>())
+    const processTransactionsSubjectRef = useRef(new Subject<void>())
+    const executeRunSubscriptionRef = useRef<Subscription | null>(null)
+    const processTransactionsSubscriptionRef = useRef<Subscription | null>(null)
+    const formatTransactionStageErrorRef = useRef<(stage: TransactionExecutionStage, error: unknown) => string>(
+        (stage, error) => {
+            const message = error instanceof Error ? error.message : 'Failed to process transactions'
+            if (stage === 'access-key-check') return `Failed while checking access key status. ${message}`
+            if (stage === 'access-key-limit-update') return `Failed while updating access key limit. ${message}`
+            if (stage === 'access-key-authorize') return `Failed while authorizing access key. ${message}`
+            if (stage === 'scheduled-submit') return `Failed while submitting scheduled transactions. ${message}`
+            if (stage === 'broadcast') return `Failed while broadcasting transactions. ${message}`
+            return message
+        },
+    )
     const canToggleUseAccessKey = canUseAccessKeyCapability && isConnected && Boolean(address)
 
     const phase = executionViewState.phase
@@ -711,11 +732,11 @@ export function ExecuteWizardModal({
             return
         }
         setIsOptionsExpanded(false)
-        executeRunSubject.next()
+        executeRunSubjectRef.current.next()
     }, [isAccessKeyConfigInvalid, isScheduleConfigInvalid])
 
     const handleRetryExecuteRun = useCallback(() => {
-        executeRunSubject.next()
+        executeRunSubjectRef.current.next()
     }, [])
 
     const handleRetryExecutingTransaction = useCallback(() => {
@@ -730,7 +751,7 @@ export function ExecuteWizardModal({
                 failedCount: 0,
             }),
         }))
-        processTransactionsSubject.next()
+        processTransactionsSubjectRef.current.next()
     }, [])
 
     const handleRefreshStatus = useCallback(async () => {
@@ -739,14 +760,14 @@ export function ExecuteWizardModal({
         setIsRefreshing(false)
     }, [refreshRun])
 
-    const dispatchTransactionEvent = (event: TransactionExecutionEvent) => {
+    const dispatchTransactionEvent = useCallback((event: TransactionExecutionEvent) => {
         setExecutionViewState((current) => ({
             ...current,
             txView: reduceTransactionExecutionViewState(current.txView, event),
         }))
-    }
+    }, [])
 
-    const getDisplayErrorMessage = (error: unknown) => {
+    const getDisplayErrorMessage = useCallback((error: unknown) => {
         const rawMessage = error instanceof Error ? error.message : 'Failed to process transactions'
         const normalized = rawMessage.replace(/\s+/g, ' ').trim()
 
@@ -765,9 +786,9 @@ export function ExecuteWizardModal({
             .split('Request body:')[0]
             .split('URL:')[0]
             .trim()
-    }
+    }, [])
 
-    const formatTransactionStageError = (stage: TransactionExecutionStage, error: unknown) => {
+    const formatTransactionStageError = useCallback((stage: TransactionExecutionStage, error: unknown) => {
         const message = getDisplayErrorMessage(error)
         if (stage === 'access-key-check') return `Failed while checking access key status. ${message}`
         if (stage === 'access-key-limit-update') return `Failed while updating access key limit. ${message}`
@@ -775,7 +796,9 @@ export function ExecuteWizardModal({
         if (stage === 'scheduled-submit') return `Failed while submitting scheduled transactions. ${message}`
         if (stage === 'broadcast') return `Failed while broadcasting transactions. ${message}`
         return message
-    }
+    }, [getDisplayErrorMessage])
+
+    formatTransactionStageErrorRef.current = formatTransactionStageError
 
     wizardContextRef.current = {
         runId,
@@ -797,6 +820,10 @@ export function ExecuteWizardModal({
         validAfter,
         validBefore,
         useConcurrentTx,
+        walletClient,
+        sendTransactionSync,
+        dispatchTransactionEvent,
+        submitBroadcastedTxsInBackground,
     }
 
     const formatAccessKeyDisplayAmount = useCallback((value: bigint, decimals: number) => {
@@ -917,9 +944,11 @@ export function ExecuteWizardModal({
         }
     }, [canUseScheduledTxCapability])
 
-    if (!executeRunSubscription) {
-        const subscription = executeRunSubject.pipe(
-            concatMap(() => defer(async () => {
+    useEffect(() => {
+
+
+        const executeRunSubscription = executeRunSubjectRef.current.pipe(
+            exhaustMap(() => defer(async () => {
                 const context = wizardContextRef.current
                 if (!context) {
                     return false
@@ -1003,15 +1032,12 @@ export function ExecuteWizardModal({
             })),
             tap((didStart) => {
                 if (didStart) {
-                    processTransactionsSubject.next()
+                    processTransactionsSubjectRef.current.next()
                 }
             }),
         ).subscribe()
+        executeRunSubscriptionRef.current = executeRunSubscription
 
-        executeRunSubscription = subscription
-    }
-
-    if (!processTransactionsSubscription) {
         let transactionStage: TransactionExecutionStage = 'idle'
         let accessKeyRecord: StoredAccessKeyPair | null = null
         let accessKeyAccount: ReturnType<typeof Account.fromWebCryptoP256> | null = null
@@ -1019,13 +1045,13 @@ export function ExecuteWizardModal({
         let publicClient: ReturnType<typeof createPublicClient> | null = null
         let nonceKeyStart = BigInt(0)
 
-        const subscription = processTransactionsSubject.pipe(
+        const processTransactionsSubscription = processTransactionsSubjectRef.current.pipe(
             map(() => wizardContextRef.current),
-            concatMap((source) => {
+            exhaustMap((source) => {
                 if (!source?.address) {
-                    dispatchTransactionEvent({
+                    source?.dispatchTransactionEvent({
                         type: 'error',
-                        message: formatTransactionStageError('idle', new Error('wallet address not available')),
+                        message: formatTransactionStageErrorRef.current('idle', new Error('wallet address not available')),
                     })
                     return of(null)
                 }
@@ -1049,7 +1075,7 @@ export function ExecuteWizardModal({
                     : sequences.filter((txSequence) => !broadcastedSequencesRef.current.has(txSequence))
 
                 failedSequencesRef.current = new Set()
-                dispatchTransactionEvent({
+                context.dispatchTransactionEvent({
                     type: 'reset',
                     mode: context.scheduled ? 'scheduled' : 'direct',
                     totalCount: sequences.length,
@@ -1058,22 +1084,22 @@ export function ExecuteWizardModal({
                 })
 
                 if (sequencesToProcess.length === 0) {
-                    dispatchTransactionEvent({
+                    context.dispatchTransactionEvent({
                         type: 'stage',
                         stage: context.scheduled ? 'scheduled-submit' : 'broadcast',
                         statusText: context.scheduled
                             ? 'Submitting to backend...'
                             : `${broadcastedSequencesRef.current.size} / ${sequences.length} broadcasted`,
                     })
-                    dispatchTransactionEvent({ type: 'success' })
+                    context.dispatchTransactionEvent({ type: 'success' })
                     return of(null)
                 }
 
                 const runIndexBig = BigInt(context.runIndex)
                 if (runIndexBig <= BigInt(0)) {
-                    dispatchTransactionEvent({
+                    context.dispatchTransactionEvent({
                         type: 'error',
-                        message: formatTransactionStageError(transactionStage, new Error('run index is invalid')),
+                        message: formatTransactionStageErrorRef.current(transactionStage, new Error('run index is invalid')),
                     })
                     return of(null)
                 }
@@ -1142,7 +1168,7 @@ export function ExecuteWizardModal({
                         }
 
                         transactionStage = 'access-key-check'
-                        dispatchTransactionEvent({
+                        state.context.dispatchTransactionEvent({
                             type: 'stage',
                             stage: transactionStage,
                             statusText: 'Checking access key status...',
@@ -1156,7 +1182,7 @@ export function ExecuteWizardModal({
 
                         if (!state.context.isNewAccessKey && state.context.needsAccessKeyLimitUpdate) {
                             transactionStage = 'access-key-limit-update'
-                            dispatchTransactionEvent({
+                            state.context.dispatchTransactionEvent({
                                 type: 'stage',
                                 stage: transactionStage,
                                 statusText: 'Updating access key limit...',
@@ -1170,7 +1196,7 @@ export function ExecuteWizardModal({
                                     state.context.accessKeyTokenAmountRaw,
                                 ],
                             })
-                            await sendTransactionSync.mutateAsync({
+                            await state.context.sendTransactionSync.mutateAsync({
                                 calls: [{ to: ACCOUNT_KEYCHAIN_PRECOMPILE, data: updateLimitData }],
                                 feeToken: state.context.effectiveFeeTokenAddress,
                             } as never)
@@ -1183,7 +1209,7 @@ export function ExecuteWizardModal({
                                 throw new Error('access key expiry is required')
                             }
                             transactionStage = 'access-key-authorize'
-                            dispatchTransactionEvent({
+                            state.context.dispatchTransactionEvent({
                                 type: 'stage',
                                 stage: transactionStage,
                                 statusText: 'Authorizing access key...',
@@ -1205,7 +1231,7 @@ export function ExecuteWizardModal({
                                     }],
                                 ],
                             })
-                            await sendTransactionSync.mutateAsync({
+                            await state.context.sendTransactionSync.mutateAsync({
                                 calls: [{ to: ACCOUNT_KEYCHAIN_PRECOMPILE, data: authorizeKeyData }],
                                 feeToken: state.context.effectiveFeeTokenAddress,
                             } as never)
@@ -1227,7 +1253,7 @@ export function ExecuteWizardModal({
                     // 4) 切到签名阶段，先为当前 sequence 获取最新 nonce。
                     tap((state: SequenceFlowState) => {
                         transactionStage = 'sign'
-                        dispatchTransactionEvent({
+                        state.context.dispatchTransactionEvent({
                             type: 'stage',
                             stage: 'sign',
                             statusText: !state.context.scheduled && !state.context.useConcurrentTx
@@ -1299,10 +1325,10 @@ export function ExecuteWizardModal({
                                 }))
                         }
 
-                        return walletClient!.signTransaction({
-                                ...state.txPayloadBase,
-                                nonce: state.prepareNonce!,
-                                chain: state.context.chain,
+                        return (state.context.walletClient as { signTransaction: (request: unknown) => Promise<Hex> }).signTransaction({
+                            ...state.txPayloadBase,
+                            nonce: state.prepareNonce!,
+                            chain: state.context.chain,
                             gas: state.preparedSigningRequest!.gas,
                             maxFeePerGas: state.preparedSigningRequest!.maxFeePerGas,
                             maxPriorityFeePerGas: state.preparedSigningRequest!.maxPriorityFeePerGas,
@@ -1333,7 +1359,7 @@ export function ExecuteWizardModal({
                         }
 
                         transactionStage = 'broadcast'
-                        dispatchTransactionEvent({
+                        state.context.dispatchTransactionEvent({
                             type: 'stage',
                             stage: 'broadcast',
                             statusText: `Processing tx ${broadcastedSequencesRef.current.size + 1} of ${state.totalCount}`,
@@ -1346,11 +1372,11 @@ export function ExecuteWizardModal({
                                 .then((txHash: Hex) => {
                                     const submittedEntry = { txSequence: signedEntry.txSequence, txHash }
                                     broadcastedSequencesRef.current.add(signedEntry.txSequence)
-                                    dispatchTransactionEvent({
+                                    state.context.dispatchTransactionEvent({
                                         type: 'broadcasted',
                                         count: broadcastedSequencesRef.current.size,
                                     })
-                                    submitBroadcastedTxsInBackground([submittedEntry])
+                                    state.context.submitBroadcastedTxsInBackground([submittedEntry])
                                     return {
                                         entry: signedEntry,
                                         context: state.context,
@@ -1372,7 +1398,7 @@ export function ExecuteWizardModal({
 
                         if (state.context.scheduled) {
                             transactionStage = 'scheduled-submit'
-                            dispatchTransactionEvent({
+                            state.context.dispatchTransactionEvent({
                                 type: 'stage',
                                 stage: 'scheduled-submit',
                                 statusText: 'Submitting to backend...',
@@ -1393,19 +1419,19 @@ export function ExecuteWizardModal({
                                 concurrent: state.context.useConcurrentTx,
                             })).pipe(
                                 tap(() => {
-                                    dispatchTransactionEvent({
+                                    state.context.dispatchTransactionEvent({
                                         type: 'stage',
                                         stage: 'scheduled-submit',
                                         statusText: 'Submitting to backend...',
                                     })
-                                    dispatchTransactionEvent({ type: 'success' })
+                                    state.context.dispatchTransactionEvent({ type: 'success' })
                                 }),
                             )
                         }
 
                         if (state.context.useConcurrentTx) {
                             transactionStage = 'broadcast'
-                            dispatchTransactionEvent({
+                            state.context.dispatchTransactionEvent({
                                 type: 'stage',
                                 stage: 'broadcast',
                                 statusText: `Broadcasting ${results.length} transactions...`,
@@ -1439,17 +1465,17 @@ export function ExecuteWizardModal({
                                     })
 
                                     if (fulfilledEntries.length > 0) {
-                                        dispatchTransactionEvent({
+                                        state.context.dispatchTransactionEvent({
                                             type: 'broadcasted',
                                             count: broadcastedSequencesRef.current.size,
                                         })
-                                        submitBroadcastedTxsInBackground(fulfilledEntries)
+                                        state.context.submitBroadcastedTxsInBackground(fulfilledEntries)
                                     }
 
                                     failedSequencesRef.current = new Set(
                                         failedEntries.map((result) => result.entry.txSequence),
                                     )
-                                    dispatchTransactionEvent({
+                                    state.context.dispatchTransactionEvent({
                                         type: 'failed',
                                         count: failedSequencesRef.current.size,
                                     })
@@ -1458,39 +1484,45 @@ export function ExecuteWizardModal({
                                         throw failedEntries[0]?.reason ?? new Error('Some transactions failed to broadcast')
                                     }
 
-                                    dispatchTransactionEvent({
+                                    state.context.dispatchTransactionEvent({
                                         type: 'stage',
                                         stage: 'broadcast',
                                         statusText: `${broadcastedSequencesRef.current.size} / ${state.totalCount} broadcasted`,
                                     })
-                                    dispatchTransactionEvent({ type: 'success' })
+                                    state.context.dispatchTransactionEvent({ type: 'success' })
                                     return settledResults
                                 }),
                             )
                         }
 
-                        dispatchTransactionEvent({
+                        state.context.dispatchTransactionEvent({
                             type: 'stage',
                             stage: 'broadcast',
                             statusText: `${broadcastedSequencesRef.current.size} / ${state.totalCount} broadcasted`,
                         })
-                        dispatchTransactionEvent({ type: 'success' })
+                        state.context.dispatchTransactionEvent({ type: 'success' })
                         return of(results)
+                    }),
+                    catchError((error) => {
+                        console.error('Failed to submit transaction:', error)
+                        context.dispatchTransactionEvent({
+                            type: 'error',
+                            message: formatTransactionStageErrorRef.current(transactionStage, error),
+                        })
+                        return of(null)
                     }),
                 )
             }),
-            catchError((error) => {
-                console.error('Failed to submit transaction:', error)
-                dispatchTransactionEvent({
-                    type: 'error',
-                    message: formatTransactionStageError(transactionStage, error),
-                })
-                return of(null)
-            }),
         ).subscribe()
+        processTransactionsSubscriptionRef.current = processTransactionsSubscription
 
-        processTransactionsSubscription = subscription
-    }
+        return () => {
+            executeRunSubscription.unsubscribe()
+            processTransactionsSubscription.unsubscribe()
+            executeRunSubscriptionRef.current = null
+            processTransactionsSubscriptionRef.current = null
+        }
+    }, [])
 
     useEffect(() => {
         if (runStatus !== PayrollRunStatus.SUBMITTED && runStatus !== PayrollRunStatus.SETTLED) {
@@ -1538,15 +1570,6 @@ export function ExecuteWizardModal({
             successCountdownRef.current = 3
         }, 0)
     }, [defaultFeeTokenAddress, normalizedRunTokenAddress, open, runFeeTokenAddress, runStatus])
-
-    useEffect(() => {
-        return () => {
-            executeRunSubscription?.unsubscribe()
-            processTransactionsSubscription?.unsubscribe()
-            executeRunSubscription = null
-            processTransactionsSubscription = null
-        }
-    }, [])
 
     useEffect(() => {
         if (!open || !allSuccess) {
@@ -1967,7 +1990,7 @@ export function ExecuteWizardModal({
                                                                         <Button
                                                                             onClick={() => {
                                                                                 setShowSendConfirm(false)
-                                                                                processTransactionsSubject.next()
+                                                                                processTransactionsSubjectRef.current.next()
                                                                             }}
                                                                             disabled={isRefreshing || isActive}
                                                                             size="sm"
