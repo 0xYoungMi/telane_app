@@ -360,8 +360,12 @@ export function ExecuteWizardModal({
     const { data: walletClient } = useWalletClient()
     const sendTransactionSyncRef = useRef(sendTransactionSync.mutateAsync)
     const walletClientRef = useRef(walletClient)
+    const currentAddressRef = useRef(address)
+    const currentChainIdRef = useRef(chainId)
     sendTransactionSyncRef.current = sendTransactionSync.mutateAsync
     walletClientRef.current = walletClient
+    currentAddressRef.current = address
+    currentChainIdRef.current = chainId
 
     const normalizedRunTokenAddress = runTokenAddress.toLowerCase() as Address
     const systemSupportedFeeTokens = useMemo(
@@ -444,6 +448,22 @@ export function ExecuteWizardModal({
     const processingBroadcastedCount = executionViewState.txView.broadcastedCount
     const processingFailedCount = executionViewState.txView.failedCount
     const executingTransactionErrorMessage = executionViewState.txView.errorMessage
+
+    const assertExecutionConnectionStillValid = (
+        expectedRunWalletAddress: Address,
+        expectedChainId: number,
+    ) => {
+        const latestAddress = currentAddressRef.current?.toLowerCase()
+        const latestChainId = currentChainIdRef.current
+
+        if (!latestAddress || latestAddress !== expectedRunWalletAddress.toLowerCase()) {
+            throw new Error('Connected wallet changed during execution. Please reconnect the run wallet and retry.')
+        }
+
+        if (latestChainId !== expectedChainId) {
+            throw new Error(`Connected network changed during execution. Please switch back to chain ${expectedChainId} and retry.`)
+        }
+    }
 
     const nowDateTimeLocalInput = (() => {
         const now = new Date()
@@ -1359,6 +1379,10 @@ export function ExecuteWizardModal({
                                         state.context.accessKeyTokenAmountRaw,
                                     ],
                                 })
+                                assertExecutionConnectionStillValid(
+                                    state.context.runWalletAddress,
+                                    state.context.chain.id,
+                                )
                                 await sendTransactionSyncRef.current({
                                     calls: [{ to: ACCOUNT_KEYCHAIN_PRECOMPILE, data: updateLimitData }],
                                     feeToken: state.context.effectiveFeeTokenAddress,
@@ -1395,6 +1419,10 @@ export function ExecuteWizardModal({
                                         }],
                                     ],
                                 })
+                                assertExecutionConnectionStillValid(
+                                    state.context.runWalletAddress,
+                                    state.context.chain.id,
+                                )
                                 await sendTransactionSyncRef.current({
                                     calls: [{ to: ACCOUNT_KEYCHAIN_PRECOMPILE, data: authorizeKeyData }],
                                     feeToken: state.context.effectiveFeeTokenAddress,
@@ -1503,6 +1531,14 @@ export function ExecuteWizardModal({
                                 })
                         }
 
+                        try {
+                            assertExecutionConnectionStillValid(
+                                state.context.runWalletAddress,
+                                state.context.chain.id,
+                            )
+                        } catch (error) {
+                            throw createTransactionStageFailure('sign', error, state.txSequence)
+                        }
                         const client = walletClientRef.current
                         if (!client) {
                             throw createTransactionStageFailure('sign', new Error('wallet client is not connected'), state.txSequence)
@@ -1625,6 +1661,14 @@ export function ExecuteWizardModal({
                             stage: 'broadcast',
                             statusText: `Processing tx ${broadcastedSequencesRef.current.size + 1} of ${state.totalCount}`,
                         })
+                        try {
+                            assertExecutionConnectionStillValid(
+                                state.context.runWalletAddress,
+                                state.context.chain.id,
+                            )
+                        } catch (error) {
+                            throw createTransactionStageFailure('broadcast', error, state.txSequence)
+                        }
                         return from(
                             sendTransactionSyncRef.current({
                                     ...state.txPayloadBase,
@@ -1843,6 +1887,10 @@ export function ExecuteWizardModal({
                                 Promise.allSettled(
                                     results.map(async (result): Promise<SubmittedEntry> => {
                                         const directState = result.directState!
+                                        assertExecutionConnectionStillValid(
+                                            directState.context.runWalletAddress,
+                                            directState.context.chain.id,
+                                        )
                                         const receipt = await sendTransactionSyncRef.current({
                                             ...directState.txPayloadBase,
                                             nonce: directState.prepareNonce!,
