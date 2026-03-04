@@ -19,7 +19,7 @@ import { Address, Hex, createPublicClient, encodeFunctionData, http, maxUint256 
 import { Abis, Account, Actions, WebCryptoP256 } from "viem/tempo"
 import { useConnection, useSendTransactionSync, useWalletClient } from "wagmi"
 import { executeRun, Item, PayrollRunStatus, submitScheduledTxRequests, submitTxs } from "@/lib/api/runs"
-import { buildTransferWithMemoCall } from "@/lib/chain/tempo"
+import { buildTransferWithMemoCall, getRunSequenceNonceKey, RESERVED_NONCE_KEYS_PER_RUN } from "@/lib/chain/tempo"
 import {
     deleteAccessKeyPairFromIndexedDb,
     getLatestAccessKeyByAccountAddress,
@@ -32,8 +32,6 @@ import { prepareTransactionRequest } from "viem/actions"
 
 const DEFAULT_PATH_USD = "0x20c0000000000000000000000000000000000000" as Address
 const ACCOUNT_KEYCHAIN_PRECOMPILE = "0xaaaaaaaa00000000000000000000000000000000" as const
-
-const RESERVED_NONCE_KEYS_PER_RUN = BigInt(32)
 
 enum ExecutionStepStatus {
     active = 'active',
@@ -1219,7 +1217,6 @@ export function ExecuteWizardModal({
         let accessKeyAccount: ReturnType<typeof Account.fromWebCryptoP256> | null = null
         let accessKeyReady = false
         let publicClient: ReturnType<typeof createPublicClient> | null = null
-        let nonceKeyStart = BigInt(0)
 
         const processTransactionsSubscription = processTransactionsSubjectRef.current.pipe(
             map(() => wizardContextRef.current),
@@ -1276,8 +1273,7 @@ export function ExecuteWizardModal({
                     return of(null)
                 }
 
-                const runIndexBig = BigInt(context.runIndex)
-                if (runIndexBig <= BigInt(0)) {
+                if (context.runIndex <= 0) {
                     context.dispatchTransactionEvent({
                         type: 'error',
                         message: formatTransactionStageErrorRef.current('idle', new Error('run index is invalid')),
@@ -1289,10 +1285,109 @@ export function ExecuteWizardModal({
                     chain: context.chain,
                     transport: http(),
                 })
-                nonceKeyStart =
-                    (maxUint256 - BigInt(1)) - ((runIndexBig - BigInt(1)) * RESERVED_NONCE_KEYS_PER_RUN)
 
-                return from(sequencesToProcess).pipe(
+                return from([{ sequencesToProcess }]).pipe(
+                    // 0) 如果需要 access key，先阻塞完成检查、补额度和授权。
+                    concatMap(async ({ sequencesToProcess }) => {
+                        let currentStage: TransactionExecutionStage = 'access-key-check'
+                        if (accessKeyReady || !context.useAccessKey) {
+                            return from(sequencesToProcess)
+                        }
+
+                        context.dispatchTransactionEvent({
+                            type: 'stage',
+                            stage: currentStage,
+                            statusText: 'Checking access key status...',
+                        })
+                        try {
+                            const resolvedAccessKeyRecord = context.activeAccessKeyRecord
+                                ?? await getLatestAccessKeyByAccountAddress(context.address)
+                            if (!resolvedAccessKeyRecord?.keyPair || !resolvedAccessKeyRecord.accessKeyAddress) {
+                                throw new Error('access key not found in IndexedDB')
+                            }
+
+                            if (!context.isNewAccessKey && context.needsAccessKeyLimitUpdate) {
+                                currentStage = 'access-key-limit-update'
+                                context.dispatchTransactionEvent({
+                                    type: 'stage',
+                                    stage: currentStage,
+                                    statusText: 'Updating access key limit...',
+                                })
+                                const updateLimitData = encodeFunctionData({
+                                    abi: Abis.accountKeychain,
+                                    functionName: 'updateSpendingLimit',
+                                    args: [
+                                        resolvedAccessKeyRecord.accessKeyAddress as Address,
+                                        context.runTokenAddress as Address,
+                                        context.accessKeyTokenAmountRaw,
+                                    ],
+                                })
+                                assertExecutionConnectionStillValid(
+                                    context.runWalletAddress,
+                                    context.chain.id,
+                                )
+                                await sendTransactionSyncRef.current({
+                                    calls: [{ to: ACCOUNT_KEYCHAIN_PRECOMPILE, data: updateLimitData }],
+                                    feeToken: context.effectiveFeeTokenAddress,
+                                } as never)
+                                await new Promise((resolve) => setTimeout(resolve, 2000))
+                                setAccessKeyRemainingLimitRaw(context.accessKeyTokenAmountRaw)
+                            }
+
+                            if (context.isNewAccessKey) {
+                                if (!context.accessKeyExpiresAtInput) {
+                                    throw new Error('access key expiry is required')
+                                }
+                                currentStage = 'access-key-authorize'
+                                context.dispatchTransactionEvent({
+                                    type: 'stage',
+                                    stage: currentStage,
+                                    statusText: 'Authorizing access key...',
+                                })
+                                const accessKeyExpiry = BigInt(
+                                    Math.floor(new Date(context.accessKeyExpiresAtInput).getTime() / 1000),
+                                )
+                                const authorizeKeyData = encodeFunctionData({
+                                    abi: Abis.accountKeychain,
+                                    functionName: 'authorizeKey',
+                                    args: [
+                                        resolvedAccessKeyRecord.accessKeyAddress as Address,
+                                        1,
+                                        accessKeyExpiry,
+                                        true,
+                                        [{
+                                            token: context.runTokenAddress as Address,
+                                            amount: context.accessKeyTokenAmountRaw,
+                                        }],
+                                    ],
+                                })
+                                assertExecutionConnectionStillValid(
+                                    context.runWalletAddress,
+                                    context.chain.id,
+                                )
+                                await sendTransactionSyncRef.current({
+                                    calls: [{ to: ACCOUNT_KEYCHAIN_PRECOMPILE, data: authorizeKeyData }],
+                                    feeToken: context.effectiveFeeTokenAddress,
+                                } as never)
+                                await new Promise((resolve) => setTimeout(resolve, 2000))
+                                setIsNewAccessKey(false)
+                                setAccessKeyOnchainExpiry(accessKeyExpiry)
+                                setAccessKeyRemainingLimitRaw(context.accessKeyTokenAmountRaw)
+                            }
+
+                            const resolvedAccessKeyAccount = Account.fromWebCryptoP256(
+                                resolvedAccessKeyRecord.keyPair as Awaited<ReturnType<typeof WebCryptoP256.createKeyPair>>,
+                                { access: context.address },
+                            )
+                            accessKeyRecord = resolvedAccessKeyRecord
+                            accessKeyAccount = resolvedAccessKeyAccount
+                            accessKeyReady = true
+                            return from(sequencesToProcess)
+                        } catch (error) {
+                            throw createTransactionStageFailure(currentStage, error)
+                        }
+                    }),
+                    concatMap((sequencesToProcess) => sequencesToProcess),
                     // 1) 把本轮待处理 sequence 展开成逐个分片的种子状态。
                     map((txSequence) => ({
                         context,
@@ -1301,7 +1396,6 @@ export function ExecuteWizardModal({
                         toProcessCount: sequencesToProcess.length,
                         publicClient: publicClient!,
                         txSequence,
-                        nonceKeyStart,
                     })),
                     // 2) 为每个 sequence 构造基础 transfer calls 和 tx payload。
                     map((rawState): SequenceFlowState => {
@@ -1324,7 +1418,7 @@ export function ExecuteWizardModal({
                             )
                         }
 
-                        const currentNonceKey = rawState.nonceKeyStart - (BigInt(rawState.txSequence) - BigInt(1))
+                        const currentNonceKey = getRunSequenceNonceKey(context.runIndex, rawState.txSequence)
 
                         return {
                             context: rawState.context,
@@ -1346,110 +1440,7 @@ export function ExecuteWizardModal({
                             },
                         }
                     }),
-                    // 3) 如果需要 access key，先阻塞完成检查、补额度和授权。
-                    concatMap(async (state: SequenceFlowState): Promise<SequenceFlowState> => {
-                        let currentStage: TransactionExecutionStage = 'access-key-check'
-                        if (accessKeyReady || !state.context.useAccessKey) {
-                            return state
-                        }
-
-                        state.context.dispatchTransactionEvent({
-                            type: 'stage',
-                            txSequence: state.txSequence,
-                            stage: currentStage,
-                            statusText: 'Checking access key status...',
-                        })
-                        try {
-                            const resolvedAccessKeyRecord = state.context.activeAccessKeyRecord
-                                ?? await getLatestAccessKeyByAccountAddress(state.context.address)
-                            if (!resolvedAccessKeyRecord?.keyPair || !resolvedAccessKeyRecord.accessKeyAddress) {
-                                throw new Error('access key not found in IndexedDB')
-                            }
-
-                            if (!state.context.isNewAccessKey && state.context.needsAccessKeyLimitUpdate) {
-                                currentStage = 'access-key-limit-update'
-                                state.context.dispatchTransactionEvent({
-                                    type: 'stage',
-                                    txSequence: state.txSequence,
-                                    stage: currentStage,
-                                    statusText: 'Updating access key limit...',
-                                })
-                                const updateLimitData = encodeFunctionData({
-                                    abi: Abis.accountKeychain,
-                                    functionName: 'updateSpendingLimit',
-                                    args: [
-                                        resolvedAccessKeyRecord.accessKeyAddress as Address,
-                                        state.context.runTokenAddress as Address,
-                                        state.context.accessKeyTokenAmountRaw,
-                                    ],
-                                })
-                                assertExecutionConnectionStillValid(
-                                    state.context.runWalletAddress,
-                                    state.context.chain.id,
-                                )
-                                await sendTransactionSyncRef.current({
-                                    calls: [{ to: ACCOUNT_KEYCHAIN_PRECOMPILE, data: updateLimitData }],
-                                    feeToken: state.context.effectiveFeeTokenAddress,
-                                } as never)
-                                await new Promise((resolve) => setTimeout(resolve, 2000))
-                                setAccessKeyRemainingLimitRaw(state.context.accessKeyTokenAmountRaw)
-                            }
-
-                            if (state.context.isNewAccessKey) {
-                                if (!state.context.accessKeyExpiresAtInput) {
-                                    throw new Error('access key expiry is required')
-                                }
-                                currentStage = 'access-key-authorize'
-                                state.context.dispatchTransactionEvent({
-                                    type: 'stage',
-                                    txSequence: state.txSequence,
-                                    stage: currentStage,
-                                    statusText: 'Authorizing access key...',
-                                })
-                                const accessKeyExpiry = BigInt(
-                                    Math.floor(new Date(state.context.accessKeyExpiresAtInput).getTime() / 1000),
-                                )
-                                const authorizeKeyData = encodeFunctionData({
-                                    abi: Abis.accountKeychain,
-                                    functionName: 'authorizeKey',
-                                    args: [
-                                        resolvedAccessKeyRecord.accessKeyAddress as Address,
-                                        1,
-                                        accessKeyExpiry,
-                                        true,
-                                        [{
-                                            token: state.context.runTokenAddress as Address,
-                                            amount: state.context.accessKeyTokenAmountRaw,
-                                        }],
-                                    ],
-                                })
-                                assertExecutionConnectionStillValid(
-                                    state.context.runWalletAddress,
-                                    state.context.chain.id,
-                                )
-                                await sendTransactionSyncRef.current({
-                                    calls: [{ to: ACCOUNT_KEYCHAIN_PRECOMPILE, data: authorizeKeyData }],
-                                    feeToken: state.context.effectiveFeeTokenAddress,
-                                } as never)
-                                await new Promise((resolve) => setTimeout(resolve, 2000))
-                                setIsNewAccessKey(false)
-                                setAccessKeyOnchainExpiry(accessKeyExpiry)
-                                setAccessKeyRemainingLimitRaw(state.context.accessKeyTokenAmountRaw)
-                            }
-
-                            const resolvedAccessKeyAccount = Account.fromWebCryptoP256(
-                                resolvedAccessKeyRecord.keyPair as Awaited<ReturnType<typeof WebCryptoP256.createKeyPair>>,
-                                { access: state.context.address },
-                            )
-                            accessKeyRecord = resolvedAccessKeyRecord
-                            accessKeyAccount = resolvedAccessKeyAccount
-                            accessKeyReady = true
-                            return state
-                        } catch (error) {
-                            throw createTransactionStageFailure(currentStage, error, state.txSequence)
-                        }
-                    }),
-                    // 4) 切到签名阶段，先为当前 sequence 获取最新 nonce。
+                    // 3) 切到签名阶段，先为当前 sequence 获取最新 nonce。
                     tap((state: SequenceFlowState) => {
                         state.context.dispatchTransactionEvent({
                             type: 'stage',
@@ -1473,7 +1464,7 @@ export function ExecuteWizardModal({
                             }),
                         ),
                     ),
-                    // 5) 把 nonce 规范成 prepare 所需的 number。
+                    // 4) 把 nonce 规范成 prepare 所需的 number。
                     map((state: SequenceFlowState): SequenceFlowState => {
                         const prepareNonce = Number(state.nonce!)
                         if (!Number.isFinite(prepareNonce) || !Number.isInteger(prepareNonce)) {
@@ -1484,7 +1475,7 @@ export function ExecuteWizardModal({
                             prepareNonce,
                         }
                     }),
-                    // 6) 只有 scheduled 继续预构建签名请求；direct 交给 sendTransactionSync 处理。
+                    // 5) 只有 scheduled 继续预构建签名请求；direct 交给 sendTransactionSync 处理。
                     concatMap(async (state: SequenceFlowState): Promise<SequenceFlowState> => {
                         if (!state.context.scheduled) {
                             return state
@@ -1679,9 +1670,9 @@ export function ExecuteWizardModal({
                         }
                         return from(
                             sendTransactionSyncRef.current({
-                                    ...state.txPayloadBase,
-                                    nonce: state.prepareNonce!,
-                                } as never)
+                                ...state.txPayloadBase,
+                                nonce: state.prepareNonce!,
+                            } as never)
                                 .then((receipt) => {
                                     const txHash = receipt.transactionHash as Hex
                                     const submittedEntry = { txSequence: state.txSequence, txHash }

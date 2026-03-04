@@ -1,4 +1,4 @@
-import { encodeFunctionData, type Abi, Address, isHash, Hex, } from 'viem'
+import { encodeFunctionData, type Abi, Address, isHash, Hex, maxUint256 } from 'viem'
 import type { TempoTransferWithMemoCallInput } from './types'
 import { createTempoWalletClient } from './tempo-client'
 
@@ -38,6 +38,24 @@ export const ACCOUNT_KEYCHAIN_ABI = [
         ],
     },
 ] as const
+
+export const RESERVED_NONCE_KEYS_PER_RUN = BigInt(32)
+
+export function getRunSequenceNonceKey(runIndex: number, txSequence: number): bigint {
+    if (!Number.isInteger(runIndex) || runIndex <= 0) {
+        throw new Error('run index is invalid')
+    }
+
+    if (!Number.isInteger(txSequence) || txSequence <= 0 || txSequence > Number(RESERVED_NONCE_KEYS_PER_RUN)) {
+        throw new Error('tx sequence exceeds reserved nonce key range')
+    }
+
+    const runIndexBig = BigInt(runIndex)
+    const nonceKeyStart =
+        (maxUint256 - BigInt(1)) - ((runIndexBig - BigInt(1)) * RESERVED_NONCE_KEYS_PER_RUN)
+
+    return nonceKeyStart - (BigInt(txSequence) - BigInt(1))
+}
 
 export function buildTransferWithMemoCall(to: Address, input: TempoTransferWithMemoCallInput) {
     if (!isHash(input.memo)) {
