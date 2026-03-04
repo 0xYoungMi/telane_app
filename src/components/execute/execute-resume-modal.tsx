@@ -164,7 +164,11 @@ export function ExecuteResumeModal({
                 if (reqStatus === 'failed' || reqStatus === null) {
                     action = 'sign-and-broadcast-now'
                     readyCount += 1
+                } else if (reqStatus === 'pending' || reqStatus === 'submitted') {
+                    action = 'wait'
+                    waitingCount += 1
                 } else {
+                    // Defensive fallback: any unexpected request state blocks resume.
                     action = 'wait'
                     waitingCount += 1
                 }
