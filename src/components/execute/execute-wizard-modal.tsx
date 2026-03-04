@@ -112,6 +112,7 @@ type TransactionExecutionEvent =
     }
     | {
         type: 'success'
+        statusText?: string | null
     }
     | {
         type: 'clear-sequence-order'
@@ -260,6 +261,7 @@ function reduceTransactionExecutionViewState(
             return {
                 ...state,
                 status: ExecutionStepStatus.success,
+                statusText: event.statusText ?? state.statusText,
                 errorMessage: null,
             }
         case 'clear-sequence-order':
@@ -1272,7 +1274,12 @@ export function ExecuteWizardModal({
                             ? 'Submitting to backend...'
                             : `${broadcastedSequencesRef.current.size} / ${sequences.length} broadcasted`,
                     })
-                    context.dispatchTransactionEvent({ type: 'success' })
+                    context.dispatchTransactionEvent({
+                        type: 'success',
+                        statusText: context.scheduled
+                            ? 'All scheduled transactions submitted successfully.'
+                            : 'All transactions broadcasted successfully.',
+                    })
                     return of(null)
                 }
 
@@ -1739,7 +1746,10 @@ export function ExecuteWizardModal({
                                         stage: 'scheduled-submit',
                                         statusText: 'Submitting to backend...',
                                     })
-                                    state.context.dispatchTransactionEvent({ type: 'success' })
+                                    state.context.dispatchTransactionEvent({
+                                        type: 'success',
+                                        statusText: 'All scheduled transactions submitted successfully.',
+                                    })
                                 }),
                             )
                         }
@@ -1805,7 +1815,10 @@ export function ExecuteWizardModal({
                                     stage: 'broadcast',
                                     statusText: `${broadcastedSequencesRef.current.size} / ${state.totalCount} broadcasted`,
                                 })
-                                state.context.dispatchTransactionEvent({ type: 'success' })
+                                state.context.dispatchTransactionEvent({
+                                    type: 'success',
+                                    statusText: 'All transactions broadcasted successfully.',
+                                })
                                 return settledResults
                             }
 
@@ -1914,7 +1927,10 @@ export function ExecuteWizardModal({
                             stage: 'broadcast',
                             statusText: `${broadcastedSequencesRef.current.size} / ${state.totalCount} broadcasted`,
                         })
-                        state.context.dispatchTransactionEvent({ type: 'success' })
+                        state.context.dispatchTransactionEvent({
+                            type: 'success',
+                            statusText: 'All transactions broadcasted successfully.',
+                        })
                         return of(results)
                     }),
                     catchError((error) => {

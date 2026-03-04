@@ -9,6 +9,7 @@ import {
 } from "@/components/ui/dialog"
 import { Card, CardContent, CardHeader, CardTitle, CardDescription, CardFooter } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
+import { Switch } from "@/components/ui/switch"
 import { Loader2, ChevronDown, ChevronRight } from "lucide-react"
 import { Address, Hex, createPublicClient, http, maxUint256 } from "viem"
 import { tempoModerato } from "viem/chains"
@@ -17,6 +18,9 @@ import { useConnection, useWalletClient } from "wagmi"
 import { Item, submitTxs } from "@/lib/api/runs"
 import { buildTransferWithMemoCall } from "@/lib/chain/tempo"
 import { getLatestAccessKeyByAccountAddress, type StoredAccessKeyPair } from "@/lib/access-key-storage"
+import { useSupportedTokensStore } from "@/stores/use-supported-tokens-store"
+import { Subject, Subscription, defer } from "rxjs"
+import { exhaustMap } from "rxjs/operators"
 
 const RESERVED_NONCE_KEYS_PER_RUN = BigInt(32)
 const ACCOUNT_KEYCHAIN_PRECOMPILE = "0xaaaaaaaa00000000000000000000000000000000" as const
@@ -77,8 +81,9 @@ export function ExecuteResumeModal({
     items,
     refreshRun,
 }: ExecuteResumeModalProps) {
+    const { supportedTokens } = useSupportedTokensStore()
     const connection = useConnection()
-    const { address } = connection
+    const { address, chainId } = connection
     const isConnected = connection.status === "connected"
     const { data: walletClient } = useWalletClient()
     const normalizedRunTokenAddress = runTokenAddress.toLowerCase() as Address
@@ -96,6 +101,9 @@ export function ExecuteResumeModal({
     const [executeErrorMessage, setExecuteErrorMessage] = useState<string | null>(null)
     const [isRefreshing, setIsRefreshing] = useState(false)
     const failedSequencesRef = useRef<Set<number>>(new Set())
+    const processTransactionsSubjectRef = useRef(new Subject<void>())
+    const processTransactionsSubscriptionRef = useRef<Subscription | null>(null)
+    const processTransactionsRef = useRef<(() => Promise<void>) | null>(null)
 
     const metadata = useMemo(() => (
         (runMetadata ?? {}) as {
@@ -106,6 +114,18 @@ export function ExecuteResumeModal({
     ), [runMetadata])
     const useConcurrentTx = metadata.concurrent?.enabled === true
     const prefersAccessKey = metadata.accessKey?.enabled === true
+    const useCustomFeeToken = effectiveFeeTokenAddress.toLowerCase() !== normalizedRunTokenAddress.toLowerCase()
+    const systemSupportedFeeTokens = useMemo(
+        () => supportedTokens.filter((token) => token.isSystem && token.chainId === chainId),
+        [chainId, supportedTokens],
+    )
+    const effectiveFeeTokenLabel = useMemo(
+        () =>
+            systemSupportedFeeTokens.find(
+                (token) => token.address.toLowerCase() === effectiveFeeTokenAddress.toLowerCase(),
+            )?.symbol ?? effectiveFeeTokenAddress,
+        [effectiveFeeTokenAddress, systemSupportedFeeTokens],
+    )
     const runTokenAmountRaw = useMemo(
         () => items.reduce((sum, item) => sum + BigInt(item.amount ?? "0"), BigInt(0)),
         [items],
@@ -486,22 +506,20 @@ export function ExecuteResumeModal({
         walletClient,
     ])
 
+    processTransactionsRef.current = handleProcessTransaction
+
     const handleStartExecution = useCallback(() => {
         setPhase(ResumePhase.Executing)
-        setTimeout(() => {
-            void handleProcessTransaction()
-        }, 0)
-    }, [handleProcessTransaction])
+        processTransactionsSubjectRef.current.next()
+    }, [])
 
     const handleRetry = useCallback(() => {
         setProcessingStatusText(null)
         setProcessingFailedCount(0)
         setProcessingProcessedCount(0)
         setExecuteErrorMessage(null)
-        setTimeout(() => {
-            void handleProcessTransaction()
-        }, 0)
-    }, [handleProcessTransaction])
+        processTransactionsSubjectRef.current.next()
+    }, [])
 
     const handleRefreshStatus = useCallback(async () => {
         setIsRefreshing(true)
@@ -540,6 +558,107 @@ export function ExecuteResumeModal({
         }
     }, [open])
 
+    useEffect(() => {
+        const subscription = processTransactionsSubjectRef.current.pipe(
+            exhaustMap(() =>
+                defer(async () => {
+                    await processTransactionsRef.current?.()
+                    return null
+                }),
+            ),
+        ).subscribe()
+        processTransactionsSubscriptionRef.current = subscription
+
+        return () => {
+            subscription.unsubscribe()
+            processTransactionsSubscriptionRef.current = null
+        }
+    }, [])
+
+    const renderReadonlyExecutionOptions = () => (
+        <div className="mb-6">
+            <button
+                type="button"
+                onClick={() => setIsOptionsExpanded((prev) => !prev)}
+                className="flex w-full items-center justify-between text-left cursor-pointer"
+            >
+                <div className="text-[13px] font-semibold text-foreground tempo-mono">Execution Options</div>
+                {isOptionsExpanded ? (
+                    <ChevronDown className="h-4 w-4 text-muted-foreground" />
+                ) : (
+                    <ChevronRight className="h-4 w-4 text-muted-foreground" />
+                )}
+            </button>
+            {isOptionsExpanded ? (
+                <div>
+                    <div className="mt-2 text-[12px] tempo-muted">
+                        Resume reuses the original setup and continues safe sequences only.
+                    </div>
+                    <div className="mt-4 pt-1 flex flex-col gap-2">
+                        <div className="flex items-center justify-between gap-4">
+                            <div className="text-[11px] tempo-muted uppercase tracking-wider">Scheduled Transactions</div>
+                            <Switch
+                                checked={metadata.scheduled?.enabled === true}
+                                disabled
+                                aria-label="Scheduled transactions setting"
+                            />
+                        </div>
+                        {metadata.scheduled?.enabled ? (
+                            <div className="flex flex-col items-end gap-1 mb-1">
+                                <div className="w-[320px] grid grid-cols-[84px_220px] items-center justify-end gap-x-3">
+                                    <div className="text-[8px] text-right tempo-muted/80 uppercase tracking-[0.14em] tempo-mono whitespace-nowrap">Execute After</div>
+                                    <div className="w-[220px] text-[11px] text-foreground tempo-mono whitespace-nowrap text-right">
+                                        {formatOptionalTimestamp(metadata.scheduled?.validAfter)}
+                                    </div>
+                                </div>
+                                <div className="w-[320px] grid grid-cols-[84px_220px] items-center justify-end gap-x-3">
+                                    <div className="text-[8px] text-right tempo-muted/80 uppercase tracking-[0.14em] tempo-mono whitespace-nowrap">Expire At</div>
+                                    <div className="w-[220px] text-[11px] text-foreground tempo-mono whitespace-nowrap text-right">
+                                        {formatOptionalTimestamp(metadata.scheduled?.validBefore)}
+                                    </div>
+                                </div>
+                            </div>
+                        ) : null}
+                        <div className="flex items-center justify-between gap-4">
+                            <div className="text-[11px] tempo-muted uppercase tracking-wider">Concurrent Transactions</div>
+                            <Switch
+                                checked={useConcurrentTx}
+                                disabled
+                                aria-label="Concurrent transactions setting"
+                            />
+                        </div>
+                        <div className="flex items-center justify-between gap-4">
+                            <div className="text-[11px] tempo-muted uppercase tracking-wider">Use Access Key</div>
+                            <Switch
+                                checked={prefersAccessKey}
+                                disabled
+                                aria-label="Use access key setting"
+                            />
+                        </div>
+                        <div className="flex items-center justify-between gap-4">
+                            <div className="text-[11px] tempo-muted uppercase tracking-wider">Use Custom Fee Token</div>
+                            <Switch
+                                checked={useCustomFeeToken}
+                                disabled
+                                aria-label="Use custom fee token setting"
+                            />
+                        </div>
+                        {useCustomFeeToken ? (
+                            <div className="flex flex-col items-end gap-1 mb-1">
+                                <div className="w-[320px] grid grid-cols-[84px_220px] items-center justify-end gap-x-3">
+                                    <div className="text-[8px] text-right tempo-muted/80 uppercase tracking-[0.14em] tempo-mono whitespace-nowrap">Fee Token</div>
+                                    <div className="w-[220px] text-[11px] text-foreground tempo-mono whitespace-nowrap text-right">
+                                        {effectiveFeeTokenLabel}
+                                    </div>
+                                </div>
+                            </div>
+                        ) : null}
+                    </div>
+                </div>
+            ) : null}
+        </div>
+    )
+
     const statusLabel = executingTransactionStatus === ExecutionStepStatus.failed
         ? 'Failed'
         : executingTransactionStatus === ExecutionStepStatus.success
@@ -566,228 +685,94 @@ export function ExecuteResumeModal({
                     <CardHeader className="px-6">
                         <CardTitle className="tempo-text-card-title">Resume Run</CardTitle>
                         <CardDescription className="tempo-text-body">
-                            {phase === ResumePhase.Config
-                                ? 'Review the execution setup, then continue the resumable sequences.'
-                                : 'Review the current steps and continue only the sequences that are safe to resume.'}
+                            Review the current steps and continue only the sequences that are safe to resume.
                         </CardDescription>
                     </CardHeader>
                     <CardContent className="px-6 pt-6 tempo-t-border rounded-t-xl">
-                        {phase === ResumePhase.Config ? (
-                            <div className="space-y-5">
+                        <div className="space-y-6">
+                            {renderReadonlyExecutionOptions()}
+                            <div className="-mx-6 px-6 pt-6 tempo-t-border">
                                 <div>
-                                    <h2 className="text-[13px] font-semibold text-foreground tempo-mono">Execution Options</h2>
-                                    <div className="mt-2 text-[12px] tempo-muted">
-                                        Resume keeps the original execution setup and only re-processes safe sequences.
-                                    </div>
-                                </div>
-                                <div className="mt-4 pt-1 flex flex-col gap-2">
-                                    <div className="flex items-center justify-between gap-4">
-                                        <div className="text-[11px] tempo-muted uppercase tracking-wider">Scheduled Transactions</div>
-                                        <div className="text-[11px] text-foreground tempo-mono">
-                                            {metadata.scheduled?.enabled ? 'Enabled' : 'Disabled'}
-                                        </div>
-                                    </div>
-                                    {metadata.scheduled?.enabled ? (
-                                        <div className="flex flex-col items-end gap-1 mb-1">
-                                            <div className="w-[320px] grid grid-cols-[84px_220px] items-center justify-end gap-x-3">
-                                                <div className="text-[8px] text-right tempo-muted/80 uppercase tracking-[0.14em] tempo-mono whitespace-nowrap">Execute After</div>
-                                                <div className="w-[220px] text-[11px] text-foreground tempo-mono whitespace-nowrap text-right">
-                                                    {formatOptionalTimestamp(metadata.scheduled?.validAfter)}
-                                                </div>
+                                    <div className="flex flex-col gap-2 md:flex-row md:items-start md:justify-between">
+                                        <div className="space-y-1">
+                                            <div className="text-[13px] font-semibold text-[var(--tempo-fg)]">
+                                                1. Execute Run
                                             </div>
-                                            <div className="w-[320px] grid grid-cols-[84px_220px] items-center justify-end gap-x-3">
-                                                <div className="text-[8px] text-right tempo-muted/80 uppercase tracking-[0.14em] tempo-mono whitespace-nowrap">Expire At</div>
-                                                <div className="w-[220px] text-[11px] text-foreground tempo-mono whitespace-nowrap text-right">
-                                                    {formatOptionalTimestamp(metadata.scheduled?.validBefore)}
-                                                </div>
+                                            <div className="text-[12px] tempo-muted mt-2">
+                                                This run has already been executed.
                                             </div>
                                         </div>
-                                    ) : null}
-                                    <div className="flex items-center justify-between gap-4">
-                                        <div className="text-[11px] tempo-muted uppercase tracking-wider">Concurrent Transactions</div>
-                                        <div className="text-[11px] text-foreground tempo-mono">
-                                            {useConcurrentTx ? 'Enabled' : 'Disabled'}
+                                        <div className="text-[12px] font-medium whitespace-nowrap tempo-status-success">
+                                            Completed
                                         </div>
                                     </div>
-                                    <div className="flex items-center justify-between gap-4">
-                                        <div className="text-[11px] tempo-muted uppercase tracking-wider">Use Access Key</div>
-                                        <div className="text-[11px] text-foreground tempo-mono">
-                                            {prefersAccessKey ? 'Preferred' : 'Disabled'}
-                                        </div>
-                                    </div>
+                                    <div className="my-6 -mx-6 tempo-divider-dashed" />
                                 </div>
-                                <div className="my-6 -mx-6 tempo-divider-dashed" />
                                 <div>
-                                    <h2 className="text-[13px] font-semibold text-foreground tempo-mono">Current Status</h2>
-                                    <div className="mt-2 text-[12px] tempo-muted">
-                                        Overview of transaction sequences in this run.
-                                    </div>
-                                </div>
-                                <div className="grid grid-cols-2 gap-4">
-                                    <div className="rounded-lg border border-[var(--tempo-border)] p-4 flex flex-col items-center justify-center bg-muted/20">
-                                        <div className="text-2xl font-bold tempo-mono text-foreground">{resumeAnalysis?.activeCount ?? 0}</div>
-                                        <div className="text-[11px] tempo-muted uppercase tracking-wider mt-1">Active</div>
-                                    </div>
-                                    <div className="rounded-lg border border-[var(--tempo-border)] p-4 flex flex-col items-center justify-center bg-muted/20">
-                                        <div className="text-2xl font-bold tempo-mono text-foreground">{resumeAnalysis?.waitingCount ?? 0}</div>
-                                        <div className="text-[11px] tempo-muted uppercase tracking-wider mt-1">Waiting</div>
-                                    </div>
-                                    <div className="rounded-lg border border-[var(--tempo-border)] p-4 flex flex-col items-center justify-center bg-muted/20">
-                                        <div className="text-2xl font-bold tempo-mono tempo-status-error">{resumeAnalysis?.failedCount ?? 0}</div>
-                                        <div className="text-[11px] tempo-status-error uppercase tracking-wider mt-1">Failed</div>
-                                    </div>
-                                    <div className="rounded-lg border border-[var(--tempo-border)] p-4 flex flex-col items-center justify-center bg-muted/20">
-                                        <div className="text-2xl font-bold tempo-mono text-[var(--tempo-blue)]">{resumeAnalysis?.readyCount ?? 0}</div>
-                                        <div className="text-[11px] text-[var(--tempo-blue)] uppercase tracking-wider mt-1">Ready to continue</div>
-                                    </div>
-                                </div>
-                                {resumeAnalysis?.readyCount === 0 ? (
-                                    <div className="text-[12px] text-center tempo-muted bg-muted/50 p-3 rounded-lg border border-[var(--tempo-border)]">
-                                        There are no sequences ready to be processed at this time.
-                                    </div>
-                                ) : null}
-                            </div>
-                        ) : (
-                            <div className="space-y-6">
-                                <div className="mb-6">
-                                    <button
-                                        type="button"
-                                        onClick={() => setIsOptionsExpanded((prev) => !prev)}
-                                        className="flex w-full items-center justify-between text-left cursor-pointer"
-                                    >
-                                        <div className="text-[13px] font-semibold text-foreground tempo-mono">Execution Options</div>
-                                        {isOptionsExpanded ? (
-                                            <ChevronDown className="h-4 w-4 text-muted-foreground" />
-                                        ) : (
-                                            <ChevronRight className="h-4 w-4 text-muted-foreground" />
-                                        )}
-                                    </button>
-                                    {isOptionsExpanded ? (
-                                        <div className="mt-4 pt-1 flex flex-col gap-2">
-                                            <div className="flex items-center justify-between gap-4">
-                                                <div className="text-[11px] tempo-muted uppercase tracking-wider">Scheduled Transactions</div>
-                                                <div className="text-[11px] text-foreground tempo-mono">
-                                                    {metadata.scheduled?.enabled ? 'Enabled' : 'Disabled'}
-                                                </div>
+                                    <div className="flex flex-col gap-2 md:flex-row md:items-start md:justify-between">
+                                        <div className="space-y-1">
+                                            <div className="text-[13px] font-semibold text-[var(--tempo-fg)]">
+                                                2. Processing Transactions
                                             </div>
-                                            {metadata.scheduled?.enabled ? (
-                                                <div className="flex flex-col items-end gap-1 mb-1">
-                                                    <div className="w-[320px] grid grid-cols-[84px_220px] items-center justify-end gap-x-3">
-                                                        <div className="text-[8px] text-right tempo-muted/80 uppercase tracking-[0.14em] tempo-mono whitespace-nowrap">Execute After</div>
-                                                        <div className="w-[220px] text-[11px] text-foreground tempo-mono whitespace-nowrap text-right">
-                                                            {formatOptionalTimestamp(metadata.scheduled?.validAfter)}
-                                                        </div>
-                                                    </div>
-                                                    <div className="w-[320px] grid grid-cols-[84px_220px] items-center justify-end gap-x-3">
-                                                        <div className="text-[8px] text-right tempo-muted/80 uppercase tracking-[0.14em] tempo-mono whitespace-nowrap">Expire At</div>
-                                                        <div className="w-[220px] text-[11px] text-foreground tempo-mono whitespace-nowrap text-right">
-                                                            {formatOptionalTimestamp(metadata.scheduled?.validBefore)}
-                                                        </div>
-                                                    </div>
+                                            <div className="text-[12px] tempo-muted mt-2">
+                                                Resume continues only the sequences that are safe to process.
+                                            </div>
+                                            <div className="text-[11px] tempo-muted tempo-mono">
+                                                {resumeAnalysis?.activeCount ?? 0} active
+                                                {" · "}
+                                                {resumeAnalysis?.waitingCount ?? 0} waiting
+                                                {" · "}
+                                                {resumeAnalysis?.failedCount ?? 0} failed
+                                                {" · "}
+                                                {resumeAnalysis?.readyCount ?? 0} ready
+                                            </div>
+                                            {resumeAnalysis?.readyCount === 0 ? (
+                                                <div className="text-[11px] tempo-muted tempo-mono">
+                                                    There are no sequences ready to be processed at this time.
                                                 </div>
                                             ) : null}
-                                            <div className="flex items-center justify-between gap-4">
-                                                <div className="text-[11px] tempo-muted uppercase tracking-wider">Concurrent Transactions</div>
-                                                <div className="text-[11px] text-foreground tempo-mono">
-                                                    {useConcurrentTx ? 'Enabled' : 'Disabled'}
+                                            {processingStatusText ? (
+                                                <div className="text-[11px] tempo-muted tempo-mono">
+                                                    {processingStatusText}
                                                 </div>
-                                            </div>
-                                            <div className="flex items-center justify-between gap-4">
-                                                <div className="text-[11px] tempo-muted uppercase tracking-wider">Use Access Key</div>
-                                                <div className="text-[11px] text-foreground tempo-mono">
-                                                    {prefersAccessKey ? 'Preferred' : 'Disabled'}
+                                            ) : null}
+                                            {processingTotalCount > 0 ? (
+                                                <div className="text-[11px] tempo-muted tempo-mono">
+                                                    {processingProcessedCount} / {processingTotalCount} processed
+                                                    {" · "}
+                                                    {Math.max(processingTotalCount - processingProcessedCount - processingFailedCount, 0)} remaining
+                                                    {" · "}
+                                                    {processingFailedCount} failed
                                                 </div>
-                                            </div>
+                                            ) : null}
+                                            {executeErrorMessage ? (
+                                                <div className="text-[11px] tempo-status-error tempo-mono">
+                                                    {executeErrorMessage}
+                                                </div>
+                                            ) : null}
+                                        </div>
+                                        <div className={`text-[12px] font-medium whitespace-nowrap ${statusLabelClass}`}>
+                                            {statusLabel}
+                                            {executingTransactionStatus === ExecutionStepStatus.active ? (
+                                                <span className="tempo-ellipsis" aria-hidden />
+                                            ) : null}
+                                        </div>
+                                    </div>
+                                    {executingTransactionStatus === ExecutionStepStatus.failed ? (
+                                        <div className="mt-3 space-y-3">
+                                            <Button
+                                                onClick={handleRetry}
+                                                disabled={isRefreshing}
+                                                size="sm"
+                                                className="tempo-btn-secondary cursor-pointer"
+                                            >
+                                                Retry
+                                            </Button>
                                         </div>
                                     ) : null}
                                 </div>
-                                <div className="-mx-6 px-6 pt-6 tempo-t-border">
-                                    <div>
-                                        <div className="flex flex-col gap-2 md:flex-row md:items-start md:justify-between">
-                                            <div className="space-y-1">
-                                                <div className="text-[13px] font-semibold text-[var(--tempo-fg)]">
-                                                    1. Execute Run
-                                                </div>
-                                                <div className="text-[12px] tempo-muted mt-2">
-                                                    This run has already been created. Resume does not repeat this step.
-                                                </div>
-                                            </div>
-                                            <div className="text-[12px] font-medium whitespace-nowrap tempo-status-success">
-                                                Completed
-                                            </div>
-                                        </div>
-                                        <div className="my-6 -mx-6 tempo-divider-dashed" />
-                                    </div>
-                                    <div>
-                                        <div className="flex flex-col gap-2 md:flex-row md:items-start md:justify-between">
-                                            <div className="space-y-1">
-                                                <div className="text-[13px] font-semibold text-[var(--tempo-fg)]">
-                                                    2. Processing Transactions
-                                                </div>
-                                                <div className="text-[12px] tempo-muted mt-2">
-                                                    Resume signs and broadcasts only the sequences that are safe to continue.
-                                                </div>
-                                                <div className="mt-3 grid grid-cols-2 gap-3">
-                                                    <div className="rounded-lg border border-[var(--tempo-border)] p-3 flex flex-col items-center justify-center bg-muted/20">
-                                                        <div className="text-xl font-bold tempo-mono text-foreground">{resumeAnalysis?.activeCount ?? 0}</div>
-                                                        <div className="text-[10px] tempo-muted uppercase tracking-wider mt-1">Active</div>
-                                                    </div>
-                                                    <div className="rounded-lg border border-[var(--tempo-border)] p-3 flex flex-col items-center justify-center bg-muted/20">
-                                                        <div className="text-xl font-bold tempo-mono text-foreground">{resumeAnalysis?.waitingCount ?? 0}</div>
-                                                        <div className="text-[10px] tempo-muted uppercase tracking-wider mt-1">Waiting</div>
-                                                    </div>
-                                                    <div className="rounded-lg border border-[var(--tempo-border)] p-3 flex flex-col items-center justify-center bg-muted/20">
-                                                        <div className="text-xl font-bold tempo-mono tempo-status-error">{resumeAnalysis?.failedCount ?? 0}</div>
-                                                        <div className="text-[10px] tempo-status-error uppercase tracking-wider mt-1">Failed</div>
-                                                    </div>
-                                                    <div className="rounded-lg border border-[var(--tempo-border)] p-3 flex flex-col items-center justify-center bg-muted/20">
-                                                        <div className="text-xl font-bold tempo-mono text-[var(--tempo-blue)]">{resumeAnalysis?.readyCount ?? 0}</div>
-                                                        <div className="text-[10px] text-[var(--tempo-blue)] uppercase tracking-wider mt-1">Ready to continue</div>
-                                                    </div>
-                                                </div>
-                                                {processingStatusText ? (
-                                                    <div className="text-[11px] tempo-muted tempo-mono">
-                                                        {processingStatusText}
-                                                    </div>
-                                                ) : null}
-                                                {processingTotalCount > 0 ? (
-                                                    <div className="text-[11px] tempo-muted tempo-mono">
-                                                        {processingProcessedCount} / {processingTotalCount} processed
-                                                        {" · "}
-                                                        {Math.max(processingTotalCount - processingProcessedCount - processingFailedCount, 0)} remaining
-                                                        {" · "}
-                                                        {processingFailedCount} failed
-                                                    </div>
-                                                ) : null}
-                                                {executeErrorMessage ? (
-                                                    <div className="text-[11px] tempo-status-error tempo-mono">
-                                                        {executeErrorMessage}
-                                                    </div>
-                                                ) : null}
-                                            </div>
-                                            <div className={`text-[12px] font-medium whitespace-nowrap ${statusLabelClass}`}>
-                                                {statusLabel}
-                                                {executingTransactionStatus === ExecutionStepStatus.active ? (
-                                                    <span className="tempo-ellipsis" aria-hidden />
-                                                ) : null}
-                                            </div>
-                                        </div>
-                                        {executingTransactionStatus === ExecutionStepStatus.failed ? (
-                                            <div className="mt-3 space-y-3">
-                                                <Button
-                                                    onClick={handleRetry}
-                                                    disabled={isRefreshing}
-                                                    size="sm"
-                                                    className="tempo-btn-secondary cursor-pointer"
-                                                >
-                                                    Retry
-                                                </Button>
-                                            </div>
-                                        ) : null}
-                                    </div>
-                                </div>
                             </div>
-                        )}
+                        </div>
                     </CardContent>
                     <CardFooter className="tempo-t-border rounded-t-xl px-6 pt-6">
                         <div className="flex flex-row gap-2 w-full justify-end">
