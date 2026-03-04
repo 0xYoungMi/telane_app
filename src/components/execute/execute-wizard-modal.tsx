@@ -1525,7 +1525,7 @@ export function ExecuteWizardModal({
                                 throw createTransactionStageFailure('sign', error, state.txSequence)
                             })
                     }),
-                    // 8) scheduled 缓存 signed tx；concurrent 缓存 direct payload；serial 直接发送。
+                    // 8) scheduled 缓存 signed tx；concurrent 缓存 direct payload；direct+access key 串行则本地签名后直接广播。
                     concatMap((state: SequenceFlowState) => {
                         if (state.context.scheduled) {
                             const signedEntry: SignedEntry = {
@@ -1551,6 +1551,72 @@ export function ExecuteWizardModal({
                                 accessKeyRecord: state.accessKeyRecord ?? null,
                                 directState: state,
                             } satisfies BufferedExecutionResult)
+                        }
+
+                        if (state.context.useAccessKey) {
+                            const currentAccessKeyAccount = accessKeyAccount
+                            if (!currentAccessKeyAccount) {
+                                throw createTransactionStageFailure(
+                                    'sign',
+                                    new Error('access key account not available'),
+                                    state.txSequence,
+                                )
+                            }
+
+                            return from(
+                                prepareTransactionRequest(state.publicClient as never, {
+                                    ...state.txPayloadBase,
+                                    account: state.context.address,
+                                    chain: state.context.chain,
+                                    nonce: state.prepareNonce!,
+                                })
+                                    .then((preparedRequest) => {
+                                        if (preparedRequest.gas == null || preparedRequest.maxFeePerGas == null) {
+                                            throw new Error('prepared transaction missing gas or fee fields')
+                                        }
+                                        return currentAccessKeyAccount.signTransaction(preparedRequest)
+                                    })
+                                    .catch((error: unknown) => {
+                                        throw createTransactionStageFailure('sign', error, state.txSequence)
+                                    })
+                                    .then((serializedTransaction) => {
+                                        state.context.dispatchTransactionEvent({
+                                            type: 'stage',
+                                            txSequence: state.txSequence,
+                                            stage: 'broadcast',
+                                            statusText: `Processing tx ${broadcastedSequencesRef.current.size + 1} of ${state.totalCount}`,
+                                        })
+                                        return state.publicClient.sendRawTransaction({
+                                            serializedTransaction: serializedTransaction as Hex,
+                                        })
+                                    })
+                                    .then((txHash) => {
+                                        const submittedEntry = { txSequence: state.txSequence, txHash: txHash as Hex }
+                                        broadcastedSequencesRef.current.add(state.txSequence)
+                                        state.context.dispatchTransactionEvent({
+                                            type: 'broadcasted',
+                                            count: broadcastedSequencesRef.current.size,
+                                        })
+                                        state.context.submitBroadcastedTxsInBackground([submittedEntry])
+                                        state.context.dispatchTransactionEvent({
+                                            type: 'sequence-complete',
+                                            txSequence: state.txSequence,
+                                        })
+                                        return {
+                                            context: state.context,
+                                            totalCount: state.totalCount,
+                                            publicClient: state.publicClient,
+                                            accessKeyRecord: accessKeyRecord ?? null,
+                                            directState: state,
+                                        } satisfies BufferedExecutionResult
+                                    })
+                                    .catch((error: unknown) => {
+                                        if (isTransactionStageFailure(error)) {
+                                            throw error
+                                        }
+                                        throw createTransactionStageFailure('broadcast', error, state.txSequence)
+                                    }),
+                            )
                         }
 
                         state.context.dispatchTransactionEvent({
@@ -1645,6 +1711,57 @@ export function ExecuteWizardModal({
                                 Promise.allSettled(
                                     results.map(async (result): Promise<SubmittedEntry> => {
                                         const directState = result.directState!
+                                        if (state.context.useAccessKey) {
+                                            const currentAccessKeyAccount = accessKeyAccount
+                                            if (!currentAccessKeyAccount) {
+                                                throw createTransactionStageFailure(
+                                                    'sign',
+                                                    new Error('access key account not available'),
+                                                    directState.txSequence,
+                                                )
+                                            }
+                                            const preparedRequest = await prepareTransactionRequest(
+                                                state.publicClient as never,
+                                                {
+                                                    ...directState.txPayloadBase,
+                                                    account: state.context.address,
+                                                    chain: state.context.chain,
+                                                    nonce: directState.prepareNonce!,
+                                                },
+                                            ).catch((error: unknown) => {
+                                                throw createTransactionStageFailure(
+                                                    'sign',
+                                                    error,
+                                                    directState.txSequence,
+                                                )
+                                            })
+                                            const serializedTransaction =
+                                                await currentAccessKeyAccount
+                                                    .signTransaction(preparedRequest)
+                                                    .catch((error: unknown) => {
+                                                        throw createTransactionStageFailure(
+                                                            'sign',
+                                                            error,
+                                                            directState.txSequence,
+                                                        )
+                                                    })
+                                            const txHash = await state.publicClient
+                                                .sendRawTransaction({
+                                                    serializedTransaction,
+                                                })
+                                                .catch((error: unknown) => {
+                                                    throw createTransactionStageFailure(
+                                                        'broadcast',
+                                                        error,
+                                                        directState.txSequence,
+                                                    )
+                                                })
+                                            return {
+                                                txSequence: directState.txSequence,
+                                                txHash,
+                                            }
+                                        }
+
                                         const receipt = await sendTransactionSyncRef.current({
                                             ...directState.txPayloadBase,
                                             nonce: directState.prepareNonce!,
@@ -1688,9 +1805,16 @@ export function ExecuteWizardModal({
                                     })
 
                                     if (failedSequencesRef.current.size > 0) {
+                                        const firstFailure = failedEntries[0]?.reason
+                                        if (isTransactionStageFailure(firstFailure)) {
+                                            throw createTransactionStageFailure(
+                                                firstFailure.stage,
+                                                firstFailure.error,
+                                            )
+                                        }
                                         throw createTransactionStageFailure(
                                             'broadcast',
-                                            failedEntries[0]?.reason ?? new Error('Some transactions failed to broadcast'),
+                                            firstFailure ?? new Error('Some transactions failed to broadcast'),
                                         )
                                     }
 
