@@ -40,8 +40,7 @@ enum ResumePhase {
 type ResumeSequenceAction = 'none' | 'wait' | 'sign-and-broadcast-now'
 
 type ResumeAnalysis = {
-    activeCount: number
-    failedCount: number
+    confirmedCount: number
     waitingCount: number
     readyCount: number
     actions: Map<number, ResumeSequenceAction>
@@ -138,16 +137,13 @@ export function ExecuteResumeModal({
         ? runTokenAmountRaw + feeTokenBufferRaw
         : runTokenAmountRaw
 
-    const computeResumeAnalysis = useCallback((nowSec: number): ResumeAnalysis | null => {
+    const computeResumeAnalysis = useCallback((_nowSec: number): ResumeAnalysis | null => {
         if (!runTransactionSnapshots) {
             return null
         }
 
         const isScheduledRun = metadata.scheduled?.enabled === true
-        const validAfter = metadata.scheduled?.validAfter
-        const validBefore = metadata.scheduled?.validBefore
-        let activeCount = 0
-        let failedCount = 0
+        let confirmedCount = 0
         let waitingCount = 0
         let readyCount = 0
         const actions = new Map<number, ResumeSequenceAction>()
@@ -156,15 +152,16 @@ export function ExecuteResumeModal({
             const { txSequence, status: chainStatus, latestScheduledTxRequestStatus: reqStatus } = snapshot
             let action: ResumeSequenceAction = 'none'
 
-            if (chainStatus === 'confirmed' || chainStatus === 'submitted') {
-                action = chainStatus === 'confirmed' ? 'none' : 'wait'
-                activeCount += 1
-            } else if (chainStatus === 'failed' || reqStatus === 'failed') {
+            if (chainStatus === 'confirmed') {
+                confirmedCount += 1
+            } else if (chainStatus === 'submitted') {
+                action = 'wait'
+                waitingCount += 1
+            } else if (chainStatus === 'failed') {
                 action = 'sign-and-broadcast-now'
-                failedCount += 1
                 readyCount += 1
-            } else if (reqStatus === 'pending') {
-                if (typeof validBefore === 'number' && nowSec > validBefore) {
+            } else if (isScheduledRun) {
+                if (reqStatus === 'failed' || reqStatus === null) {
                     action = 'sign-and-broadcast-now'
                     readyCount += 1
                 } else {
@@ -172,26 +169,20 @@ export function ExecuteResumeModal({
                     waitingCount += 1
                 }
             } else {
-                if (isScheduledRun && typeof validAfter === 'number' && nowSec < validAfter) {
-                    action = 'wait'
-                    waitingCount += 1
-                } else {
-                    action = 'sign-and-broadcast-now'
-                    readyCount += 1
-                }
+                action = 'sign-and-broadcast-now'
+                readyCount += 1
             }
 
             actions.set(txSequence, action)
         }
 
         return {
-            activeCount,
-            failedCount,
+            confirmedCount,
             waitingCount,
             readyCount,
             actions,
         }
-    }, [metadata.scheduled?.enabled, metadata.scheduled?.validAfter, metadata.scheduled?.validBefore, runTransactionSnapshots])
+    }, [metadata.scheduled?.enabled, runTransactionSnapshots])
 
     const resumeAnalysis = useMemo(
         () => computeResumeAnalysis(resumeNowSec),
@@ -717,19 +708,27 @@ export function ExecuteResumeModal({
                                             <div className="text-[12px] tempo-muted mt-2">
                                                 Resume continues only the sequences that are safe to process.
                                             </div>
-                                            <div className="text-[11px] tempo-muted tempo-mono">
-                                                {resumeAnalysis?.activeCount ?? 0} active
-                                                {" · "}
-                                                {resumeAnalysis?.waitingCount ?? 0} waiting
-                                                {" · "}
-                                                {resumeAnalysis?.failedCount ?? 0} failed
-                                                {" · "}
-                                                {resumeAnalysis?.readyCount ?? 0} ready
-                                            </div>
-                                            {resumeAnalysis?.readyCount === 0 ? (
-                                                <div className="text-[11px] tempo-muted tempo-mono">
-                                                    There are no sequences ready to be processed at this time.
-                                                </div>
+                                            {phase === ResumePhase.Config ? (
+                                                <>
+                                                    {isRefreshing ? (
+                                                        <div className="text-[11px] tempo-muted tempo-mono">
+                                                            Refreshing latest transaction status...
+                                                        </div>
+                                                    ) : (
+                                                        <div className="text-[11px] tempo-muted tempo-mono">
+                                                            {resumeAnalysis?.confirmedCount ?? 0} confirmed
+                                                            {" · "}
+                                                            {resumeAnalysis?.waitingCount ?? 0} waiting
+                                                            {" · "}
+                                                            {resumeAnalysis?.readyCount ?? 0} ready
+                                                        </div>
+                                                    )}
+                                                    {!isRefreshing && resumeAnalysis?.readyCount === 0 ? (
+                                                        <div className="text-[11px] tempo-muted tempo-mono">
+                                                            There are no sequences ready to be processed at this time.
+                                                        </div>
+                                                    ) : null}
+                                                </>
                                             ) : null}
                                             {processingStatusText ? (
                                                 <div className="text-[11px] tempo-muted tempo-mono">
@@ -785,11 +784,12 @@ export function ExecuteResumeModal({
                                         || isRefreshing
                                         || !resumeAnalysis
                                         || resumeAnalysis.readyCount === 0
+                                        || resumeAnalysis.waitingCount > 0
                                     }
                                     size="sm"
                                     className="tempo-btn-primary cursor-pointer"
                                 >
-                                    Continue execution
+                                    Continue
                                 </Button>
                             ) : null}
                             <Button
@@ -800,7 +800,7 @@ export function ExecuteResumeModal({
                                 className="tempo-btn-secondary cursor-pointer"
                             >
                                 {isRefreshing ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-                                {isRefreshing ? 'Refreshing…' : 'Refresh status'}
+                                {isRefreshing ? 'Refreshing…' : 'Refresh'}
                             </Button>
                             <Button
                                 variant="outline"
