@@ -1707,61 +1707,142 @@ export function ExecuteWizardModal({
                                 stage: 'broadcast',
                                 statusText: `Broadcasting ${results.length} transactions...`,
                             })
-                            return from(
-                                Promise.allSettled(
-                                    results.map(async (result): Promise<SubmittedEntry> => {
+                            const finalizeConcurrentResults = (
+                                settledResults: PromiseSettledResult<SubmittedEntry>[],
+                                txSequences: number[],
+                            ) => {
+                                const fulfilledEntries: SubmittedEntry[] = []
+                                const failedEntries: { txSequence: number; reason: unknown }[] = []
+
+                                settledResults.forEach((settledResult, index) => {
+                                    if (settledResult.status === 'fulfilled') {
+                                        fulfilledEntries.push(settledResult.value)
+                                        broadcastedSequencesRef.current.add(settledResult.value.txSequence)
+                                    } else {
+                                        failedEntries.push({
+                                            txSequence: txSequences[index]!,
+                                            reason: settledResult.reason,
+                                        })
+                                    }
+                                })
+
+                                if (fulfilledEntries.length > 0) {
+                                    state.context.dispatchTransactionEvent({
+                                        type: 'broadcasted',
+                                        count: broadcastedSequencesRef.current.size,
+                                    })
+                                    state.context.submitBroadcastedTxsInBackground(fulfilledEntries)
+                                }
+
+                                failedSequencesRef.current = new Set(
+                                    failedEntries.map((result) => result.txSequence),
+                                )
+                                state.context.dispatchTransactionEvent({
+                                    type: 'failed',
+                                    count: failedSequencesRef.current.size,
+                                })
+
+                                if (failedSequencesRef.current.size > 0) {
+                                    const firstFailure = failedEntries[0]?.reason
+                                    if (isTransactionStageFailure(firstFailure)) {
+                                        throw createTransactionStageFailure(
+                                            firstFailure.stage,
+                                            firstFailure.error,
+                                        )
+                                    }
+                                    throw createTransactionStageFailure(
+                                        'broadcast',
+                                        firstFailure ?? new Error('Some transactions failed to broadcast'),
+                                    )
+                                }
+
+                                state.context.dispatchTransactionEvent({
+                                    type: 'stage',
+                                    stage: 'broadcast',
+                                    statusText: `${broadcastedSequencesRef.current.size} / ${state.totalCount} broadcasted`,
+                                })
+                                state.context.dispatchTransactionEvent({ type: 'success' })
+                                return settledResults
+                            }
+
+                            if (state.context.useAccessKey) {
+                                const currentAccessKeyAccount = accessKeyAccount
+                                if (!currentAccessKeyAccount) {
+                                    throw createTransactionStageFailure(
+                                        'sign',
+                                        new Error('access key account not available'),
+                                    )
+                                }
+
+                                return from((async () => {
+                                    const signedEntries: SignedEntry[] = []
+
+                                    for (const result of results) {
                                         const directState = result.directState!
-                                        if (state.context.useAccessKey) {
-                                            const currentAccessKeyAccount = accessKeyAccount
-                                            if (!currentAccessKeyAccount) {
-                                                throw createTransactionStageFailure(
-                                                    'sign',
-                                                    new Error('access key account not available'),
-                                                    directState.txSequence,
-                                                )
-                                            }
-                                            const preparedRequest = await prepareTransactionRequest(
-                                                state.publicClient as never,
-                                                {
-                                                    ...directState.txPayloadBase,
-                                                    account: state.context.address,
-                                                    chain: state.context.chain,
-                                                    nonce: directState.prepareNonce!,
-                                                },
-                                            ).catch((error: unknown) => {
+                                        const preparedRequest = await prepareTransactionRequest(
+                                            state.publicClient as never,
+                                            {
+                                                ...directState.txPayloadBase,
+                                                account: state.context.address,
+                                                chain: state.context.chain,
+                                                nonce: directState.prepareNonce!,
+                                            },
+                                        ).catch((error: unknown) => {
+                                            throw createTransactionStageFailure(
+                                                'sign',
+                                                error,
+                                                directState.txSequence,
+                                            )
+                                        })
+                                        const serializedTransaction = await currentAccessKeyAccount
+                                            .signTransaction(preparedRequest)
+                                            .catch((error: unknown) => {
                                                 throw createTransactionStageFailure(
                                                     'sign',
                                                     error,
                                                     directState.txSequence,
                                                 )
                                             })
-                                            const serializedTransaction =
-                                                await currentAccessKeyAccount
-                                                    .signTransaction(preparedRequest)
-                                                    .catch((error: unknown) => {
-                                                        throw createTransactionStageFailure(
-                                                            'sign',
-                                                            error,
-                                                            directState.txSequence,
-                                                        )
-                                                    })
+
+                                        signedEntries.push({
+                                            txSequence: directState.txSequence,
+                                            nonceKey: directState.nonceKey,
+                                            nonce: directState.nonce!,
+                                            serializedTransaction: serializedTransaction as Hex,
+                                        })
+                                    }
+
+                                    const settledResults = await Promise.allSettled(
+                                        signedEntries.map(async (signedEntry): Promise<SubmittedEntry> => {
                                             const txHash = await state.publicClient
                                                 .sendRawTransaction({
-                                                    serializedTransaction,
+                                                    serializedTransaction: signedEntry.serializedTransaction,
                                                 })
                                                 .catch((error: unknown) => {
                                                     throw createTransactionStageFailure(
                                                         'broadcast',
                                                         error,
-                                                        directState.txSequence,
+                                                        signedEntry.txSequence,
                                                     )
                                                 })
                                             return {
-                                                txSequence: directState.txSequence,
-                                                txHash,
+                                                txSequence: signedEntry.txSequence,
+                                                txHash: txHash as Hex,
                                             }
-                                        }
+                                        }),
+                                    )
 
+                                    return finalizeConcurrentResults(
+                                        settledResults,
+                                        signedEntries.map((entry) => entry.txSequence),
+                                    )
+                                })())
+                            }
+
+                            return from(
+                                Promise.allSettled(
+                                    results.map(async (result): Promise<SubmittedEntry> => {
+                                        const directState = result.directState!
                                         const receipt = await sendTransactionSyncRef.current({
                                             ...directState.txPayloadBase,
                                             nonce: directState.prepareNonce!,
@@ -1771,61 +1852,12 @@ export function ExecuteWizardModal({
                                             txHash: receipt.transactionHash as Hex,
                                         }
                                     }),
-                                ).then((settledResults) => {
-                                    const fulfilledEntries: SubmittedEntry[] = []
-                                    const failedEntries: { txSequence: number; reason: unknown }[] = []
-
-                                    settledResults.forEach((settledResult, index) => {
-                                        const sourceResult = results[index]
-                                        if (settledResult.status === 'fulfilled') {
-                                            fulfilledEntries.push(settledResult.value)
-                                            broadcastedSequencesRef.current.add(settledResult.value.txSequence)
-                                        } else {
-                                            failedEntries.push({
-                                                txSequence: sourceResult.directState!.txSequence,
-                                                reason: settledResult.reason,
-                                            })
-                                        }
-                                    })
-
-                                    if (fulfilledEntries.length > 0) {
-                                        state.context.dispatchTransactionEvent({
-                                            type: 'broadcasted',
-                                            count: broadcastedSequencesRef.current.size,
-                                        })
-                                        state.context.submitBroadcastedTxsInBackground(fulfilledEntries)
-                                    }
-
-                                    failedSequencesRef.current = new Set(
-                                        failedEntries.map((result) => result.txSequence),
-                                    )
-                                    state.context.dispatchTransactionEvent({
-                                        type: 'failed',
-                                        count: failedSequencesRef.current.size,
-                                    })
-
-                                    if (failedSequencesRef.current.size > 0) {
-                                        const firstFailure = failedEntries[0]?.reason
-                                        if (isTransactionStageFailure(firstFailure)) {
-                                            throw createTransactionStageFailure(
-                                                firstFailure.stage,
-                                                firstFailure.error,
-                                            )
-                                        }
-                                        throw createTransactionStageFailure(
-                                            'broadcast',
-                                            firstFailure ?? new Error('Some transactions failed to broadcast'),
-                                        )
-                                    }
-
-                                    state.context.dispatchTransactionEvent({
-                                        type: 'stage',
-                                        stage: 'broadcast',
-                                        statusText: `${broadcastedSequencesRef.current.size} / ${state.totalCount} broadcasted`,
-                                    })
-                                    state.context.dispatchTransactionEvent({ type: 'success' })
-                                    return settledResults
-                                }),
+                                ).then((settledResults) =>
+                                    finalizeConcurrentResults(
+                                        settledResults,
+                                        results.map((result) => result.directState!.txSequence),
+                                    ),
+                                ),
                             )
                         }
 
