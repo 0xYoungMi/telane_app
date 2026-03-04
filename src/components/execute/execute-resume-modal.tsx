@@ -13,7 +13,6 @@ import { Switch } from "@/components/ui/switch"
 import { Loader2, ChevronDown, ChevronRight } from "lucide-react"
 import { Address, Hex, createPublicClient, encodeFunctionData, http, maxUint256 } from "viem"
 import { prepareTransactionRequest } from "viem/actions"
-import { tempoModerato } from "viem/chains"
 import { Abis, Account, Actions, WebCryptoP256 } from "viem/tempo"
 import { useConnection, useSendTransactionSync } from "wagmi"
 import { Item, submitTxs } from "@/lib/api/runs"
@@ -289,7 +288,7 @@ export function ExecuteResumeModal({
 }: ExecuteResumeModalProps) {
     const { supportedTokens } = useSupportedTokensStore()
     const connection = useConnection()
-    const { address, chainId } = connection
+    const { address, chainId, chain } = connection
     const isConnected = connection.status === "connected"
     const sendTransactionSync = useSendTransactionSync()
     const sendTransactionSyncRef = useRef(sendTransactionSync.mutateAsync)
@@ -304,9 +303,10 @@ export function ExecuteResumeModal({
     ) ?? normalizedRunTokenAddress
     const [phase, setPhase] = useState<ResumePhase>(ResumePhase.Config)
     const [isOptionsExpanded, setIsOptionsExpanded] = useState(true)
-    const [, setResumeNowSec] = useState(() => Math.floor(Date.now() / 1000))
     const [txView, setTxView] = useState<TransactionExecutionViewState>(initialTransactionExecutionViewState)
     const [isRefreshing, setIsRefreshing] = useState(false)
+    const successCountdownRef = useRef(3)
+    const successIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null)
     const broadcastedSequencesRef = useRef<Set<number>>(new Set())
     const failedSequencesRef = useRef<Set<number>>(new Set())
     const processTransactionsSubjectRef = useRef(new Subject<void>())
@@ -552,6 +552,7 @@ export function ExecuteResumeModal({
         () => txView.status !== ExecutionStepStatus.active && !isRefreshing,
         [txView.status, isRefreshing],
     )
+    const allSuccess = txView.status === ExecutionStepStatus.success
 
     const assertExecutionConnectionStillValid = (
         expectedRunWalletAddress: Address,
@@ -580,6 +581,11 @@ export function ExecuteResumeModal({
         return new Date(value * 1000).toLocaleString()
     }, [])
 
+    const handleSuccessfulClose = useCallback(async () => {
+        await refreshRun()
+        onOpenChange(false)
+    }, [onOpenChange, refreshRun])
+
     const handleDialogOpenChange = useCallback((nextOpen: boolean) => {
         if (nextOpen) {
             onOpenChange(true)
@@ -588,8 +594,8 @@ export function ExecuteResumeModal({
         if (!canCloseModal) {
             return
         }
-        onOpenChange(false)
-    }, [canCloseModal, onOpenChange])
+        void handleSuccessfulClose()
+    }, [canCloseModal, handleSuccessfulClose, onOpenChange])
 
     const submitBroadcastedTxsInBackground = useCallback((entries: { txSequence: number; txHash: string }[]) => {
         void (async () => {
@@ -610,7 +616,7 @@ export function ExecuteResumeModal({
 
     wizardContextRef.current = {
         address: address as Address | undefined,
-        chain: (connection.chain ?? tempoModerato) as NonNullable<ReturnType<typeof useConnection>['chain']>,
+        chain: chain as NonNullable<ReturnType<typeof useConnection>['chain']>,
         runId,
         runIndex,
         runWalletAddress,
@@ -647,7 +653,6 @@ export function ExecuteResumeModal({
     const handleRefreshStatus = useCallback(async () => {
         setIsRefreshing(true)
         await refreshRun()
-        setResumeNowSec(Math.floor(Date.now() / 1000))
         setIsRefreshing(false)
     }, [refreshRun])
 
@@ -661,22 +666,44 @@ export function ExecuteResumeModal({
         broadcastedSequencesRef.current = new Set()
         failedSequencesRef.current = new Set()
         setTxView(initialTransactionExecutionViewState)
-        setResumeNowSec(Math.floor(Date.now() / 1000))
+        successCountdownRef.current = 3
+
+        if (successIntervalRef.current) {
+            clearInterval(successIntervalRef.current)
+            successIntervalRef.current = null
+        }
     }, [open, runId])
 
     useEffect(() => {
-        if (!open) {
+        if (!open || !allSuccess) {
             return
         }
 
-        const interval = setInterval(() => {
-            setResumeNowSec(Math.floor(Date.now() / 1000))
-        }, 1000)
+        if (successIntervalRef.current) {
+            clearInterval(successIntervalRef.current)
+        }
+
+        setTimeout(() => {
+            successCountdownRef.current = 3
+            successIntervalRef.current = setInterval(() => {
+                successCountdownRef.current -= 1
+                if (successCountdownRef.current <= 0) {
+                    if (successIntervalRef.current) {
+                        clearInterval(successIntervalRef.current)
+                        successIntervalRef.current = null
+                    }
+                    void handleSuccessfulClose()
+                }
+            }, 1000)
+        }, 0)
 
         return () => {
-            clearInterval(interval)
+            if (successIntervalRef.current) {
+                clearInterval(successIntervalRef.current)
+                successIntervalRef.current = null
+            }
         }
-    }, [open])
+    }, [allSuccess, handleSuccessfulClose, open])
 
     useEffect(() => {
         const subscription = processTransactionsSubjectRef.current.pipe(
@@ -998,9 +1025,12 @@ export function ExecuteResumeModal({
                                     chain: state.context.chain,
                                     nonce: state.prepareNonce!,
                                 })
-                                    .then((preparedRequest) =>
-                                        currentAccessKeyAccount.signTransaction(preparedRequest),
-                                    )
+                                    .then((preparedRequest) => {
+                                        if (preparedRequest.gas == null || preparedRequest.maxFeePerGas == null) {
+                                            throw new Error('prepared transaction missing gas or fee fields')
+                                        }
+                                        return currentAccessKeyAccount.signTransaction(preparedRequest)
+                                    })
                                     .catch((error: unknown) => {
                                         throw createTransactionStageFailure('sign', error, state.txSequence)
                                     })
@@ -1051,15 +1081,19 @@ export function ExecuteResumeModal({
                             stage: 'broadcast',
                             statusText: `Processing tx ${broadcastedSequencesRef.current.size + 1} of ${state.totalCount}`,
                         })
-                        assertExecutionConnectionStillValid(
-                            state.context.runWalletAddress,
-                            state.context.chain.id,
-                        )
+                        try {
+                            assertExecutionConnectionStillValid(
+                                state.context.runWalletAddress,
+                                state.context.chain.id,
+                            )
+                        } catch (error) {
+                            throw createTransactionStageFailure('broadcast', error, state.txSequence)
+                        }
                         return from(
                             sendTransactionSyncRef.current({
-                                    ...state.txPayloadBase,
-                                    nonce: state.prepareNonce!,
-                                } as never)
+                                ...state.txPayloadBase,
+                                nonce: state.prepareNonce!,
+                            } as never)
                                 .then((receipt) => {
                                     const txHash = receipt.transactionHash as Hex
                                     const submittedEntry = { txSequence: state.txSequence, txHash }
@@ -1183,6 +1217,13 @@ export function ExecuteResumeModal({
                                             ).catch((error: unknown) => {
                                                 throw createTransactionStageFailure('sign', error, directState.txSequence)
                                             })
+                                            if (preparedRequest.gas == null || preparedRequest.maxFeePerGas == null) {
+                                                throw createTransactionStageFailure(
+                                                    'sign',
+                                                    new Error('prepared transaction missing gas or fee fields'),
+                                                    directState.txSequence,
+                                                )
+                                            }
                                             const serializedTransaction = await currentAccessKeyAccount
                                                 .signTransaction(preparedRequest)
                                                 .catch((error: unknown) => {
@@ -1245,10 +1286,11 @@ export function ExecuteResumeModal({
                             type: 'success',
                             statusText: 'All transactions broadcasted successfully.',
                         })
-                        return from(state.context.refreshRun()).pipe(map(() => results))
+                        return of(results)
                     }),
                     // 9) 本轮内层流统一收口错误，避免主 subject 死亡。
                     catchError((error) => {
+                        console.error('Failed to submit transaction:', error)
                         const resolvedStage = isTransactionStageFailure(error) ? error.stage : 'idle'
                         const resolvedError = isTransactionStageFailure(error) ? error.error : error
                         context.dispatchTransactionEvent({
@@ -1267,7 +1309,7 @@ export function ExecuteResumeModal({
             subscription.unsubscribe()
             processTransactionsSubscriptionRef.current = null
         }
-    }, [dispatchTransactionEvent])
+    }, [])
 
     const renderReadonlyExecutionOptions = () => (
         <div className="mb-6">
@@ -1375,7 +1417,6 @@ export function ExecuteResumeModal({
             : executingTransactionStatus === ExecutionStepStatus.active
                 ? 'text-[var(--tempo-fg)]'
                 : 'tempo-muted'
-
     return (
         <Dialog open={open} onOpenChange={handleDialogOpenChange}>
             <DialogContent showCloseButton={false} className="p-0 border-none bg-transparent shadow-none max-w-none w-full">
@@ -1520,7 +1561,9 @@ export function ExecuteResumeModal({
                             <Button
                                 variant="outline"
                                 disabled={!canCloseModal}
-                                onClick={() => onOpenChange(false)}
+                                onClick={() => {
+                                    void handleSuccessfulClose()
+                                }}
                                 size="sm"
                                 className="tempo-btn-secondary cursor-pointer"
                             >

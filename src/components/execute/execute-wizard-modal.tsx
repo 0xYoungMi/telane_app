@@ -1317,7 +1317,11 @@ export function ExecuteWizardModal({
                             )
 
                         if (rawState.txSequence <= 0 || rawState.txSequence > Number(RESERVED_NONCE_KEYS_PER_RUN)) {
-                            throw new Error('tx sequence exceeds reserved nonce key range')
+                            throw createTransactionStageFailure(
+                                'sign',
+                                new Error('tx sequence exceeds reserved nonce key range'),
+                                rawState.txSequence,
+                            )
                         }
 
                         const currentNonceKey = rawState.nonceKeyStart - (BigInt(rawState.txSequence) - BigInt(1))
@@ -1517,7 +1521,11 @@ export function ExecuteWizardModal({
                         if (state.context.useAccessKey) {
                             const currentAccessKeyAccount = accessKeyAccount
                             if (!currentAccessKeyAccount) {
-                                throw new Error('access key account not available')
+                                throw createTransactionStageFailure(
+                                    'sign',
+                                    new Error('access key account not available'),
+                                    state.txSequence,
+                                )
                             }
                             return currentAccessKeyAccount
                                 .signTransaction(state.preparedSigningRequest!)
