@@ -11,16 +11,17 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription, CardFooter }
 import { Button } from "@/components/ui/button"
 import { Switch } from "@/components/ui/switch"
 import { Loader2, ChevronDown, ChevronRight } from "lucide-react"
-import { Address, Hex, createPublicClient, http, maxUint256 } from "viem"
+import { Address, Hex, createPublicClient, encodeFunctionData, http, maxUint256 } from "viem"
+import { prepareTransactionRequest } from "viem/actions"
 import { tempoModerato } from "viem/chains"
 import { Abis, Account, Actions, WebCryptoP256 } from "viem/tempo"
-import { useConnection, useWalletClient } from "wagmi"
+import { useConnection, useSendTransactionSync } from "wagmi"
 import { Item, submitTxs } from "@/lib/api/runs"
 import { buildTransferWithMemoCall } from "@/lib/chain/tempo"
 import { getLatestAccessKeyByAccountAddress, type StoredAccessKeyPair } from "@/lib/access-key-storage"
 import { useSupportedTokensStore } from "@/stores/use-supported-tokens-store"
-import { Subject, Subscription, defer } from "rxjs"
-import { exhaustMap } from "rxjs/operators"
+import { Subject, Subscription, from, of } from "rxjs"
+import { bufferCount, catchError, concatMap, exhaustMap, map, tap } from "rxjs/operators"
 
 const RESERVED_NONCE_KEYS_PER_RUN = BigInt(32)
 const ACCOUNT_KEYCHAIN_PRECOMPILE = "0xaaaaaaaa00000000000000000000000000000000" as const
@@ -37,6 +38,81 @@ enum ResumePhase {
     Executing = 'executing',
 }
 
+type TransactionExecutionViewState = {
+    status: ExecutionStepStatus
+    mode: 'direct' | 'scheduled'
+    stage: TransactionExecutionStage
+    statusText: string | null
+    totalCount: number
+    broadcastedCount: number
+    failedCount: number
+    errorMessage: string | null
+    sequenceOrder: number[]
+    sequenceStates: Record<number, SequenceDisplayState>
+}
+
+type TransactionExecutionStage =
+    | 'idle'
+    | 'access-key-check'
+    | 'access-key-limit-update'
+    | 'access-key-authorize'
+    | 'sign'
+    | 'scheduled-submit'
+    | 'broadcast'
+
+type TransactionStageFailure = {
+    stage: TransactionExecutionStage
+    error: unknown
+    txSequence?: number
+}
+
+type SequenceDisplayState = {
+    stage: TransactionExecutionStage
+    statusText: string | null
+    errorMessage: string | null
+    completed: boolean
+}
+
+type TransactionExecutionEvent =
+    | {
+        type: 'reset'
+        mode: 'direct' | 'scheduled'
+        totalCount: number
+        broadcastedCount: number
+        failedCount: number
+        sequenceOrder?: number[]
+    }
+    | {
+        type: 'stage'
+        txSequence?: number
+        stage: TransactionExecutionStage
+        statusText: string | null
+    }
+    | {
+        type: 'broadcasted'
+        count: number
+    }
+    | {
+        type: 'failed'
+        count: number
+    }
+    | {
+        type: 'success'
+        statusText?: string | null
+    }
+    | {
+        type: 'clear-sequence-order'
+    }
+    | {
+        type: 'sequence-complete'
+        txSequence: number
+    }
+    | {
+        type: 'error'
+        txSequence?: number
+        message: string
+    }
+
 type ResumeSequenceAction = 'none' | 'wait' | 'sign-and-broadcast-now'
 
 type ResumeAnalysis = {
@@ -44,6 +120,137 @@ type ResumeAnalysis = {
     waitingCount: number
     readyCount: number
     actions: Map<number, ResumeSequenceAction>
+}
+
+type WizardContext = {
+    address?: Address
+    chain: NonNullable<ReturnType<typeof useConnection>['chain']>
+    runId: string
+    runIndex: number
+    runWalletAddress: Address
+    runTokenAddress: Address
+    effectiveFeeTokenAddress: Address
+    normalizedRunTokenAddress: Address
+    feeTokenBufferRaw: bigint
+    items: Item[]
+    useAccessKey: boolean
+    scheduled: boolean
+    useConcurrentTx: boolean
+    dispatchTransactionEvent: (event: TransactionExecutionEvent) => void
+    refreshRun: () => Promise<void>
+    submitBroadcastedTxsInBackground: (entries: { txSequence: number; txHash: string }[]) => void
+}
+
+type SubmittedEntry = {
+    txSequence: number
+    txHash: Hex
+}
+
+type BufferedExecutionResult = {
+    context: WizardContext & { address: Address }
+    totalCount: number
+    publicClient: ReturnType<typeof createPublicClient>
+    accessKeyRecord: StoredAccessKeyPair | null
+    directState?: SequenceFlowState
+}
+
+type SequenceFlowState = {
+    context: WizardContext & { address: Address }
+    totalCount: number
+    toProcessCount: number
+    publicClient: ReturnType<typeof createPublicClient>
+    txSequence: number
+    nonceKey: bigint
+    txPayloadBase: {
+        calls: ReturnType<typeof buildTransferWithMemoCall>[]
+        feeToken: Address
+        nonceKey: bigint
+    }
+    nonce?: bigint
+    prepareNonce?: number
+}
+
+function createTransactionStageFailure(
+    stage: TransactionExecutionStage,
+    error: unknown,
+    txSequence?: number,
+): TransactionStageFailure {
+    return { stage, error, txSequence }
+}
+
+function isTransactionStageFailure(error: unknown): error is TransactionStageFailure {
+    if (!error || typeof error !== 'object') return false
+    return 'stage' in error && 'error' in error
+}
+
+const initialTransactionExecutionViewState: TransactionExecutionViewState = {
+    status: ExecutionStepStatus.pending,
+    mode: 'direct',
+    stage: 'idle',
+    statusText: null,
+    totalCount: 0,
+    broadcastedCount: 0,
+    failedCount: 0,
+    errorMessage: null,
+    sequenceOrder: [],
+    sequenceStates: {},
+}
+
+function reduceTransactionExecutionViewState(
+    state: TransactionExecutionViewState,
+    event: TransactionExecutionEvent,
+): TransactionExecutionViewState {
+    switch (event.type) {
+        case 'reset':
+            return {
+                ...state,
+                status: ExecutionStepStatus.active,
+                mode: event.mode,
+                stage: 'idle',
+                statusText: null,
+                totalCount: event.totalCount,
+                broadcastedCount: event.broadcastedCount,
+                failedCount: event.failedCount,
+                errorMessage: null,
+            }
+        case 'stage':
+            return {
+                ...state,
+                stage: event.stage,
+                statusText: event.statusText,
+            }
+        case 'broadcasted':
+            return {
+                ...state,
+                broadcastedCount: event.count,
+            }
+        case 'failed':
+            return {
+                ...state,
+                failedCount: event.count,
+            }
+        case 'success':
+            return {
+                ...state,
+                status: ExecutionStepStatus.success,
+                statusText: event.statusText ?? state.statusText,
+                errorMessage: null,
+            }
+        case 'clear-sequence-order':
+            return {
+                ...state,
+                sequenceOrder: [],
+                sequenceStates: {},
+            }
+        case 'error':
+            return {
+                ...state,
+                status: ExecutionStepStatus.failed,
+                errorMessage: event.message,
+            }
+        default:
+            return state
+    }
 }
 
 export type ExecuteResumeModalProps = {
@@ -84,25 +291,31 @@ export function ExecuteResumeModal({
     const connection = useConnection()
     const { address, chainId } = connection
     const isConnected = connection.status === "connected"
-    const { data: walletClient } = useWalletClient()
+    const sendTransactionSync = useSendTransactionSync()
+    const sendTransactionSyncRef = useRef(sendTransactionSync.mutateAsync)
+    const currentAddressRef = useRef(address)
+    const currentChainIdRef = useRef(chainId)
+    sendTransactionSyncRef.current = sendTransactionSync.mutateAsync
+    currentAddressRef.current = address
+    currentChainIdRef.current = chainId
     const normalizedRunTokenAddress = runTokenAddress.toLowerCase() as Address
     const effectiveFeeTokenAddress = (
         runFeeTokenAddress?.toLowerCase() as Address | undefined
     ) ?? normalizedRunTokenAddress
     const [phase, setPhase] = useState<ResumePhase>(ResumePhase.Config)
     const [isOptionsExpanded, setIsOptionsExpanded] = useState(true)
-    const [resumeNowSec, setResumeNowSec] = useState(() => Math.floor(Date.now() / 1000))
-    const [executingTransactionStatus, setExecutingTransactionStatus] = useState(ExecutionStepStatus.pending)
-    const [processingStatusText, setProcessingStatusText] = useState<string | null>(null)
-    const [processingTotalCount, setProcessingTotalCount] = useState(0)
-    const [processingProcessedCount, setProcessingProcessedCount] = useState(0)
-    const [processingFailedCount, setProcessingFailedCount] = useState(0)
-    const [executeErrorMessage, setExecuteErrorMessage] = useState<string | null>(null)
+    const [, setResumeNowSec] = useState(() => Math.floor(Date.now() / 1000))
+    const [txView, setTxView] = useState<TransactionExecutionViewState>(initialTransactionExecutionViewState)
     const [isRefreshing, setIsRefreshing] = useState(false)
+    const broadcastedSequencesRef = useRef<Set<number>>(new Set())
     const failedSequencesRef = useRef<Set<number>>(new Set())
     const processTransactionsSubjectRef = useRef(new Subject<void>())
     const processTransactionsSubscriptionRef = useRef<Subscription | null>(null)
-    const processTransactionsRef = useRef<(() => Promise<void>) | null>(null)
+    const wizardContextRef = useRef<WizardContext | null>(null)
+    const computeResumeAnalysisRef = useRef<() => ResumeAnalysis | null>(() => null)
+    const formatTransactionStageErrorRef = useRef<(stage: TransactionExecutionStage, error: unknown) => string>(
+        (_stage, error) => (error instanceof Error ? error.message : 'Please retry.'),
+    )
 
     const metadata = useMemo(() => (
         (runMetadata ?? {}) as {
@@ -112,7 +325,7 @@ export function ExecuteResumeModal({
         }
     ), [runMetadata])
     const useConcurrentTx = metadata.concurrent?.enabled === true
-    const prefersAccessKey = metadata.accessKey?.enabled === true
+    const useAccessKey = metadata.accessKey?.enabled === true
     const useCustomFeeToken = effectiveFeeTokenAddress.toLowerCase() !== normalizedRunTokenAddress.toLowerCase()
     const systemSupportedFeeTokens = useMemo(
         () => supportedTokens.filter((token) => token.isSystem && token.chainId === chainId),
@@ -125,19 +338,12 @@ export function ExecuteResumeModal({
             )?.symbol ?? effectiveFeeTokenAddress,
         [effectiveFeeTokenAddress, systemSupportedFeeTokens],
     )
-    const runTokenAmountRaw = useMemo(
-        () => items.reduce((sum, item) => sum + BigInt(item.amount ?? "0"), BigInt(0)),
-        [items],
-    )
     const feeTokenBufferRaw = useMemo(
         () => BigInt(10) ** BigInt(runTokenDecimals),
         [runTokenDecimals],
     )
-    const accessKeyTokenAmountRaw = effectiveFeeTokenAddress === normalizedRunTokenAddress
-        ? runTokenAmountRaw + feeTokenBufferRaw
-        : runTokenAmountRaw
 
-    const computeResumeAnalysis = useCallback((_nowSec: number): ResumeAnalysis | null => {
+    const computeResumeAnalysis = useCallback((): ResumeAnalysis | null => {
         if (!runTransactionSnapshots) {
             return null
         }
@@ -189,14 +395,182 @@ export function ExecuteResumeModal({
     }, [metadata.scheduled?.enabled, runTransactionSnapshots])
 
     const resumeAnalysis = useMemo(
-        () => computeResumeAnalysis(resumeNowSec),
-        [computeResumeAnalysis, resumeNowSec],
+        () => computeResumeAnalysis(),
+        [computeResumeAnalysis],
     )
 
+    const getDisplayErrorMessage = useCallback((error: unknown) => {
+        const rawMessage = error instanceof Error ? error.message : 'Failed to process transactions'
+        const normalized = rawMessage.replace(/\s+/g, ' ').trim()
+
+        const detailsIndex = normalized.lastIndexOf('Details:')
+        if (detailsIndex >= 0) {
+            const details = normalized
+                .slice(detailsIndex + 'Details:'.length)
+                .split('Version:')[0]
+                .trim()
+            if (details) {
+                return details
+            }
+        }
+
+        return normalized
+            .split('Request body:')[0]
+            .split('URL:')[0]
+            .trim()
+    }, [])
+
+    const dispatchTransactionEvent = useCallback((event: TransactionExecutionEvent) => {
+        const applySequencedDisplay = (nextTxView: TransactionExecutionViewState): TransactionExecutionViewState => {
+            const displaySequence = nextTxView.sequenceOrder.find((txSequence) => {
+                const state = nextTxView.sequenceStates[txSequence]
+                return state ? !state.completed : true
+            })
+
+            if (typeof displaySequence !== 'number') {
+                return {
+                    ...nextTxView,
+                    stage: 'idle',
+                    statusText: null,
+                    errorMessage: nextTxView.status === ExecutionStepStatus.success ? null : nextTxView.errorMessage,
+                }
+            }
+
+            const displayState = nextTxView.sequenceStates[displaySequence]
+            if (!displayState) {
+                return nextTxView
+            }
+
+            return {
+                ...nextTxView,
+                stage: displayState.stage,
+                statusText: displayState.statusText,
+                errorMessage: displayState.errorMessage,
+            }
+        }
+
+        setTxView((current) => {
+            if (event.type === 'reset') {
+                const sequenceOrder = event.sequenceOrder ?? []
+                const sequenceStates = Object.fromEntries(
+                    sequenceOrder.map((txSequence) => [
+                        txSequence,
+                        {
+                            stage: 'idle',
+                            statusText: null,
+                            errorMessage: null,
+                            completed: false,
+                        } satisfies SequenceDisplayState,
+                    ]),
+                ) as Record<number, SequenceDisplayState>
+
+                return {
+                    ...reduceTransactionExecutionViewState(current, event),
+                    sequenceOrder,
+                    sequenceStates,
+                }
+            }
+
+            if (event.type === 'stage' && typeof event.txSequence === 'number') {
+                const previous = current.sequenceStates[event.txSequence]
+                const nextTxView = {
+                    ...current,
+                    sequenceStates: {
+                        ...current.sequenceStates,
+                        [event.txSequence]: {
+                            stage: event.stage,
+                            statusText: event.statusText,
+                            errorMessage: previous?.errorMessage ?? null,
+                            completed: previous?.completed ?? false,
+                        },
+                    },
+                }
+
+                return applySequencedDisplay({
+                    ...nextTxView,
+                    stage: event.stage,
+                    statusText: event.statusText,
+                })
+            }
+
+            if (event.type === 'sequence-complete') {
+                const previous = current.sequenceStates[event.txSequence]
+                return applySequencedDisplay({
+                    ...current,
+                    sequenceStates: {
+                        ...current.sequenceStates,
+                        [event.txSequence]: {
+                            stage: previous?.stage ?? 'idle',
+                            statusText: previous?.statusText ?? null,
+                            errorMessage: previous?.errorMessage ?? null,
+                            completed: true,
+                        },
+                    },
+                })
+            }
+
+            if (event.type === 'error' && typeof event.txSequence === 'number') {
+                const previous = current.sequenceStates[event.txSequence]
+                const nextTxView = {
+                    ...current,
+                    sequenceStates: {
+                        ...current.sequenceStates,
+                        [event.txSequence]: {
+                            stage: previous?.stage ?? 'idle',
+                            statusText: previous?.statusText ?? null,
+                            errorMessage: event.message,
+                            completed: false,
+                        },
+                    },
+                }
+
+                return {
+                    ...applySequencedDisplay({
+                        ...nextTxView,
+                        status: ExecutionStepStatus.failed,
+                    }),
+                    status: ExecutionStepStatus.failed,
+                }
+            }
+
+            return reduceTransactionExecutionViewState(current, event)
+        })
+    }, [])
+
+    const formatTransactionStageError = useCallback((stage: TransactionExecutionStage, error: unknown) => {
+        const message = getDisplayErrorMessage(error)
+        if (stage === 'access-key-check') return `Failed while checking access key status. ${message}`
+        if (stage === 'access-key-limit-update') return `Failed while updating access key limit. ${message}`
+        if (stage === 'access-key-authorize') return `Failed while authorizing access key. ${message}`
+        if (stage === 'scheduled-submit') return `Failed while submitting scheduled transactions. ${message}`
+        if (stage === 'sign') return `Failed while signing transactions. ${message}`
+        if (stage === 'broadcast') return `Failed while broadcasting transactions. ${message}`
+        return message
+    }, [getDisplayErrorMessage])
+
     const canCloseModal = useMemo(
-        () => executingTransactionStatus !== ExecutionStepStatus.active && !isRefreshing,
-        [executingTransactionStatus, isRefreshing],
+        () => txView.status !== ExecutionStepStatus.active && !isRefreshing,
+        [txView.status, isRefreshing],
     )
+
+    const assertExecutionConnectionStillValid = (
+        expectedRunWalletAddress: Address,
+        expectedChainId: number,
+    ) => {
+        const latestAddress = currentAddressRef.current?.toLowerCase()
+        const latestChainId = currentChainIdRef.current
+
+        if (!latestAddress || latestAddress !== expectedRunWalletAddress.toLowerCase()) {
+            throw new Error('Connected wallet changed during execution. Please reconnect the run wallet and retry.')
+        }
+
+        if (latestChainId !== expectedChainId) {
+            throw new Error(`Connected network changed during execution. Please switch back to chain ${expectedChainId} and retry.`)
+        }
+    }
+
+    computeResumeAnalysisRef.current = computeResumeAnalysis
+    formatTransactionStageErrorRef.current = formatTransactionStageError
 
     const formatOptionalTimestamp = useCallback((value?: number) => {
         if (typeof value !== 'number' || value <= 0) {
@@ -217,15 +591,15 @@ export function ExecuteResumeModal({
         onOpenChange(false)
     }, [canCloseModal, onOpenChange])
 
-    const submitBroadcastedTxInBackground = useCallback((entry: { txSequence: number; txHash: string }) => {
+    const submitBroadcastedTxsInBackground = useCallback((entries: { txSequence: number; txHash: string }[]) => {
         void (async () => {
             for (let attempt = 0; attempt < 3; attempt += 1) {
                 try {
-                    await submitTxs(runId, { entries: [entry] })
+                    await submitTxs(runId, { entries })
                     return
                 } catch (error) {
                     if (attempt === 2) {
-                        console.warn('Failed to submit tx hash in background:', error, entry)
+                        console.warn('Failed to submit tx hash in background:', error, entries)
                         return
                     }
                     await new Promise((resolve) => setTimeout(resolve, (attempt + 1) * 500))
@@ -234,285 +608,39 @@ export function ExecuteResumeModal({
         })()
     }, [runId])
 
-    const handleProcessTransaction = useCallback(async () => {
-        setExecutingTransactionStatus(ExecutionStepStatus.active)
-        setExecuteErrorMessage(null)
-
-        try {
-            if (!address) {
-                throw new Error('wallet address not available')
-            }
-
-            const normalizedWalletAddress = address.toLowerCase()
-            if (normalizedWalletAddress !== runWalletAddress.toLowerCase()) {
-                throw new Error('Connected wallet does not match run wallet')
-            }
-
-            if (!walletClient) {
-                throw new Error('wallet client not available')
-            }
-
-            const publicClient = createPublicClient({
-                chain: tempoModerato,
-                transport: http(),
-            })
-
-            let accessKeyRecord: StoredAccessKeyPair | null = null
-            let accessKeyAccount: ReturnType<typeof Account.fromWebCryptoP256> | null = null
-            let shouldUseAccessKeySigner = prefersAccessKey
-
-            if (prefersAccessKey) {
-                accessKeyRecord = await getLatestAccessKeyByAccountAddress(address)
-                if (!accessKeyRecord?.keyPair || !accessKeyRecord.accessKeyAddress) {
-                    shouldUseAccessKeySigner = false
-                } else {
-                    try {
-                        const [keyInfo, remaining] = await Promise.all([
-                            publicClient.readContract({
-                                address: ACCOUNT_KEYCHAIN_PRECOMPILE,
-                                abi: Abis.accountKeychain,
-                                functionName: 'getKey',
-                                args: [address as Address, accessKeyRecord.accessKeyAddress as Address],
-                            }),
-                            publicClient.readContract({
-                                address: ACCOUNT_KEYCHAIN_PRECOMPILE,
-                                abi: Abis.accountKeychain,
-                                functionName: 'getRemainingLimit',
-                                args: [address as Address, accessKeyRecord.accessKeyAddress as Address, runTokenAddress as Address],
-                            }),
-                        ])
-
-                        const parsed = keyInfo as {
-                            keyId?: string
-                            expiry?: bigint
-                            enforceLimits?: boolean
-                            isRevoked?: boolean
-                        }
-                        const normalizedStored = accessKeyRecord.accessKeyAddress.toLowerCase()
-                        const onchainKeyId = (parsed.keyId ?? '').toLowerCase()
-                        const isZeroKey = /^0x0{40}$/.test(onchainKeyId)
-                        const expiry = typeof parsed.expiry === 'bigint' ? parsed.expiry : BigInt(String(parsed.expiry ?? 0))
-                        const nowSec = BigInt(Math.floor(Date.now() / 1000))
-                        const remainingLimit = typeof remaining === 'bigint' ? remaining : BigInt(String(remaining))
-                        const enforceLimits = Boolean(parsed.enforceLimits)
-
-                        if (
-                            !onchainKeyId
-                            || isZeroKey
-                            || onchainKeyId !== normalizedStored
-                            || Boolean(parsed.isRevoked)
-                            || (expiry > BigInt(0) && expiry <= nowSec)
-                            || (enforceLimits && remainingLimit < accessKeyTokenAmountRaw)
-                        ) {
-                            shouldUseAccessKeySigner = false
-                        } else {
-                            accessKeyAccount = Account.fromWebCryptoP256(
-                                accessKeyRecord.keyPair as Awaited<ReturnType<typeof WebCryptoP256.createKeyPair>>,
-                                { access: address as Address },
-                            )
-                        }
-                    } catch {
-                        shouldUseAccessKeySigner = false
-                    }
-                }
-            }
-
-            const groupedItems = new Map<number, Item[]>()
-            for (const item of items) {
-                const sequenceItems = groupedItems.get(item.txSequence)
-                if (sequenceItems) {
-                    sequenceItems.push(item)
-                } else {
-                    groupedItems.set(item.txSequence, [item])
-                }
-            }
-
-            const latestResumeAnalysis = computeResumeAnalysis(Math.floor(Date.now() / 1000))
-            const sequencesToProcess = Array.from(groupedItems.keys())
-                .sort((a, b) => a - b)
-                .filter((seq) => latestResumeAnalysis?.actions.get(seq) === 'sign-and-broadcast-now')
-
-            setProcessingTotalCount(sequencesToProcess.length)
-            setProcessingProcessedCount(0)
-            failedSequencesRef.current = new Set()
-            setProcessingFailedCount(0)
-
-            if (sequencesToProcess.length === 0) {
-                setProcessingStatusText('No transactions are ready to continue.')
-                setExecutingTransactionStatus(ExecutionStepStatus.pending)
-                return
-            }
-
-            const signedEntries: Array<{
-                txSequence: number
-                serializedTransaction: Hex
-            }> = []
-            const signerMode = shouldUseAccessKeySigner ? 'access-key' : 'wallet'
-            const runIndexBig = BigInt(runIndex)
-            if (runIndexBig <= BigInt(0)) {
-                throw new Error('run index is invalid')
-            }
-            const nonceKeyStart =
-                (maxUint256 - BigInt(1)) - ((runIndexBig - BigInt(1)) * RESERVED_NONCE_KEYS_PER_RUN)
-
-            setProcessingStatusText(
-                useConcurrentTx
-                    ? `Signing ${sequencesToProcess.length} transactions...`
-                    : `Processing tx 1 of ${sequencesToProcess.length}`,
-            )
-
-            for (const txSequence of sequencesToProcess) {
-                const sequenceItems = groupedItems.get(txSequence) ?? []
-                const calls = sequenceItems
-                    .map((item) => ({
-                        tokenAddress: runTokenAddress as Address,
-                        to: item.payeeAddress as Address,
-                        amount: item.amount!,
-                        memo: item.memo! as Hex,
-                    }))
-                    .map((call) => buildTransferWithMemoCall(runTokenAddress as Address, call))
-
-                if (txSequence <= 0 || txSequence > Number(RESERVED_NONCE_KEYS_PER_RUN)) {
-                    throw new Error('tx sequence exceeds reserved nonce key range')
-                }
-
-                const nonceKey = nonceKeyStart - (BigInt(txSequence) - BigInt(1))
-                const nonce = BigInt(await Actions.nonce.getNonce(
-                    publicClient,
-                    {
-                        account: address as Address,
-                        nonceKey,
-                    },
-                ))
-
-                const txPayload = {
-                    calls,
-                    feeToken: effectiveFeeTokenAddress as Address,
-                    nonceKey,
-                    nonce: Number(nonce),
-                }
-
-                let serializedTransaction: Hex
-                if (signerMode === 'access-key') {
-                    if (!accessKeyAccount) {
-                        throw new Error('access key account not available')
-                    }
-                    serializedTransaction = await accessKeyAccount.signTransaction(txPayload)
-                } else {
-                    serializedTransaction = await walletClient.signTransaction({
-                        ...txPayload,
-                        account: address as Address,
-                        chain: tempoModerato,
-                    })
-                }
-
-                signedEntries.push({
-                    txSequence,
-                    serializedTransaction,
-                })
-            }
-
-            let processedCount = 0
-
-            if (useConcurrentTx) {
-                setProcessingStatusText(`Broadcasting ${signedEntries.length} transactions...`)
-                const broadcastResults = await Promise.allSettled(
-                    signedEntries.map(async (entry) => {
-                        const txHash = await publicClient.sendRawTransaction({
-                            serializedTransaction: entry.serializedTransaction,
-                        })
-                        return {
-                            txSequence: entry.txSequence,
-                            txHash,
-                        }
-                    }),
-                )
-
-                let failedCount = 0
-                for (const result of broadcastResults) {
-                    if (result.status === 'fulfilled') {
-                        processedCount += 1
-                        setProcessingProcessedCount(processedCount)
-                        submitBroadcastedTxInBackground(result.value)
-                    } else {
-                        failedCount += 1
-                    }
-                }
-
-                failedSequencesRef.current = new Set(
-                    signedEntries
-                        .map((entry, index) => ({ entry, result: broadcastResults[index] }))
-                        .filter(
-                            (
-                                item,
-                            ): item is { entry: typeof signedEntries[number]; result: PromiseRejectedResult } =>
-                                item.result.status === 'rejected',
-                        )
-                        .map((item) => item.entry.txSequence),
-                )
-                setProcessingFailedCount(failedSequencesRef.current.size || failedCount)
-                if (failedCount > 0) {
-                    throw new Error('Some transactions failed to broadcast')
-                }
-            } else {
-                for (const entry of signedEntries) {
-                    setProcessingStatusText(`Processing tx ${processedCount + 1} of ${sequencesToProcess.length}`)
-                    let txHash: Hex
-                    try {
-                        txHash = await publicClient.sendRawTransaction({
-                            serializedTransaction: entry.serializedTransaction,
-                        })
-                    } catch (error) {
-                        failedSequencesRef.current = new Set([entry.txSequence])
-                        setProcessingFailedCount(failedSequencesRef.current.size)
-                        throw error
-                    }
-
-                    processedCount += 1
-                    setProcessingProcessedCount(processedCount)
-                    submitBroadcastedTxInBackground({
-                        txSequence: entry.txSequence,
-                        txHash,
-                    })
-                }
-            }
-
-            setProcessingStatusText(`${processedCount} / ${sequencesToProcess.length} processed`)
-            setExecutingTransactionStatus(ExecutionStepStatus.success)
-            await refreshRun()
-        } catch (error) {
-            const message = error instanceof Error ? error.message : 'Failed to process transactions'
-            setExecuteErrorMessage(message)
-            setExecutingTransactionStatus(ExecutionStepStatus.failed)
-        }
-    }, [
-        accessKeyTokenAmountRaw,
-        address,
-        computeResumeAnalysis,
-        effectiveFeeTokenAddress,
-        items,
-        prefersAccessKey,
-        refreshRun,
+    wizardContextRef.current = {
+        address: address as Address | undefined,
+        chain: (connection.chain ?? tempoModerato) as NonNullable<ReturnType<typeof useConnection>['chain']>,
+        runId,
         runIndex,
-        runTokenAddress,
         runWalletAddress,
-        submitBroadcastedTxInBackground,
+        runTokenAddress,
+        effectiveFeeTokenAddress,
+        normalizedRunTokenAddress,
+        feeTokenBufferRaw,
+        items,
+        useAccessKey,
+        scheduled: metadata.scheduled?.enabled === true,
         useConcurrentTx,
-        walletClient,
-    ])
-
-    processTransactionsRef.current = handleProcessTransaction
+        dispatchTransactionEvent,
+        refreshRun,
+        submitBroadcastedTxsInBackground,
+    }
 
     const handleStartExecution = useCallback(() => {
         setPhase(ResumePhase.Executing)
         processTransactionsSubjectRef.current.next()
     }, [])
 
-    const handleRetry = useCallback(() => {
-        setProcessingStatusText(null)
-        setProcessingFailedCount(0)
-        setProcessingProcessedCount(0)
-        setExecuteErrorMessage(null)
+    const handleRetryExecutingTransaction = useCallback(() => {
+        failedSequencesRef.current = new Set()
+        setTxView((current) => reduceTransactionExecutionViewState(current, {
+            type: 'reset',
+            mode: current.mode,
+            totalCount: current.totalCount,
+            broadcastedCount: current.broadcastedCount,
+            failedCount: 0,
+        }))
         processTransactionsSubjectRef.current.next()
     }, [])
 
@@ -530,12 +658,9 @@ export function ExecuteResumeModal({
 
         setPhase(ResumePhase.Config)
         setIsOptionsExpanded(true)
-        setExecutingTransactionStatus(ExecutionStepStatus.pending)
-        setProcessingStatusText(null)
-        setProcessingTotalCount(0)
-        setProcessingProcessedCount(0)
-        setProcessingFailedCount(0)
-        setExecuteErrorMessage(null)
+        broadcastedSequencesRef.current = new Set()
+        failedSequencesRef.current = new Set()
+        setTxView(initialTransactionExecutionViewState)
         setResumeNowSec(Math.floor(Date.now() / 1000))
     }, [open, runId])
 
@@ -555,12 +680,586 @@ export function ExecuteResumeModal({
 
     useEffect(() => {
         const subscription = processTransactionsSubjectRef.current.pipe(
-            exhaustMap(() =>
-                defer(async () => {
-                    await processTransactionsRef.current?.()
-                    return null
-                }),
-            ),
+            map(() => wizardContextRef.current),
+            exhaustMap((source) => {
+                if (!source?.address) {
+                    dispatchTransactionEvent({
+                        type: 'error',
+                        message: formatTransactionStageErrorRef.current('idle', new Error('wallet address not available')),
+                    })
+                    return of(null)
+                }
+
+                const context = source as NonNullable<typeof source> & { address: Address }
+                let accessKeyRecord: StoredAccessKeyPair | null = null
+                let accessKeyAccount: ReturnType<typeof Account.fromWebCryptoP256> | null = null
+                let accessKeyReady = false
+
+                const publicClient = createPublicClient({
+                    chain: context.chain,
+                    transport: http(),
+                })
+                const groupedItems = new Map<number, Item[]>()
+                for (const item of context.items) {
+                    const sequenceItems = groupedItems.get(item.txSequence)
+                    if (sequenceItems) sequenceItems.push(item)
+                    else groupedItems.set(item.txSequence, [item])
+                }
+
+                const latestResumeAnalysis = computeResumeAnalysisRef.current()
+                const readySequences = Array.from(groupedItems.keys())
+                    .sort((a, b) => a - b)
+                    .filter((txSequence) => latestResumeAnalysis?.actions.get(txSequence) === 'sign-and-broadcast-now')
+                const sequencesToProcess = readySequences.filter(
+                    (txSequence) => !broadcastedSequencesRef.current.has(txSequence),
+                )
+
+                failedSequencesRef.current = new Set()
+                context.dispatchTransactionEvent({
+                    type: 'reset',
+                    mode: 'direct',
+                    totalCount: readySequences.length,
+                    broadcastedCount: broadcastedSequencesRef.current.size,
+                    failedCount: 0,
+                    sequenceOrder: sequencesToProcess,
+                })
+
+                if (sequencesToProcess.length === 0) {
+                    context.dispatchTransactionEvent({
+                        type: 'stage',
+                        stage: 'broadcast',
+                        statusText: `${broadcastedSequencesRef.current.size} / ${readySequences.length} broadcasted`,
+                    })
+                    context.dispatchTransactionEvent({
+                        type: 'success',
+                        statusText: 'All transactions broadcasted successfully.',
+                    })
+                    return from(context.refreshRun()).pipe(map(() => null))
+                }
+
+                const readyRunTokenAmountRaw = sequencesToProcess.reduce((sum, txSequence) => {
+                    const sequenceItems = groupedItems.get(txSequence) ?? []
+                    const sequenceAmountRaw = sequenceItems.reduce(
+                        (sequenceSum, item) => sequenceSum + BigInt(item.amount ?? "0"),
+                        BigInt(0),
+                    )
+                    return sum + sequenceAmountRaw
+                }, BigInt(0))
+                const readyAccessKeyTokenAmountRaw = context.effectiveFeeTokenAddress === context.normalizedRunTokenAddress
+                    ? readyRunTokenAmountRaw + context.feeTokenBufferRaw
+                    : readyRunTokenAmountRaw
+                const readyAccessKeyFeeTokenAmountRaw = context.effectiveFeeTokenAddress === context.normalizedRunTokenAddress
+                    ? BigInt(0)
+                    : context.feeTokenBufferRaw
+
+                const runIndexBig = BigInt(context.runIndex)
+                if (runIndexBig <= BigInt(0)) {
+                    context.dispatchTransactionEvent({
+                        type: 'error',
+                        message: formatTransactionStageErrorRef.current('idle', new Error('run index is invalid')),
+                    })
+                    return of(null)
+                }
+
+                const nonceKeyStart =
+                    (maxUint256 - BigInt(1)) - ((runIndexBig - BigInt(1)) * RESERVED_NONCE_KEYS_PER_RUN)
+
+                return from(sequencesToProcess).pipe(
+                    // 1) 把本轮待处理 sequence 展开成逐个分片的种子状态。
+                    map((txSequence) => ({
+                        context,
+                        sequenceItems: groupedItems.get(txSequence) ?? [],
+                        totalCount: readySequences.length,
+                        toProcessCount: sequencesToProcess.length,
+                        publicClient,
+                        txSequence,
+                        nonceKeyStart,
+                    })),
+                    // 2) 为每个 sequence 构造基础 transfer calls 和 tx payload。
+                    map((rawState): SequenceFlowState => {
+                        const calls = rawState.sequenceItems
+                            .map((item) => ({
+                                tokenAddress: rawState.context.runTokenAddress as Address,
+                                to: item.payeeAddress as Address,
+                                amount: item.amount!,
+                                memo: item.memo! as Hex,
+                            }))
+                            .map((call) =>
+                                buildTransferWithMemoCall(rawState.context.runTokenAddress as Address, call),
+                            )
+
+                        if (rawState.txSequence <= 0 || rawState.txSequence > Number(RESERVED_NONCE_KEYS_PER_RUN)) {
+                            throw createTransactionStageFailure('sign', new Error('tx sequence exceeds reserved nonce key range'), rawState.txSequence)
+                        }
+
+                        const currentNonceKey = rawState.nonceKeyStart - (BigInt(rawState.txSequence) - BigInt(1))
+
+                        return {
+                            context: rawState.context,
+                            totalCount: rawState.totalCount,
+                            toProcessCount: rawState.toProcessCount,
+                            publicClient: rawState.publicClient,
+                            txSequence: rawState.txSequence,
+                            nonceKey: currentNonceKey,
+                            txPayloadBase: {
+                                calls,
+                                feeToken: rawState.context.effectiveFeeTokenAddress,
+                                nonceKey: currentNonceKey,
+                            },
+                        }
+                    }),
+                    // 3) 如果需要 access key，先阻塞完成检查和补额度。
+                    concatMap(async (state: SequenceFlowState): Promise<SequenceFlowState> => {
+                        let currentStage: TransactionExecutionStage = 'access-key-check'
+                        if (accessKeyReady || !state.context.useAccessKey) {
+                            return state
+                        }
+
+                        state.context.dispatchTransactionEvent({
+                            type: 'stage',
+                            txSequence: state.txSequence,
+                            stage: currentStage,
+                            statusText: 'Checking access key status...',
+                        })
+
+                        try {
+                            const resolvedAccessKeyRecord = await getLatestAccessKeyByAccountAddress(state.context.address)
+                            if (!resolvedAccessKeyRecord?.keyPair || !resolvedAccessKeyRecord.accessKeyAddress) {
+                                throw new Error('access key not found in IndexedDB')
+                            }
+
+                            const [keyInfo, runTokenRemaining, feeTokenRemaining] = await Promise.all([
+                                state.publicClient.readContract({
+                                    address: ACCOUNT_KEYCHAIN_PRECOMPILE,
+                                    abi: Abis.accountKeychain,
+                                    functionName: 'getKey',
+                                    args: [state.context.address, resolvedAccessKeyRecord.accessKeyAddress as Address],
+                                }),
+                                state.publicClient.readContract({
+                                    address: ACCOUNT_KEYCHAIN_PRECOMPILE,
+                                    abi: Abis.accountKeychain,
+                                    functionName: 'getRemainingLimit',
+                                    args: [state.context.address, resolvedAccessKeyRecord.accessKeyAddress as Address, state.context.runTokenAddress],
+                                }),
+                                state.context.effectiveFeeTokenAddress !== state.context.normalizedRunTokenAddress
+                                    ? state.publicClient.readContract({
+                                        address: ACCOUNT_KEYCHAIN_PRECOMPILE,
+                                        abi: Abis.accountKeychain,
+                                        functionName: 'getRemainingLimit',
+                                        args: [state.context.address, resolvedAccessKeyRecord.accessKeyAddress as Address, state.context.effectiveFeeTokenAddress],
+                                    })
+                                    : Promise.resolve(BigInt(0)),
+                            ])
+
+                            const parsed = keyInfo as {
+                                keyId?: string
+                                expiry?: bigint
+                                enforceLimits?: boolean
+                                isRevoked?: boolean
+                            }
+                            const normalizedStored = resolvedAccessKeyRecord.accessKeyAddress.toLowerCase()
+                            const onchainKeyId = (parsed.keyId ?? '').toLowerCase()
+                            const isZeroKey = /^0x0{40}$/.test(onchainKeyId)
+                            const expiry = typeof parsed.expiry === 'bigint' ? parsed.expiry : BigInt(String(parsed.expiry ?? 0))
+                            const nowSec = BigInt(Math.floor(Date.now() / 1000))
+                            const runTokenRemainingRaw = typeof runTokenRemaining === 'bigint' ? runTokenRemaining : BigInt(String(runTokenRemaining))
+                            const feeTokenRemainingRaw = typeof feeTokenRemaining === 'bigint' ? feeTokenRemaining : BigInt(String(feeTokenRemaining))
+                            const enforceLimits = Boolean(parsed.enforceLimits)
+
+                            if (!onchainKeyId || isZeroKey || onchainKeyId !== normalizedStored || Boolean(parsed.isRevoked)) {
+                                throw new Error('access key is not authorized')
+                            }
+                            if (expiry > BigInt(0) && expiry <= nowSec) {
+                                throw new Error('access key has expired')
+                            }
+
+                            if (enforceLimits) {
+                                const limitUpdateCalls: Array<{ token: Address; amount: bigint }> = []
+                                if (runTokenRemainingRaw < readyAccessKeyTokenAmountRaw) {
+                                    limitUpdateCalls.push({
+                                        token: state.context.runTokenAddress,
+                                        amount: readyAccessKeyTokenAmountRaw,
+                                    })
+                                }
+                                if (
+                                    readyAccessKeyFeeTokenAmountRaw > BigInt(0)
+                                    && feeTokenRemainingRaw < readyAccessKeyFeeTokenAmountRaw
+                                ) {
+                                    limitUpdateCalls.push({
+                                        token: state.context.effectiveFeeTokenAddress,
+                                        amount: readyAccessKeyFeeTokenAmountRaw,
+                                    })
+                                }
+
+                                if (limitUpdateCalls.length > 0) {
+                                    currentStage = 'access-key-limit-update'
+                                    state.context.dispatchTransactionEvent({
+                                        type: 'stage',
+                                        txSequence: state.txSequence,
+                                        stage: currentStage,
+                                        statusText: 'Updating access key limit...',
+                                    })
+                                    assertExecutionConnectionStillValid(
+                                        state.context.runWalletAddress,
+                                        state.context.chain.id,
+                                    )
+
+                                    for (const limitUpdate of limitUpdateCalls) {
+                                        const updateLimitData = encodeFunctionData({
+                                            abi: Abis.accountKeychain,
+                                            functionName: 'updateSpendingLimit',
+                                            args: [
+                                                resolvedAccessKeyRecord.accessKeyAddress as Address,
+                                                limitUpdate.token,
+                                                limitUpdate.amount,
+                                            ],
+                                        })
+                                        await sendTransactionSyncRef.current({
+                                            calls: [{ to: ACCOUNT_KEYCHAIN_PRECOMPILE, data: updateLimitData }],
+                                            feeToken: state.context.effectiveFeeTokenAddress,
+                                        } as never)
+                                    }
+                                }
+                            }
+
+                            accessKeyRecord = resolvedAccessKeyRecord
+                            accessKeyAccount = Account.fromWebCryptoP256(
+                                resolvedAccessKeyRecord.keyPair as Awaited<ReturnType<typeof WebCryptoP256.createKeyPair>>,
+                                { access: state.context.address },
+                            )
+                            accessKeyReady = true
+                            return state
+                        } catch (error) {
+                            if (isTransactionStageFailure(error)) {
+                                throw error
+                            }
+                            throw createTransactionStageFailure(currentStage, error, state.txSequence)
+                        }
+                    }),
+                    // 4) 切到签名阶段，先为当前 sequence 更新阶段文案。
+                    tap((state: SequenceFlowState) => {
+                        state.context.dispatchTransactionEvent({
+                            type: 'stage',
+                            txSequence: state.txSequence,
+                            stage: 'sign',
+                            statusText: !state.context.useConcurrentTx
+                                ? `Processing tx ${broadcastedSequencesRef.current.size + 1} of ${state.totalCount}`
+                                : `Signing ${state.toProcessCount} transactions...`,
+                        })
+                    }),
+                    // 5) 为每个 sequence 获取最新 nonce。
+                    concatMap((state: SequenceFlowState) =>
+                        from(
+                            Actions.nonce.getNonce(state.publicClient, {
+                                account: state.context.address,
+                                nonceKey: state.nonceKey,
+                            }).then((nonceValue) => ({
+                                ...state,
+                                nonce: BigInt(nonceValue),
+                            })).catch((error: unknown) => {
+                                throw createTransactionStageFailure('sign', error, state.txSequence)
+                            }),
+                        ),
+                    ),
+                    // 6) 把 nonce 规范成 prepare 所需的 number。
+                    map((state: SequenceFlowState): SequenceFlowState => {
+                        const prepareNonce = Number(state.nonce!)
+                        if (!Number.isFinite(prepareNonce) || !Number.isInteger(prepareNonce)) {
+                            throw createTransactionStageFailure('sign', new Error('invalid nonce value for transaction preparation'), state.txSequence)
+                        }
+                        return {
+                            ...state,
+                            prepareNonce,
+                        }
+                    }),
+                    // 7) 串行路径直接签名并广播；并发路径先缓存 directState，留给批处理收口。
+                    concatMap((state: SequenceFlowState) => {
+                        if (state.context.useConcurrentTx) {
+                            return of({
+                                context: state.context,
+                                totalCount: state.totalCount,
+                                publicClient: state.publicClient,
+                                accessKeyRecord: accessKeyRecord ?? null,
+                                directState: state,
+                            } satisfies BufferedExecutionResult)
+                        }
+
+                        // 7.1) access key 串行路径：先 prepare + sign，再本地广播。
+                        if (state.context.useAccessKey) {
+                            const currentAccessKeyAccount = accessKeyAccount
+                            if (!currentAccessKeyAccount) {
+                                throw createTransactionStageFailure('sign', new Error('access key account not available'), state.txSequence)
+                            }
+
+                            return from(
+                                prepareTransactionRequest(state.publicClient as never, {
+                                    ...state.txPayloadBase,
+                                    account: state.context.address,
+                                    chain: state.context.chain,
+                                    nonce: state.prepareNonce!,
+                                })
+                                    .then((preparedRequest) =>
+                                        currentAccessKeyAccount.signTransaction(preparedRequest),
+                                    )
+                                    .catch((error: unknown) => {
+                                        throw createTransactionStageFailure('sign', error, state.txSequence)
+                                    })
+                                    .then((serializedTransaction) => {
+                                        state.context.dispatchTransactionEvent({
+                                            type: 'stage',
+                                            txSequence: state.txSequence,
+                                            stage: 'broadcast',
+                                            statusText: `Processing tx ${broadcastedSequencesRef.current.size + 1} of ${state.totalCount}`,
+                                        })
+                                        return state.publicClient.sendRawTransaction({
+                                            serializedTransaction: serializedTransaction as Hex,
+                                        })
+                                    })
+                                    .then((txHash) => {
+                                        const submittedEntry = { txSequence: state.txSequence, txHash: txHash as Hex }
+                                        broadcastedSequencesRef.current.add(state.txSequence)
+                                        state.context.dispatchTransactionEvent({
+                                            type: 'broadcasted',
+                                            count: broadcastedSequencesRef.current.size,
+                                        })
+                                        state.context.submitBroadcastedTxsInBackground([submittedEntry])
+                                        state.context.dispatchTransactionEvent({
+                                            type: 'sequence-complete',
+                                            txSequence: state.txSequence,
+                                        })
+                                        return {
+                                            context: state.context,
+                                            totalCount: state.totalCount,
+                                            publicClient: state.publicClient,
+                                            accessKeyRecord: accessKeyRecord ?? null,
+                                            directState: state,
+                                        } satisfies BufferedExecutionResult
+                                    })
+                                    .catch((error: unknown) => {
+                                        if (isTransactionStageFailure(error)) {
+                                            throw error
+                                        }
+                                        throw createTransactionStageFailure('broadcast', error, state.txSequence)
+                                    }),
+                            )
+                        }
+
+                        // 7.2) wallet 串行路径：直接 sendTransactionSync 广播。
+                        state.context.dispatchTransactionEvent({
+                            type: 'stage',
+                            txSequence: state.txSequence,
+                            stage: 'broadcast',
+                            statusText: `Processing tx ${broadcastedSequencesRef.current.size + 1} of ${state.totalCount}`,
+                        })
+                        assertExecutionConnectionStillValid(
+                            state.context.runWalletAddress,
+                            state.context.chain.id,
+                        )
+                        return from(
+                            sendTransactionSyncRef.current({
+                                    ...state.txPayloadBase,
+                                    nonce: state.prepareNonce!,
+                                } as never)
+                                .then((receipt) => {
+                                    const txHash = receipt.transactionHash as Hex
+                                    const submittedEntry = { txSequence: state.txSequence, txHash }
+                                    broadcastedSequencesRef.current.add(state.txSequence)
+                                    state.context.dispatchTransactionEvent({
+                                        type: 'broadcasted',
+                                        count: broadcastedSequencesRef.current.size,
+                                    })
+                                    state.context.submitBroadcastedTxsInBackground([submittedEntry])
+                                    state.context.dispatchTransactionEvent({
+                                        type: 'sequence-complete',
+                                        txSequence: state.txSequence,
+                                    })
+                                    return {
+                                        context: state.context,
+                                        totalCount: state.totalCount,
+                                        publicClient: state.publicClient,
+                                        accessKeyRecord: accessKeyRecord ?? null,
+                                        directState: state,
+                                    } satisfies BufferedExecutionResult
+                                })
+                                .catch((error: unknown) => {
+                                    throw createTransactionStageFailure('broadcast', error, state.txSequence)
+                                }),
+                        )
+                    }),
+                    // 8) 收集本轮所有分片结果，再做并发模式的批处理收口。
+                    bufferCount(sequencesToProcess.length),
+                    concatMap((results: BufferedExecutionResult[]) => {
+                        if (results.length === 0) {
+                            return of(null)
+                        }
+
+                        const state = results[0]!
+
+                        if (state.context.useConcurrentTx) {
+                            state.context.dispatchTransactionEvent({ type: 'clear-sequence-order' })
+                            state.context.dispatchTransactionEvent({
+                                type: 'stage',
+                                stage: 'broadcast',
+                                statusText: `Broadcasting ${results.length} transactions...`,
+                            })
+
+                            const finalizeConcurrentResults = (
+                                settledResults: PromiseSettledResult<SubmittedEntry>[],
+                                txSequences: number[],
+                            ) => {
+                                const fulfilledEntries: SubmittedEntry[] = []
+                                const failedEntries: { txSequence: number; reason: unknown }[] = []
+
+                                settledResults.forEach((settledResult, index) => {
+                                    if (settledResult.status === 'fulfilled') {
+                                        fulfilledEntries.push(settledResult.value)
+                                        broadcastedSequencesRef.current.add(settledResult.value.txSequence)
+                                    } else {
+                                        failedEntries.push({
+                                            txSequence: txSequences[index]!,
+                                            reason: settledResult.reason,
+                                        })
+                                    }
+                                })
+
+                                if (fulfilledEntries.length > 0) {
+                                    state.context.dispatchTransactionEvent({
+                                        type: 'broadcasted',
+                                        count: broadcastedSequencesRef.current.size,
+                                    })
+                                    state.context.submitBroadcastedTxsInBackground(fulfilledEntries)
+                                }
+
+                                failedSequencesRef.current = new Set(
+                                    failedEntries.map((result) => result.txSequence),
+                                )
+                                state.context.dispatchTransactionEvent({
+                                    type: 'failed',
+                                    count: failedSequencesRef.current.size,
+                                })
+
+                                if (failedSequencesRef.current.size > 0) {
+                                    const firstFailure = failedEntries[0]?.reason
+                                    if (isTransactionStageFailure(firstFailure)) {
+                                        throw createTransactionStageFailure(firstFailure.stage, firstFailure.error)
+                                    }
+                                    throw createTransactionStageFailure(
+                                        'broadcast',
+                                        firstFailure ?? new Error('Some transactions failed to broadcast'),
+                                    )
+                                }
+
+                                state.context.dispatchTransactionEvent({
+                                    type: 'stage',
+                                    stage: 'broadcast',
+                                    statusText: `${broadcastedSequencesRef.current.size} / ${state.totalCount} broadcasted`,
+                                })
+                                state.context.dispatchTransactionEvent({
+                                    type: 'success',
+                                    statusText: 'All transactions broadcasted successfully.',
+                                })
+                                return state.context.refreshRun()
+                            }
+
+                            // 8.1) access key 并发：先逐笔 prepare + sign，再并发广播。
+                            if (state.context.useAccessKey) {
+                                const currentAccessKeyAccount = accessKeyAccount
+                                if (!currentAccessKeyAccount) {
+                                    throw createTransactionStageFailure('sign', new Error('access key account not available'))
+                                }
+
+                                return from((async () => {
+                                    const settledResults = await Promise.allSettled(
+                                        results.map(async (result): Promise<SubmittedEntry> => {
+                                            const directState = result.directState!
+                                            const preparedRequest = await prepareTransactionRequest(
+                                                state.publicClient as never,
+                                                {
+                                                    ...directState.txPayloadBase,
+                                                    account: state.context.address,
+                                                    chain: state.context.chain,
+                                                    nonce: directState.prepareNonce!,
+                                                },
+                                            ).catch((error: unknown) => {
+                                                throw createTransactionStageFailure('sign', error, directState.txSequence)
+                                            })
+                                            const serializedTransaction = await currentAccessKeyAccount
+                                                .signTransaction(preparedRequest)
+                                                .catch((error: unknown) => {
+                                                    throw createTransactionStageFailure('sign', error, directState.txSequence)
+                                                })
+                                            const txHash = await state.publicClient.sendRawTransaction({
+                                                serializedTransaction: serializedTransaction as Hex,
+                                            }).catch((error: unknown) => {
+                                                throw createTransactionStageFailure('broadcast', error, directState.txSequence)
+                                            })
+                                            return {
+                                                txSequence: directState.txSequence,
+                                                txHash: txHash as Hex,
+                                            }
+                                        }),
+                                    )
+
+                                    await finalizeConcurrentResults(
+                                        settledResults,
+                                        results.map((result) => result.directState!.txSequence),
+                                    )
+                                    return settledResults
+                                })())
+                            }
+
+                            // 8.2) wallet 并发：直接并发 sendTransactionSync 广播。
+                            return from(
+                                Promise.allSettled(
+                                    results.map(async (result): Promise<SubmittedEntry> => {
+                                        const directState = result.directState!
+                                        assertExecutionConnectionStillValid(
+                                            directState.context.runWalletAddress,
+                                            directState.context.chain.id,
+                                        )
+                                        const receipt = await sendTransactionSyncRef.current({
+                                            ...directState.txPayloadBase,
+                                            nonce: directState.prepareNonce!,
+                                        } as never)
+                                        return {
+                                            txSequence: directState.txSequence,
+                                            txHash: receipt.transactionHash as Hex,
+                                        }
+                                    }),
+                                ).then(async (settledResults) => {
+                                    await finalizeConcurrentResults(
+                                        settledResults,
+                                        results.map((result) => result.directState!.txSequence),
+                                    )
+                                    return settledResults
+                                }),
+                            )
+                        }
+
+                        state.context.dispatchTransactionEvent({
+                            type: 'stage',
+                            stage: 'broadcast',
+                            statusText: `${broadcastedSequencesRef.current.size} / ${state.totalCount} broadcasted`,
+                        })
+                        state.context.dispatchTransactionEvent({
+                            type: 'success',
+                            statusText: 'All transactions broadcasted successfully.',
+                        })
+                        return from(state.context.refreshRun()).pipe(map(() => results))
+                    }),
+                    // 9) 本轮内层流统一收口错误，避免主 subject 死亡。
+                    catchError((error) => {
+                        const resolvedStage = isTransactionStageFailure(error) ? error.stage : 'idle'
+                        const resolvedError = isTransactionStageFailure(error) ? error.error : error
+                        context.dispatchTransactionEvent({
+                            type: 'error',
+                            txSequence: isTransactionStageFailure(error) ? error.txSequence : undefined,
+                            message: formatTransactionStageErrorRef.current(resolvedStage, resolvedError),
+                        })
+                        return of(null)
+                    }),
+                )
+            }),
         ).subscribe()
         processTransactionsSubscriptionRef.current = subscription
 
@@ -568,7 +1267,7 @@ export function ExecuteResumeModal({
             subscription.unsubscribe()
             processTransactionsSubscriptionRef.current = null
         }
-    }, [])
+    }, [dispatchTransactionEvent])
 
     const renderReadonlyExecutionOptions = () => (
         <div className="mb-6">
@@ -625,7 +1324,7 @@ export function ExecuteResumeModal({
                         <div className="flex items-center justify-between gap-4">
                             <div className="text-[11px] tempo-muted uppercase tracking-wider">Use Access Key</div>
                             <Switch
-                                checked={prefersAccessKey}
+                                checked={useAccessKey}
                                 disabled
                                 aria-label="Use access key setting"
                             />
@@ -653,6 +1352,14 @@ export function ExecuteResumeModal({
             ) : null}
         </div>
     )
+
+    const executingTransactionStatus = txView.status
+    const processingStatusText = txView.statusText
+    const processingMode = txView.mode
+    const processingTotalCount = txView.totalCount
+    const processingBroadcastedCount = txView.broadcastedCount
+    const processingFailedCount = txView.failedCount
+    const executingTransactionErrorMessage = txView.errorMessage
 
     const statusLabel = executingTransactionStatus === ExecutionStepStatus.failed
         ? 'Failed'
@@ -739,18 +1446,22 @@ export function ExecuteResumeModal({
                                                     {processingStatusText}
                                                 </div>
                                             ) : null}
-                                            {processingTotalCount > 0 ? (
+                                            {processingMode === 'direct' && processingTotalCount > 0 ? (
                                                 <div className="text-[11px] tempo-muted tempo-mono">
-                                                    {processingProcessedCount} / {processingTotalCount} processed
+                                                    {processingBroadcastedCount} / {processingTotalCount} broadcasted
                                                     {" · "}
-                                                    {Math.max(processingTotalCount - processingProcessedCount - processingFailedCount, 0)} remaining
-                                                    {" · "}
-                                                    {processingFailedCount} failed
+                                                    {Math.max(processingTotalCount - processingBroadcastedCount - processingFailedCount, 0)} pending
+                                                    {useConcurrentTx && processingFailedCount > 0 ? (
+                                                        <>
+                                                            {" · "}
+                                                            {processingFailedCount} failed
+                                                        </>
+                                                    ) : null}
                                                 </div>
                                             ) : null}
-                                            {executeErrorMessage ? (
+                                            {executingTransactionErrorMessage ? (
                                                 <div className="text-[11px] tempo-status-error tempo-mono">
-                                                    {executeErrorMessage}
+                                                    {executingTransactionErrorMessage}
                                                 </div>
                                             ) : null}
                                         </div>
@@ -764,7 +1475,7 @@ export function ExecuteResumeModal({
                                     {executingTransactionStatus === ExecutionStepStatus.failed ? (
                                         <div className="mt-3 space-y-3">
                                             <Button
-                                                onClick={handleRetry}
+                                                onClick={handleRetryExecutingTransaction}
                                                 disabled={isRefreshing}
                                                 size="sm"
                                                 className="tempo-btn-secondary cursor-pointer"

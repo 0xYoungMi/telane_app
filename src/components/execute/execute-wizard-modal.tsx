@@ -426,15 +426,7 @@ export function ExecuteWizardModal({
     const executeRunSubscriptionRef = useRef<Subscription | null>(null)
     const processTransactionsSubscriptionRef = useRef<Subscription | null>(null)
     const formatTransactionStageErrorRef = useRef<(stage: TransactionExecutionStage, error: unknown) => string>(
-        (stage, error) => {
-            const message = error instanceof Error ? error.message : 'Failed to process transactions'
-            if (stage === 'access-key-check') return `Failed while checking access key status. ${message}`
-            if (stage === 'access-key-limit-update') return `Failed while updating access key limit. ${message}`
-            if (stage === 'access-key-authorize') return `Failed while authorizing access key. ${message}`
-            if (stage === 'scheduled-submit') return `Failed while submitting scheduled transactions. ${message}`
-            if (stage === 'broadcast') return `Failed while broadcasting transactions. ${message}`
-            return message
-        },
+        (_stage, error) => (error instanceof Error ? error.message : 'Please retry.'),
     )
     const canToggleUseAccessKey = canUseAccessKeyCapability && isConnected && Boolean(address)
 
@@ -980,6 +972,7 @@ export function ExecuteWizardModal({
         if (stage === 'access-key-limit-update') return `Failed while updating access key limit. ${message}`
         if (stage === 'access-key-authorize') return `Failed while authorizing access key. ${message}`
         if (stage === 'scheduled-submit') return `Failed while submitting scheduled transactions. ${message}`
+        if (stage === 'sign') return `Failed while signing transactions. ${message}`
         if (stage === 'broadcast') return `Failed while broadcasting transactions. ${message}`
         return message
     }, [getDisplayErrorMessage])
