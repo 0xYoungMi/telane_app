@@ -148,6 +148,7 @@ type WizardContext = {
     needsAccessKeyLimitUpdate: boolean
     accessKeyExpiresAtInput: string
     accessKeyTokenAmountRaw: bigint
+    accessKeyFeeTokenAmountRaw: bigint | null
     effectiveFeeTokenAddress: Address
     runTokenAddress: Address
     scheduled: boolean
@@ -991,6 +992,7 @@ export function ExecuteWizardModal({
         needsAccessKeyLimitUpdate,
         accessKeyExpiresAtInput,
         accessKeyTokenAmountRaw,
+        accessKeyFeeTokenAmountRaw,
         effectiveFeeTokenAddress,
         runTokenAddress,
         scheduled,
@@ -1352,32 +1354,105 @@ export function ExecuteWizardModal({
                                 throw new Error('access key not found in IndexedDB')
                             }
 
-                            if (!context.isNewAccessKey && context.needsAccessKeyLimitUpdate) {
-                                currentStage = 'access-key-limit-update'
-                                context.dispatchTransactionEvent({
-                                    type: 'stage',
-                                    stage: currentStage,
-                                    statusText: 'Updating access key limit...',
-                                })
-                                const updateLimitData = encodeFunctionData({
-                                    abi: Abis.accountKeychain,
-                                    functionName: 'updateSpendingLimit',
-                                    args: [
-                                        resolvedAccessKeyRecord.accessKeyAddress as Address,
-                                        context.runTokenAddress as Address,
-                                        context.accessKeyTokenAmountRaw,
-                                    ],
-                                })
-                                assertExecutionConnectionStillValid(
-                                    context.runWalletAddress,
-                                    context.chain.id,
-                                )
-                                await sendTransactionSyncRef.current({
-                                    calls: [{ to: ACCOUNT_KEYCHAIN_PRECOMPILE, data: updateLimitData }],
-                                    feeToken: context.effectiveFeeTokenAddress,
-                                } as never)
-                                await new Promise((resolve) => setTimeout(resolve, 2000))
-                                setAccessKeyRemainingLimitRaw(context.accessKeyTokenAmountRaw)
+                            if (!context.isNewAccessKey) {
+                                const [runTokenRemaining, feeTokenRemaining] = await Promise.all([
+                                    publicClient!.readContract({
+                                        address: ACCOUNT_KEYCHAIN_PRECOMPILE,
+                                        abi: Abis.accountKeychain,
+                                        functionName: 'getRemainingLimit',
+                                        args: [context.address, resolvedAccessKeyRecord.accessKeyAddress as Address, context.runTokenAddress],
+                                    }),
+                                    context.accessKeyFeeTokenAmountRaw !== null
+                                        ? publicClient!.readContract({
+                                            address: ACCOUNT_KEYCHAIN_PRECOMPILE,
+                                            abi: Abis.accountKeychain,
+                                            functionName: 'getRemainingLimit',
+                                            args: [context.address, resolvedAccessKeyRecord.accessKeyAddress as Address, context.effectiveFeeTokenAddress],
+                                        })
+                                        : Promise.resolve(BigInt(0)),
+                                ])
+
+                                const runTokenRemainingRaw = typeof runTokenRemaining === 'bigint'
+                                    ? runTokenRemaining
+                                    : BigInt(String(runTokenRemaining))
+                                const feeTokenRemainingRaw = typeof feeTokenRemaining === 'bigint'
+                                    ? feeTokenRemaining
+                                    : BigInt(String(feeTokenRemaining))
+                                const limitUpdateCalls: Array<{ token: Address; amount: bigint }> = []
+
+                                if (runTokenRemainingRaw < context.accessKeyTokenAmountRaw) {
+                                    limitUpdateCalls.push({
+                                        token: context.runTokenAddress as Address,
+                                        amount: context.accessKeyTokenAmountRaw,
+                                    })
+                                }
+                                if (
+                                    context.accessKeyFeeTokenAmountRaw !== null
+                                    && context.accessKeyFeeTokenAmountRaw > BigInt(0)
+                                    && feeTokenRemainingRaw < context.accessKeyFeeTokenAmountRaw
+                                ) {
+                                    limitUpdateCalls.push({
+                                        token: context.effectiveFeeTokenAddress as Address,
+                                        amount: context.accessKeyFeeTokenAmountRaw,
+                                    })
+                                }
+
+                                if (limitUpdateCalls.length == 0) {
+                                    console.info('[ExecuteWizardModal1][debug][access-key-limit-update][planned]', {
+                                        runId: context.runId,
+                                        runTokenAddress: context.runTokenAddress,
+                                        effectiveFeeTokenAddress: context.effectiveFeeTokenAddress,
+                                        accessKeyTokenAmountRaw: context.accessKeyTokenAmountRaw.toString(),
+                                        accessKeyFeeTokenAmountRaw: context.accessKeyFeeTokenAmountRaw?.toString() ?? null,
+                                        limitUpdateCalls: limitUpdateCalls.map((call) => ({
+                                            token: call.token,
+                                            amount: call.amount.toString(),
+                                        })),
+                                    })
+                                    throw new Error('debug halt before access-key-limit-update sendTransactionSync')
+                                }
+
+                                if (limitUpdateCalls.length > 0) {
+                                    currentStage = 'access-key-limit-update'
+                                    context.dispatchTransactionEvent({
+                                        type: 'stage',
+                                        stage: currentStage,
+                                        statusText: 'Updating access key limit...',
+                                    })
+                                    assertExecutionConnectionStillValid(
+                                        context.runWalletAddress,
+                                        context.chain.id,
+                                    )
+                                    console.info('[ExecuteWizardModal2][debug][access-key-limit-update][planned]', {
+                                        runId: context.runId,
+                                        runTokenAddress: context.runTokenAddress,
+                                        effectiveFeeTokenAddress: context.effectiveFeeTokenAddress,
+                                        accessKeyTokenAmountRaw: context.accessKeyTokenAmountRaw.toString(),
+                                        accessKeyFeeTokenAmountRaw: context.accessKeyFeeTokenAmountRaw?.toString() ?? null,
+                                        limitUpdateCalls: limitUpdateCalls.map((call) => ({
+                                            token: call.token,
+                                            amount: call.amount.toString(),
+                                        })),
+                                    })
+
+                                    for (const limitUpdate of limitUpdateCalls) {
+                                        const updateLimitData = encodeFunctionData({
+                                            abi: Abis.accountKeychain,
+                                            functionName: 'updateSpendingLimit',
+                                            args: [
+                                                resolvedAccessKeyRecord.accessKeyAddress as Address,
+                                                limitUpdate.token,
+                                                limitUpdate.amount,
+                                            ],
+                                        })
+                                        await sendTransactionSyncRef.current({
+                                            calls: [{ to: ACCOUNT_KEYCHAIN_PRECOMPILE, data: updateLimitData }],
+                                            feeToken: context.effectiveFeeTokenAddress,
+                                        } as never)
+                                    }
+                                    await new Promise((resolve) => setTimeout(resolve, 2000))
+                                    setAccessKeyRemainingLimitRaw(context.accessKeyTokenAmountRaw)
+                                }
                             }
 
                             if (context.isNewAccessKey) {
@@ -1401,12 +1476,28 @@ export function ExecuteWizardModal({
                                         1,
                                         accessKeyExpiry,
                                         true,
-                                        [{
-                                            token: context.runTokenAddress as Address,
-                                            amount: context.accessKeyTokenAmountRaw,
-                                        }],
+                                        [
+                                            {
+                                                token: context.runTokenAddress as Address,
+                                                amount: context.accessKeyTokenAmountRaw,
+                                            },
+                                            ...(context.accessKeyFeeTokenAmountRaw !== null && context.accessKeyFeeTokenAmountRaw > BigInt(0)
+                                                ? [{
+                                                    token: context.effectiveFeeTokenAddress as Address,
+                                                    amount: context.accessKeyFeeTokenAmountRaw,
+                                                }]
+                                                : []),
+                                        ],
                                     ],
                                 })
+                                console.info('[ExecuteWizardModal][debug][access-key-authorize][planned]', {
+                                    runId: context.runId,
+                                    runTokenAddress: context.runTokenAddress,
+                                    effectiveFeeTokenAddress: context.effectiveFeeTokenAddress,
+                                    accessKeyTokenAmountRaw: context.accessKeyTokenAmountRaw.toString(),
+                                    accessKeyFeeTokenAmountRaw: context.accessKeyFeeTokenAmountRaw?.toString() ?? null,
+                                })
+                                throw new Error('debug halt before access-key-authorize sendTransactionSync')
                                 assertExecutionConnectionStillValid(
                                     context.runWalletAddress,
                                     context.chain.id,
@@ -1655,7 +1746,10 @@ export function ExecuteWizardModal({
                                         if (preparedRequest.gas == null || preparedRequest.maxFeePerGas == null) {
                                             throw new Error('prepared transaction missing gas or fee fields')
                                         }
-                                        return currentAccessKeyAccount.signTransaction(preparedRequest)
+                                        return currentAccessKeyAccount.signTransaction({
+                                            ...preparedRequest,
+                                            gas: (preparedRequest.gas * BigInt(3) + BigInt(1)) / BigInt(2),
+                                        })
                                     })
                                     .catch((error: unknown) => {
                                         throw createTransactionStageFailure('sign', error, state.txSequence)
@@ -1667,6 +1761,7 @@ export function ExecuteWizardModal({
                                             stage: 'broadcast',
                                             statusText: `Processing tx ${broadcastedSequencesRef.current.size + 1} of ${state.totalCount}`,
                                         })
+
                                         return state.publicClient.sendRawTransaction({
                                             serializedTransaction: serializedTransaction as Hex,
                                         })
@@ -1906,8 +2001,18 @@ export function ExecuteWizardModal({
                                             directState.txSequence,
                                         )
                                     })
+                                    if (preparedRequest.gas == null || preparedRequest.maxFeePerGas == null) {
+                                        throw createTransactionStageFailure(
+                                            'sign',
+                                            new Error('prepared transaction missing gas or fee fields'),
+                                            directState.txSequence,
+                                        )
+                                    }
                                     const serializedTransaction = await currentAccessKeyAccount
-                                        .signTransaction(preparedRequest)
+                                        .signTransaction({
+                                            ...preparedRequest,
+                                            gas: (preparedRequest.gas * BigInt(3) + BigInt(1)) / BigInt(2),
+                                        })
                                         .catch((error: unknown) => {
                                             throw createTransactionStageFailure(
                                                 'sign',

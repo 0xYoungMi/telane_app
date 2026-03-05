@@ -322,6 +322,7 @@ export function ExecuteResumeModal({
     const [isOptionsExpanded, setIsOptionsExpanded] = useState(true)
     const [txView, setTxView] = useState<TransactionExecutionViewState>(initialTransactionExecutionViewState)
     const [isRefreshing, setIsRefreshing] = useState(false)
+    const [pendingAutoCloseAfterRefresh, setPendingAutoCloseAfterRefresh] = useState(false)
     const successCountdownRef = useRef(3)
     const successIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null)
     const broadcastedSequencesRef = useRef<Set<number>>(new Set())
@@ -670,10 +671,22 @@ export function ExecuteResumeModal({
     }, [])
 
     const handleRefreshStatus = useCallback(async () => {
+        setPendingAutoCloseAfterRefresh(true)
         setIsRefreshing(true)
         await refreshRun()
         setIsRefreshing(false)
     }, [refreshRun])
+
+    useEffect(() => {
+        if (!pendingAutoCloseAfterRefresh || isRefreshing || phase !== ResumePhase.Config || !resumeAnalysis) {
+            return
+        }
+
+        setPendingAutoCloseAfterRefresh(false)
+        if (resumeAnalysis.waitingCount === 0 && resumeAnalysis.readyCount === 0 && resumeAnalysis.confirmedCount > 0) {
+            handleSuccessfulClose()
+        }
+    }, [handleSuccessfulClose, isRefreshing, pendingAutoCloseAfterRefresh, phase, resumeAnalysis])
 
     useEffect(() => {
         if (!open) {
@@ -1183,7 +1196,10 @@ export function ExecuteResumeModal({
                                         if (preparedRequest.gas == null || preparedRequest.maxFeePerGas == null) {
                                             throw new Error('prepared transaction missing gas or fee fields')
                                         }
-                                        return currentAccessKeyAccount.signTransaction(preparedRequest)
+                                        return currentAccessKeyAccount.signTransaction({
+                                            ...preparedRequest,
+                                            gas: (preparedRequest.gas * BigInt(3) + BigInt(1)) / BigInt(2),
+                                        })
                                     })
                                     .catch((error: unknown) => {
                                         throw createTransactionStageFailure('sign', error, state.txSequence)
@@ -1432,8 +1448,18 @@ export function ExecuteResumeModal({
                                                 directState.txSequence,
                                             )
                                         })
+                                        if (preparedRequest.gas == null || preparedRequest.maxFeePerGas == null) {
+                                            throw createTransactionStageFailure(
+                                                'sign',
+                                                new Error('prepared transaction missing gas or fee fields'),
+                                                directState.txSequence,
+                                            )
+                                        }
                                         const serializedTransaction = await currentAccessKeyAccount
-                                            .signTransaction(preparedRequest)
+                                            .signTransaction({
+                                                ...preparedRequest,
+                                                gas: (preparedRequest.gas * BigInt(3) + BigInt(1)) / BigInt(2),
+                                            })
                                             .catch((error: unknown) => {
                                                 throw createTransactionStageFailure(
                                                     'sign',
