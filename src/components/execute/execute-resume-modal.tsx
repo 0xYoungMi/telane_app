@@ -11,11 +11,12 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription, CardFooter }
 import { Button } from "@/components/ui/button"
 import { Switch } from "@/components/ui/switch"
 import { Loader2, ChevronDown, ChevronRight } from "lucide-react"
-import { Address, Hex, createPublicClient, encodeFunctionData, http } from "viem"
+import { Address, Hex, createPublicClient, encodeFunctionData, http, toHex } from "viem"
 import { prepareTransactionRequest } from "viem/actions"
 import { Abis, Account, Actions, WebCryptoP256 } from "viem/tempo"
 import { useConnection, useSendTransactionSync, useWalletClient } from "wagmi"
 import { Item, submitScheduledTxRequests, submitTxs } from "@/lib/api/runs"
+import type { Run } from "@/lib/api/runs"
 import { buildTransferWithMemoCall, getRunSequenceNonceKey, RESERVED_NONCE_KEYS_PER_RUN } from "@/lib/chain/tempo"
 import { getLatestAccessKeyByAccountAddress, type StoredAccessKeyPair } from "@/lib/access-key-storage"
 import { useSupportedTokensStore } from "@/stores/use-supported-tokens-store"
@@ -286,6 +287,7 @@ export type ExecuteResumeModalProps = {
     }>
     items: Item[]
     refreshRun: () => Promise<void>
+    patchRun: (run: Run) => void
 }
 
 export function ExecuteResumeModal({
@@ -301,6 +303,7 @@ export function ExecuteResumeModal({
     runTransactionSnapshots,
     items,
     refreshRun,
+    patchRun,
 }: ExecuteResumeModalProps) {
     const { billingSnapshot } = useBillingStore()
     const { supportedTokens } = useSupportedTokensStore()
@@ -326,14 +329,17 @@ export function ExecuteResumeModal({
     const [txView, setTxView] = useState<TransactionExecutionViewState>(initialTransactionExecutionViewState)
     const [isRefreshing, setIsRefreshing] = useState(false)
     const [pendingAutoCloseAfterRefresh, setPendingAutoCloseAfterRefresh] = useState(false)
-    const successCountdownRef = useRef(3)
-    const successIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null)
+    const finalizingLockTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+    const autoCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+    const [isFinalizing, setIsFinalizing] = useState(false)
+    const [isCloseEnabled, setIsCloseEnabled] = useState(false)
     const broadcastedSequencesRef = useRef<Set<number>>(new Set())
     const failedSequencesRef = useRef<Set<number>>(new Set())
     const processTransactionsSubjectRef = useRef(new Subject<void>())
     const processTransactionsSubscriptionRef = useRef<Subscription | null>(null)
     const wizardContextRef = useRef<WizardContext | null>(null)
     const computeResumeAnalysisRef = useRef<() => ResumeAnalysis | null>(() => null)
+    const patchRunRef = useRef(patchRun)
     const formatTransactionStageErrorRef = useRef<(stage: TransactionExecutionStage, error: unknown) => string>(
         (_stage, error) => (error instanceof Error ? error.message : 'Please retry.'),
     )
@@ -571,10 +577,16 @@ export function ExecuteResumeModal({
     }, [getDisplayErrorMessage])
 
     const canCloseModal = useMemo(
-        () => txView.status !== ExecutionStepStatus.active && !isRefreshing,
-        [txView.status, isRefreshing],
+        () => {
+            if (txView.status === ExecutionStepStatus.active || isRefreshing) {
+                return false
+            }
+            return !isFinalizing || isCloseEnabled
+        },
+        [isCloseEnabled, isFinalizing, isRefreshing, txView.status],
     )
     const allSuccess = txView.status === ExecutionStepStatus.success
+    patchRunRef.current = patchRun
 
     const assertExecutionConnectionStillValid = (
         expectedRunWalletAddress: Address,
@@ -603,10 +615,46 @@ export function ExecuteResumeModal({
         return new Date(value * 1000).toLocaleString()
     }, [])
 
+    const clearFinalizingTimers = useCallback(() => {
+        if (finalizingLockTimerRef.current) {
+            clearTimeout(finalizingLockTimerRef.current)
+            finalizingLockTimerRef.current = null
+        }
+        if (autoCloseTimerRef.current) {
+            clearTimeout(autoCloseTimerRef.current)
+            autoCloseTimerRef.current = null
+        }
+    }, [])
+
     const handleSuccessfulClose = useCallback(() => {
+        clearFinalizingTimers()
+        setIsFinalizing(false)
+        setIsCloseEnabled(false)
         void refreshRun()
         onOpenChange(false)
-    }, [onOpenChange, refreshRun])
+    }, [clearFinalizingTimers, onOpenChange, refreshRun])
+
+    const beginFinalizingCloseWindow = useCallback(() => {
+        clearFinalizingTimers()
+        setIsFinalizing(true)
+        setIsCloseEnabled(false)
+
+        finalizingLockTimerRef.current = setTimeout(() => {
+            setIsCloseEnabled(true)
+            setTxView((current) => ({
+                ...current,
+                statusText: current.mode === 'scheduled'
+                    ? 'All scheduled transactions submitted successfully.'
+                    : 'All transactions broadcasted successfully.',
+            }))
+            finalizingLockTimerRef.current = null
+        }, 3000)
+
+        autoCloseTimerRef.current = setTimeout(() => {
+            autoCloseTimerRef.current = null
+            void handleSuccessfulClose()
+        }, 6000)
+    }, [clearFinalizingTimers, handleSuccessfulClose])
 
     const handleDialogOpenChange = useCallback((nextOpen: boolean) => {
         if (nextOpen) {
@@ -623,7 +671,8 @@ export function ExecuteResumeModal({
         void (async () => {
             for (let attempt = 0; attempt < 3; attempt += 1) {
                 try {
-                    await submitTxs(runId, { entries })
+                    const nextRun = await submitTxs(runId, { entries })
+                    patchRunRef.current(nextRun)
                     return
                 } catch (error) {
                     if (attempt === 2) {
@@ -703,44 +752,27 @@ export function ExecuteResumeModal({
         broadcastedSequencesRef.current = new Set()
         failedSequencesRef.current = new Set()
         setTxView(initialTransactionExecutionViewState)
-        successCountdownRef.current = 3
-
-        if (successIntervalRef.current) {
-            clearInterval(successIntervalRef.current)
-            successIntervalRef.current = null
-        }
-    }, [open, runId])
+        clearFinalizingTimers()
+        setIsFinalizing(false)
+        setIsCloseEnabled(false)
+    }, [clearFinalizingTimers, open, runId])
 
     useEffect(() => {
         if (!open || !allSuccess) {
             return
         }
-
-        if (successIntervalRef.current) {
-            clearInterval(successIntervalRef.current)
-        }
-
-        setTimeout(() => {
-            successCountdownRef.current = 3
-            successIntervalRef.current = setInterval(() => {
-                successCountdownRef.current -= 1
-                if (successCountdownRef.current <= 0) {
-                    if (successIntervalRef.current) {
-                        clearInterval(successIntervalRef.current)
-                        successIntervalRef.current = null
-                    }
-                    void handleSuccessfulClose()
-                }
-            }, 1000)
-        }, 0)
+        beginFinalizingCloseWindow()
 
         return () => {
-            if (successIntervalRef.current) {
-                clearInterval(successIntervalRef.current)
-                successIntervalRef.current = null
-            }
+            clearFinalizingTimers()
         }
-    }, [allSuccess, handleSuccessfulClose, open])
+    }, [allSuccess, beginFinalizingCloseWindow, clearFinalizingTimers, open])
+
+    useEffect(() => {
+        return () => {
+            clearFinalizingTimers()
+        }
+    }, [clearFinalizingTimers])
 
     useEffect(() => {
         let accessKeyRecord: StoredAccessKeyPair | null = null
@@ -814,9 +846,7 @@ export function ExecuteResumeModal({
                     })
                     context.dispatchTransactionEvent({
                         type: 'success',
-                        statusText: shouldResumeViaScheduledSubmit
-                            ? 'All scheduled transactions submitted successfully.'
-                            : 'All transactions broadcasted successfully.',
+                        statusText: 'Finalizing...',
                     })
                     return of(null)
                 }
@@ -997,7 +1027,7 @@ export function ExecuteResumeModal({
                                 amount: item.amount!,
                                 memo: (
                                     rawState.context.canUseCustomMetadataCapability && item.reference
-                                        ? item.reference
+                                        ? toHex(item.reference, { size: 32 })
                                         : item.memo
                                 )! as Hex,
                             }))
@@ -1350,10 +1380,11 @@ export function ExecuteResumeModal({
                                     throw createTransactionStageFailure('scheduled-submit', error)
                                 }),
                             ).pipe(
-                                tap(() => {
+                                tap((nextRun) => {
+                                    patchRunRef.current(nextRun)
                                     state.context.dispatchTransactionEvent({
                                         type: 'success',
-                                        statusText: 'All scheduled transactions submitted successfully.',
+                                        statusText: 'Finalizing...',
                                     })
                                 }),
                             )
@@ -1418,7 +1449,7 @@ export function ExecuteResumeModal({
 
                                 state.context.dispatchTransactionEvent({
                                     type: 'success',
-                                    statusText: 'All transactions broadcasted successfully.',
+                                    statusText: 'Finalizing...',
                                 })
                                 return settledResults
                             }
@@ -1528,7 +1559,7 @@ export function ExecuteResumeModal({
 
                         state.context.dispatchTransactionEvent({
                             type: 'success',
-                            statusText: 'All transactions broadcasted successfully.',
+                            statusText: 'Finalizing...',
                         })
                         return of(results)
                     }),

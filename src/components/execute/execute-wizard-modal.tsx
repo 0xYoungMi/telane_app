@@ -15,10 +15,11 @@ import { Switch } from "@/components/ui/switch"
 import { Input } from "@/components/ui/input"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Loader2, ChevronRight, ChevronDown, ChevronsUpDown, Check } from "lucide-react"
-import { Address, Hex, createPublicClient, encodeFunctionData, http, maxUint256 } from "viem"
+import { Address, Hex, createPublicClient, encodeFunctionData, http, maxUint256, toHex } from "viem"
 import { Abis, Account, Actions, WebCryptoP256 } from "viem/tempo"
 import { useConnection, useSendTransactionSync, useWalletClient } from "wagmi"
 import { executeRun, Item, PayrollRunStatus, submitScheduledTxRequests, submitTxs } from "@/lib/api/runs"
+import type { Run } from "@/lib/api/runs"
 import { buildTransferWithMemoCall, getRunSequenceNonceKey, RESERVED_NONCE_KEYS_PER_RUN } from "@/lib/chain/tempo"
 import {
     deleteAccessKeyPairFromIndexedDb,
@@ -337,6 +338,7 @@ export type ExecuteWizardModalProps = {
     runTokenDecimals: number
     items: Item[]
     refreshRun: () => Promise<void>
+    patchRun: (run: Run) => void
 }
 
 
@@ -352,6 +354,7 @@ export function ExecuteWizardModal({
     runTokenDecimals,
     items,
     refreshRun,
+    patchRun,
 }: ExecuteWizardModalProps) {
     const { billingSnapshot } = useBillingStore()
     const { supportedTokens } = useSupportedTokensStore()
@@ -416,8 +419,10 @@ export function ExecuteWizardModal({
     const [isOptionsExpanded, setIsOptionsExpanded] = useState(true)
     const broadcastedSequencesRef = useRef<Set<number>>(new Set())
     const failedSequencesRef = useRef<Set<number>>(new Set())
-    const successCountdownRef = useRef(3)
-    const successIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null)
+    const finalizingLockTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+    const autoCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+    const [isFinalizing, setIsFinalizing] = useState(false)
+    const [isCloseEnabled, setIsCloseEnabled] = useState(false)
     const [showSendConfirm, setShowSendConfirm] = useState(false)
     const hasInitializedFreshRef = useRef(false)
     const activeAccessKeyRecordRef = useRef<StoredAccessKeyPair | null>(null)
@@ -427,6 +432,7 @@ export function ExecuteWizardModal({
     const processTransactionsSubjectRef = useRef(new Subject<void>())
     const executeRunSubscriptionRef = useRef<Subscription | null>(null)
     const processTransactionsSubscriptionRef = useRef<Subscription | null>(null)
+    const patchRunRef = useRef(patchRun)
     const formatTransactionStageErrorRef = useRef<(stage: TransactionExecutionStage, error: unknown) => string>(
         (_stage, error) => (error instanceof Error ? error.message : 'Please retry.'),
     )
@@ -444,6 +450,7 @@ export function ExecuteWizardModal({
     const processingBroadcastedCount = executionViewState.txView.broadcastedCount
     const processingFailedCount = executionViewState.txView.failedCount
     const executingTransactionErrorMessage = executionViewState.txView.errorMessage
+    patchRunRef.current = patchRun
 
     const assertExecutionConnectionStillValid = (
         expectedRunWalletAddress: Address,
@@ -608,11 +615,17 @@ export function ExecuteWizardModal({
             executingTransactionStatus,
         ].includes(ExecutionStepStatus.active)
 
-        return !isAnyStepActive && !isRefreshing
+        if (isAnyStepActive || isRefreshing) {
+            return false
+        }
+
+        return !isFinalizing || isCloseEnabled
     }, [
         executingRunStatus,
         executingTransactionStatus,
-        isRefreshing
+        isRefreshing,
+        isCloseEnabled,
+        isFinalizing,
     ])
 
     const formatUnixSecondsForInput = useCallback((seconds: bigint) => {
@@ -783,10 +796,49 @@ export function ExecuteWizardModal({
         runTokenAddress,
     ])
 
+    const clearFinalizingTimers = useCallback(() => {
+        if (finalizingLockTimerRef.current) {
+            clearTimeout(finalizingLockTimerRef.current)
+            finalizingLockTimerRef.current = null
+        }
+        if (autoCloseTimerRef.current) {
+            clearTimeout(autoCloseTimerRef.current)
+            autoCloseTimerRef.current = null
+        }
+    }, [])
+
     const handleSuccessfulClose = useCallback(() => {
+        clearFinalizingTimers()
+        setIsFinalizing(false)
+        setIsCloseEnabled(false)
         void refreshRun()
         onOpenChange(false)
-    }, [onOpenChange, refreshRun])
+    }, [clearFinalizingTimers, onOpenChange, refreshRun])
+
+    const beginFinalizingCloseWindow = useCallback(() => {
+        clearFinalizingTimers()
+        setIsFinalizing(true)
+        setIsCloseEnabled(false)
+
+        finalizingLockTimerRef.current = setTimeout(() => {
+            setIsCloseEnabled(true)
+            setExecutionViewState((current) => ({
+                ...current,
+                txView: {
+                    ...current.txView,
+                    statusText: current.txView.mode === 'scheduled'
+                        ? 'All scheduled transactions submitted successfully.'
+                        : 'All transactions broadcasted successfully.',
+                },
+            }))
+            finalizingLockTimerRef.current = null
+        }, 3000)
+
+        autoCloseTimerRef.current = setTimeout(() => {
+            autoCloseTimerRef.current = null
+            void handleSuccessfulClose()
+        }, 6000)
+    }, [clearFinalizingTimers, handleSuccessfulClose])
 
     const handleDialogOpenChange = useCallback((nextOpen: boolean) => {
         if (nextOpen) {
@@ -803,7 +855,8 @@ export function ExecuteWizardModal({
         void (async () => {
             for (let attempt = 0; attempt < 3; attempt += 1) {
                 try {
-                    await submitTxs(runId, { entries })
+                    const nextRun = await submitTxs(runId, { entries })
+                    patchRunRef.current(nextRun)
                     return
                 } catch (error) {
                     if (attempt === 2) {
@@ -1349,9 +1402,7 @@ export function ExecuteWizardModal({
                     })
                     context.dispatchTransactionEvent({
                         type: 'success',
-                        statusText: context.scheduled
-                            ? 'All scheduled transactions submitted successfully.'
-                            : 'All transactions broadcasted successfully.',
+                        statusText: 'Finalizing...',
                     })
                     return of(null)
                 }
@@ -1578,7 +1629,7 @@ export function ExecuteWizardModal({
                                 amount: item.amount!,
                                 memo: (
                                     rawState.context.canUseCustomMetadataCapability && item.reference
-                                        ? item.reference
+                                        ? toHex(item.reference, { size: 32 })
                                         : item.memo
                                 )! as Hex,
                             }))
@@ -1930,10 +1981,11 @@ export function ExecuteWizardModal({
                                     throw createTransactionStageFailure('scheduled-submit', error)
                                 })
                             ).pipe(
-                                tap(() => {
+                                tap((nextRun) => {
+                                    patchRunRef.current(nextRun)
                                     state.context.dispatchTransactionEvent({
                                         type: 'success',
-                                        statusText: 'All scheduled transactions submitted successfully.',
+                                        statusText: 'Finalizing...',
                                     })
                                 }),
                             )
@@ -1998,7 +2050,7 @@ export function ExecuteWizardModal({
 
                                 state.context.dispatchTransactionEvent({
                                     type: 'success',
-                                    statusText: 'All transactions broadcasted successfully.',
+                                    statusText: 'Finalizing...',
                                 })
                                 return settledResults
                             }
@@ -2108,7 +2160,7 @@ export function ExecuteWizardModal({
 
                         state.context.dispatchTransactionEvent({
                             type: 'success',
-                            statusText: 'All transactions broadcasted successfully.',
+                            statusText: 'Finalizing...',
                         })
                         return of(results)
                     }),
@@ -2179,40 +2231,28 @@ export function ExecuteWizardModal({
             broadcastedSequencesRef.current = new Set()
             failedSequencesRef.current = new Set()
             setShowSendConfirm(false)
-            successCountdownRef.current = 3
+            clearFinalizingTimers()
+            setIsFinalizing(false)
+            setIsCloseEnabled(false)
         }, 0)
-    }, [defaultFeeTokenAddress, normalizedRunTokenAddress, open, runFeeTokenAddress, runStatus])
+    }, [clearFinalizingTimers, defaultFeeTokenAddress, normalizedRunTokenAddress, open, runFeeTokenAddress, runStatus])
 
     useEffect(() => {
         if (!open || !allSuccess) {
             return
         }
-
-        if (successIntervalRef.current) {
-            clearInterval(successIntervalRef.current)
-        }
-
-        setTimeout(() => {
-            successCountdownRef.current = 3
-            successIntervalRef.current = setInterval(() => {
-                successCountdownRef.current -= 1
-                if (successCountdownRef.current <= 0) {
-                    if (successIntervalRef.current) {
-                        clearInterval(successIntervalRef.current)
-                        successIntervalRef.current = null
-                    }
-                    void handleSuccessfulClose()
-                }
-            }, 1000)
-        }, 0)
+        beginFinalizingCloseWindow()
 
         return () => {
-            if (successIntervalRef.current) {
-                clearInterval(successIntervalRef.current)
-                successIntervalRef.current = null
-            }
+            clearFinalizingTimers()
         }
-    }, [allSuccess, handleSuccessfulClose, open])
+    }, [allSuccess, beginFinalizingCloseWindow, clearFinalizingTimers, open])
+
+    useEffect(() => {
+        return () => {
+            clearFinalizingTimers()
+        }
+    }, [clearFinalizingTimers])
 
     const renderExecutionOptions = (readOnly: boolean, showHeader: boolean) => (
         <div>

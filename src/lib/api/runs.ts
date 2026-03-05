@@ -208,6 +208,10 @@ export async function cancelExecute(runId: string): Promise<Run> {
     return apiClient.post<Run>(`/runs/${runId}/execute/cancel`)
 }
 
+export async function retryTimeout(runId: string): Promise<Run> {
+    return apiClient.post<Run>(`/runs/${runId}/retry-timeout`)
+}
+
 export async function submitTxs(runId: string, payload: SubmitTxsPayload): Promise<Run> {
     return apiClient.post<Run>(`/runs/${runId}/submit-txs`, payload)
 }
@@ -215,7 +219,7 @@ export async function submitTxs(runId: string, payload: SubmitTxsPayload): Promi
 export async function submitScheduledTxRequests(
     runId: string,
     payload: SubmitScheduledTxRequestsPayload,
-): Promise<{ ok: true; runId: string; concurrent: boolean; count: number }> {
+): Promise<Run> {
     return apiClient.post(`/runs/${runId}/submit-scheduled-txs`, payload)
 }
 

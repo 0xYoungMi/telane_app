@@ -17,6 +17,7 @@ import {
     updateItem,
     deleteItem,
     cancelExecute,
+    retryTimeout,
     cancelRunReady,
     submitReinspect,
     clearDraftItems,
@@ -71,6 +72,7 @@ export default function RunDetailPage() {
     const [isExecuteWizardOpen, setIsExecuteWizardOpen] = useState(false)
     const [isResumeModalOpen, setIsResumeModalOpen] = useState(false)
     const [isCancelingExecution, setIsCancelingExecution] = useState(false)
+    const [isRestartingTimeout, setIsRestartingTimeout] = useState(false)
     // const [pendingTxHash, setPendingTxHash] = useState<string | null>(null)
     const [isRefreshing, setIsRefreshing] = useState(false)
     const [isExecutionRefreshing, setIsExecutionRefreshing] = useState(false)
@@ -124,6 +126,33 @@ export default function RunDetailPage() {
         || run?.status === PayrollRunStatus.PARTIAL_FAILED
         || run?.status === PayrollRunStatus.FAILED
     const hasEverSubmitted = timelineLogs.some((log) => log.toStatus === PayrollRunStatus.SUBMITTED)
+    const hasAnyChainTx = (run?.transactionSnapshots ?? []).some((snapshot) => (
+        snapshot.txHash !== null || snapshot.status !== null
+    ))
+    const hasTimeoutRetryLog = timelineLogs.some((log) => {
+        if (typeof log.type === 'string' && log.type.toLowerCase() === 'timeout_retry') {
+            return true
+        }
+        const source = (log.metadata as Record<string, unknown> | undefined)?.source
+        return typeof source === 'string' && source.toLowerCase() === 'timeout_retry'
+    })
+    const runFailureReason = (() => {
+        const metadata = (run?.metadata ?? {}) as Record<string, unknown>
+        const failedLog = [...timelineLogs]
+            .reverse()
+            .find((log) => log.toStatus === PayrollRunStatus.FAILED)
+        const failedLogMetadata = (failedLog?.metadata ?? {}) as Record<string, unknown>
+        const candidates: unknown[] = [
+            (run as (Run & { failureReason?: unknown }) | null)?.failureReason,
+            metadata.failureReason,
+            metadata.executionFailureReason,
+            metadata.executeFailureReason,
+            failedLogMetadata.failureReason,
+            failedLogMetadata.reason,
+        ]
+        const matched = candidates.find((value) => typeof value === 'string' && value.length > 0)
+        return typeof matched === 'string' ? matched : null
+    })()
     const isExecutionInProgress = isPreparingExecution || isExecuteWizardOpen || isResumeModalOpen
     const isItemMutating = isSubmittingAdd || isSubmittingEdit || removingItemId !== null
     const executionWalletAddress = ((run?.walletAddress as Address | null) ?? (isConnected && address ? (address as Address) : null))
@@ -168,8 +197,13 @@ export default function RunDetailPage() {
         run?.status === PayrollRunStatus.EXECUTING
         || run?.status === PayrollRunStatus.SUBMITTED
         || run?.status === PayrollRunStatus.PARTIAL_FAILED
-        || run?.status === PayrollRunStatus.FAILED
+        || (run?.status === PayrollRunStatus.FAILED && hasAnyChainTx)
     ) && canExecuteRun
+    const canRestart = run?.status === PayrollRunStatus.FAILED
+        && runFailureReason === 'executing_timeout'
+        && !hasAnyChainTx
+        && !hasTimeoutRetryLog
+        && canExecuteRun
     const canCancel = run?.status === PayrollRunStatus.EXECUTING && !hasEverSubmitted && canExecuteRun
     const canReinspect = run?.status === PayrollRunStatus.FAILED && hasEverSubmitted && canExecuteRun
     const maxItemsPerRun = billingSnapshot?.capabilities?.["quota:max_items_per_run"]
@@ -479,6 +513,22 @@ export default function RunDetailPage() {
         }
     }, [runId])
 
+    const patchRun = useCallback((nextRun: Run) => {
+        setRun((current) => {
+            if (!current) {
+                return nextRun
+            }
+
+            const currentUpdatedAt = Date.parse(current.updatedAt ?? "")
+            const nextUpdatedAt = Date.parse(nextRun.updatedAt ?? "")
+            if (!Number.isFinite(currentUpdatedAt) || !Number.isFinite(nextUpdatedAt)) {
+                return nextRun
+            }
+
+            return nextUpdatedAt >= currentUpdatedAt ? nextRun : current
+        })
+    }, [])
+
     // TODO: Add user-facing feedback (toast/banner) for reinspect trigger result and pending reconciliation state
     const handleReinspectRun = async () => {
         if (!runId || isReinspecting) return
@@ -726,6 +776,31 @@ export default function RunDetailPage() {
             console.error('Failed to cancel execution:', error)
         } finally {
             setIsCancelingExecution(false)
+        }
+    }
+
+    const handleRestartTimeout = async () => {
+        if (!runId || !canRestart || isRestartingTimeout) return
+
+        setIsRestartingTimeout(true)
+        try {
+            const updatedRun = await retryTimeout(runId)
+            setRun(updatedRun)
+            await refreshRunExecutionData()
+            pushToast({
+                tone: "success",
+                title: "Run restarted",
+                description: "Execution timeout has been reset to ready.",
+            })
+        } catch (error) {
+            console.error('Failed to restart timed-out run:', error)
+            pushToast({
+                tone: "error",
+                title: "Restart failed",
+                description: getItemMutationErrorMessage(error, "Please retry."),
+            })
+        } finally {
+            setIsRestartingTimeout(false)
         }
     }
 
@@ -1035,6 +1110,24 @@ export default function RunDetailPage() {
                                             )}
                                         </Button>
                                     </>
+                                )}
+                                {canRestart && (
+                                    <Button
+                                        variant="default"
+                                        onClick={handleRestartTimeout}
+                                        disabled={isRestartingTimeout || isPreparingExecution}
+                                        title="Reset timeout failure and move run back to ready"
+                                        className="tempo-btn-primary cursor-pointer"
+                                    >
+                                        {isRestartingTimeout ? (
+                                            <>
+                                                <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                                                Restarting...
+                                            </>
+                                        ) : (
+                                            "Restart"
+                                        )}
+                                    </Button>
                                 )}
                             </div>
                         </div>
@@ -1519,6 +1612,7 @@ export default function RunDetailPage() {
                 runTokenDecimals={run?.tokenDecimals ?? 6}
                 items={executionItems.length > 0 ? executionItems : items}
                 refreshRun={refreshRunExecutionData}
+                patchRun={patchRun}
             />
             <ExecuteResumeModal
                 open={isResumeModalOpen && !!executionWalletAddress}
@@ -1536,6 +1630,7 @@ export default function RunDetailPage() {
                 runTransactionSnapshots={run?.transactionSnapshots}
                 items={executionItems.length > 0 ? executionItems : items}
                 refreshRun={refreshRunExecutionData}
+                patchRun={patchRun}
             />
 
         </Layout>
