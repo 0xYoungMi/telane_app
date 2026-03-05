@@ -155,6 +155,7 @@ type WizardContext = {
     validAfter?: number
     validBefore?: number
     useConcurrentTx: boolean
+    canUseCustomMetadataCapability: boolean
     dispatchTransactionEvent: (event: TransactionExecutionEvent) => void
     submitBroadcastedTxsInBackground: (entries: { txSequence: number; txHash: string }[]) => void
 }
@@ -389,6 +390,7 @@ export function ExecuteWizardModal({
     const canUseScheduledTxCapability = Boolean(billingSnapshot?.capabilities?.["advanced:scheduled_tx"])
     const canUseConcurrentTxCapability = Boolean(billingSnapshot?.capabilities?.["advanced:concurrent_tx"])
     const canUseCustomFeeTokenCapability = Boolean(billingSnapshot?.capabilities?.["advanced:fee_token"])
+    const canUseCustomMetadataCapability = Boolean(billingSnapshot?.capabilities?.["advanced:custom_metadata"])
     const canUseAccessKeyCapability = Boolean(billingSnapshot?.capabilities?.["advanced:access_keys"])
     const [useScheduledTx, setUseScheduledTx] = useState(false)
     const [scheduledValidAfterInput, setScheduledValidAfterInput] = useState("")
@@ -1030,6 +1032,7 @@ export function ExecuteWizardModal({
         validAfter,
         validBefore,
         useConcurrentTx,
+        canUseCustomMetadataCapability,
         dispatchTransactionEvent,
         submitBroadcastedTxsInBackground,
     }
@@ -1573,7 +1576,11 @@ export function ExecuteWizardModal({
                                 tokenAddress: rawState.context.runTokenAddress as Address,
                                 to: item.payeeAddress as Address,
                                 amount: item.amount!,
-                                memo: item.memo! as Hex,
+                                memo: (
+                                    rawState.context.canUseCustomMetadataCapability && item.reference
+                                        ? item.reference
+                                        : item.memo
+                                )! as Hex,
                             }))
                             .map((call) =>
                                 buildTransferWithMemoCall(rawState.context.runTokenAddress as Address, call),

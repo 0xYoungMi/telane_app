@@ -19,6 +19,7 @@ import { Item, submitScheduledTxRequests, submitTxs } from "@/lib/api/runs"
 import { buildTransferWithMemoCall, getRunSequenceNonceKey, RESERVED_NONCE_KEYS_PER_RUN } from "@/lib/chain/tempo"
 import { getLatestAccessKeyByAccountAddress, type StoredAccessKeyPair } from "@/lib/access-key-storage"
 import { useSupportedTokensStore } from "@/stores/use-supported-tokens-store"
+import { useBillingStore } from "@/stores/use-billing-store"
 import { Subject, Subscription, from, of } from "rxjs"
 import { bufferCount, catchError, concatMap, exhaustMap, map, tap } from "rxjs/operators"
 
@@ -136,6 +137,7 @@ type WizardContext = {
     validAfter?: number
     validBefore?: number
     useConcurrentTx: boolean
+    canUseCustomMetadataCapability: boolean
     dispatchTransactionEvent: (event: TransactionExecutionEvent) => void
     refreshRun: () => Promise<void>
     submitBroadcastedTxsInBackground: (entries: { txSequence: number; txHash: string }[]) => void
@@ -300,6 +302,7 @@ export function ExecuteResumeModal({
     items,
     refreshRun,
 }: ExecuteResumeModalProps) {
+    const { billingSnapshot } = useBillingStore()
     const { supportedTokens } = useSupportedTokensStore()
     const connection = useConnection()
     const { address, chainId, chain } = connection
@@ -345,6 +348,7 @@ export function ExecuteResumeModal({
     const useConcurrentTx = metadata.concurrent?.enabled === true
     const useAccessKey = metadata.accessKey?.enabled === true
     const useCustomFeeToken = effectiveFeeTokenAddress.toLowerCase() !== normalizedRunTokenAddress.toLowerCase()
+    const canUseCustomMetadataCapability = Boolean(billingSnapshot?.capabilities?.["advanced:custom_metadata"])
     const systemSupportedFeeTokens = useMemo(
         () => supportedTokens.filter((token) => token.isSystem && token.chainId === chainId),
         [chainId, supportedTokens],
@@ -648,6 +652,7 @@ export function ExecuteResumeModal({
         validAfter: metadata.scheduled?.validAfter,
         validBefore: metadata.scheduled?.validBefore,
         useConcurrentTx,
+        canUseCustomMetadataCapability,
         dispatchTransactionEvent,
         refreshRun,
         submitBroadcastedTxsInBackground,
@@ -990,7 +995,11 @@ export function ExecuteResumeModal({
                                 tokenAddress: rawState.context.runTokenAddress as Address,
                                 to: item.payeeAddress as Address,
                                 amount: item.amount!,
-                                memo: item.memo! as Hex,
+                                memo: (
+                                    rawState.context.canUseCustomMetadataCapability && item.reference
+                                        ? item.reference
+                                        : item.memo
+                                )! as Hex,
                             }))
                             .map((call) =>
                                 buildTransferWithMemoCall(rawState.context.runTokenAddress as Address, call),
