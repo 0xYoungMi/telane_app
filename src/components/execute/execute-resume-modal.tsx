@@ -1085,7 +1085,11 @@ export function ExecuteResumeModal({
                         if (state.context.useAccessKey) {
                             const currentAccessKeyAccount = accessKeyAccount
                             if (!currentAccessKeyAccount) {
-                                throw createTransactionStageFailure('sign', new Error('access key account not available'), state.txSequence)
+                                throw createTransactionStageFailure(
+                                    'sign',
+                                    new Error('access key account not available'),
+                                    state.txSequence,
+                                )
                             }
                             return currentAccessKeyAccount
                                 .signTransaction(state.preparedSigningRequest!)
@@ -1132,17 +1136,18 @@ export function ExecuteResumeModal({
                     // 7) scheduled 缓存 signed tx；concurrent 缓存 direct payload；direct+access key 串行则本地签名后直接广播。
                     concatMap((state: SequenceFlowState) => {
                         if (shouldResumeViaScheduledSubmit) {
+                            const signedEntry: SignedEntry = {
+                                txSequence: state.txSequence,
+                                nonceKey: state.nonceKey,
+                                nonce: state.nonce!,
+                                serializedTransaction: state.serializedTransaction!,
+                            }
                             return of({
                                 context: state.context,
                                 totalCount: state.totalCount,
                                 publicClient: state.publicClient,
                                 accessKeyRecord: state.accessKeyRecord ?? null,
-                                signedEntry: {
-                                    txSequence: state.txSequence,
-                                    nonceKey: state.nonceKey,
-                                    nonce: state.nonce!,
-                                    serializedTransaction: state.serializedTransaction!,
-                                },
+                                signedEntry,
                             } satisfies BufferedExecutionResult)
                         }
 
@@ -1160,7 +1165,11 @@ export function ExecuteResumeModal({
                         if (state.context.useAccessKey) {
                             const currentAccessKeyAccount = accessKeyAccount
                             if (!currentAccessKeyAccount) {
-                                throw createTransactionStageFailure('sign', new Error('access key account not available'), state.txSequence)
+                                throw createTransactionStageFailure(
+                                    'sign',
+                                    new Error('access key account not available'),
+                                    state.txSequence,
+                                )
                             }
 
                             return from(
@@ -1234,6 +1243,13 @@ export function ExecuteResumeModal({
                         } catch (error) {
                             throw createTransactionStageFailure('broadcast', error, state.txSequence)
                         }
+
+                        console.info('[ExecuteResumeModal][direct-broadcast][start]', {
+                            runId: state.context.runId,
+                            txSequence: state.txSequence,
+                            nonce: state.prepareNonce,
+                        })
+
                         return from(
                             sendTransactionSyncRef.current({
                                 ...state.txPayloadBase,
@@ -1280,6 +1296,15 @@ export function ExecuteResumeModal({
                                 stage: 'scheduled-submit',
                                 statusText: 'Submitting to backend...',
                             })
+                            console.info('[ExecuteResumeModal][submit-scheduled-tx][start]', {
+                                runId: state.context.runId,
+                                txSequencCount: results.length
+                            })
+                            state.context.dispatchTransactionEvent({
+                                type: 'stage',
+                                stage: 'scheduled-submit',
+                                statusText: 'Submitting to backend...',
+                            })
                             return from(
                                 submitScheduledTxRequests(state.context.runId, {
                                     entries: results.map((result) => ({
@@ -1301,16 +1326,10 @@ export function ExecuteResumeModal({
                             ).pipe(
                                 tap(() => {
                                     state.context.dispatchTransactionEvent({
-                                        type: 'stage',
-                                        stage: 'scheduled-submit',
-                                        statusText: 'Submitting to backend...',
-                                    })
-                                    state.context.dispatchTransactionEvent({
                                         type: 'success',
                                         statusText: 'All scheduled transactions submitted successfully.',
                                     })
                                 }),
-                                concatMap(() => from(state.context.refreshRun())),
                             )
                         }
 
@@ -1360,8 +1379,16 @@ export function ExecuteResumeModal({
                                 if (failedSequencesRef.current.size > 0) {
                                     const firstFailure = failedEntries[0]?.reason
                                     if (isTransactionStageFailure(firstFailure)) {
-                                        throw createTransactionStageFailure(firstFailure.stage, firstFailure.error)
+                                        throw createTransactionStageFailure(
+                                            firstFailure.stage,
+                                            firstFailure.error,
+                                        )
                                     }
+                                    state.context.dispatchTransactionEvent({
+                                        type: 'stage',
+                                        stage: 'broadcast',
+                                        statusText: `${broadcastedSequencesRef.current.size} / ${state.totalCount} broadcasted`,
+                                    })
                                     throw createTransactionStageFailure(
                                         'broadcast',
                                         firstFailure ?? new Error('Some transactions failed to broadcast'),
@@ -1369,22 +1396,20 @@ export function ExecuteResumeModal({
                                 }
 
                                 state.context.dispatchTransactionEvent({
-                                    type: 'stage',
-                                    stage: 'broadcast',
-                                    statusText: `${broadcastedSequencesRef.current.size} / ${state.totalCount} broadcasted`,
-                                })
-                                state.context.dispatchTransactionEvent({
                                     type: 'success',
                                     statusText: 'All transactions broadcasted successfully.',
                                 })
-                                return state.context.refreshRun()
+                                return settledResults
                             }
 
                             // 8.1) access key 并发：先逐笔 prepare + sign，再并发广播。
                             if (state.context.useAccessKey) {
                                 const currentAccessKeyAccount = accessKeyAccount
                                 if (!currentAccessKeyAccount) {
-                                    throw createTransactionStageFailure('sign', new Error('access key account not available'))
+                                    throw createTransactionStageFailure(
+                                        'sign',
+                                        new Error('access key account not available'),
+                                    )
                                 }
 
                                 return from((async () => {

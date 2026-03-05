@@ -1668,6 +1668,13 @@ export function ExecuteWizardModal({
                         } catch (error) {
                             throw createTransactionStageFailure('broadcast', error, state.txSequence)
                         }
+
+                        console.info('[ExecuteWizardModal][direct-broadcast][start]', {
+                            runId: state.context.runId,
+                            txSequence: state.txSequence,
+                            nonce: state.prepareNonce,
+                        })
+
                         return from(
                             sendTransactionSyncRef.current({
                                 ...state.txPayloadBase,
@@ -1715,6 +1722,15 @@ export function ExecuteWizardModal({
                                 stage: 'scheduled-submit',
                                 statusText: 'Submitting to backend...',
                             })
+                            console.info('[ExecuteWizardModal][submit-scheduled-tx][start]', {
+                                runId: state.context.runId,
+                                txSequencCount: results.length
+                            })
+                            state.context.dispatchTransactionEvent({
+                                type: 'stage',
+                                stage: 'scheduled-submit',
+                                statusText: 'Submitting to backend...',
+                            })
                             return from(submitScheduledTxRequests(state.context.runId, {
                                 entries: results.map((result) => ({
                                     txSequence: result.signedEntry!.txSequence,
@@ -1733,11 +1749,6 @@ export function ExecuteWizardModal({
                                 throw createTransactionStageFailure('scheduled-submit', error)
                             })).pipe(
                                 tap(() => {
-                                    state.context.dispatchTransactionEvent({
-                                        type: 'stage',
-                                        stage: 'scheduled-submit',
-                                        statusText: 'Submitting to backend...',
-                                    })
                                     state.context.dispatchTransactionEvent({
                                         type: 'success',
                                         statusText: 'All scheduled transactions submitted successfully.',
@@ -1796,17 +1807,17 @@ export function ExecuteWizardModal({
                                             firstFailure.error,
                                         )
                                     }
+                                    state.context.dispatchTransactionEvent({
+                                        type: 'stage',
+                                        stage: 'broadcast',
+                                        statusText: `${broadcastedSequencesRef.current.size} / ${state.totalCount} broadcasted`,
+                                    })
                                     throw createTransactionStageFailure(
                                         'broadcast',
                                         firstFailure ?? new Error('Some transactions failed to broadcast'),
                                     )
                                 }
 
-                                state.context.dispatchTransactionEvent({
-                                    type: 'stage',
-                                    stage: 'broadcast',
-                                    statusText: `${broadcastedSequencesRef.current.size} / ${state.totalCount} broadcasted`,
-                                })
                                 state.context.dispatchTransactionEvent({
                                     type: 'success',
                                     statusText: 'All transactions broadcasted successfully.',
