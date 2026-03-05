@@ -406,6 +406,7 @@ export function ExecuteWizardModal({
     const [isNewAccessKey, setIsNewAccessKey] = useState(false)
     const [accessKeyOnchainExpiry, setAccessKeyOnchainExpiry] = useState<bigint | null>(null)
     const [accessKeyRemainingLimitRaw, setAccessKeyRemainingLimitRaw] = useState<bigint | null>(null)
+    const [accessKeyFeeTokenRemainingLimitRaw, setAccessKeyFeeTokenRemainingLimitRaw] = useState<bigint | null>(null)
     const [accessKeyPreparationError, setAccessKeyPreparationError] = useState<string | null>(null)
     const [isPreparingAccessKey, setIsPreparingAccessKey] = useState(false)
 
@@ -566,10 +567,17 @@ export function ExecuteWizardModal({
         ? runTokenAmountRaw + feeTokenBufferRaw
         : runTokenAmountRaw
     const accessKeyFeeTokenAmountRaw = isFeeTokenSameAsRunToken ? null : feeTokenBufferRaw
+    const needsAccessKeyFeeTokenLimitUpdate = useAccessKey
+        && !isNewAccessKey
+        && accessKeyFeeTokenAmountRaw !== null
+        && accessKeyFeeTokenRemainingLimitRaw !== null
+        && accessKeyFeeTokenRemainingLimitRaw < accessKeyFeeTokenAmountRaw
     const needsAccessKeyLimitUpdate = useAccessKey
         && !isNewAccessKey
-        && accessKeyRemainingLimitRaw !== null
-        && accessKeyRemainingLimitRaw < accessKeyTokenAmountRaw
+        && (
+            (accessKeyRemainingLimitRaw !== null && accessKeyRemainingLimitRaw < accessKeyTokenAmountRaw)
+            || needsAccessKeyFeeTokenLimitUpdate
+        )
     const allSuccess = [
         executingRunStatus,
         executingTransactionStatus,
@@ -625,6 +633,7 @@ export function ExecuteWizardModal({
         setAccessKeyExpiresAtInput("")
         setAccessKeyOnchainExpiry(null)
         setAccessKeyRemainingLimitRaw(null)
+        setAccessKeyFeeTokenRemainingLimitRaw(null)
         setAccessKeyPreparationError(null)
         return record
     }, [])
@@ -656,6 +665,7 @@ export function ExecuteWizardModal({
                     setIsNewAccessKey(false)
                     setAccessKeyOnchainExpiry(null)
                     setAccessKeyRemainingLimitRaw(null)
+                    setAccessKeyFeeTokenRemainingLimitRaw(null)
                     setAccessKeyPreparationError('Access key not found in IndexedDB')
                     return
                 }
@@ -673,7 +683,7 @@ export function ExecuteWizardModal({
                 return record
             })
 
-            const [keyInfo, remaining] = await Promise.all([
+            const [keyInfo, remaining, feeTokenRemaining] = await Promise.all([
                 publicClient.readContract({
                     address: ACCOUNT_KEYCHAIN_PRECOMPILE,
                     abi: Abis.accountKeychain,
@@ -686,6 +696,14 @@ export function ExecuteWizardModal({
                     functionName: 'getRemainingLimit',
                     args: [accountAddress, record.accessKeyAddress as Address, runTokenAddress as Address],
                 }),
+                isFeeTokenSameAsRunToken
+                    ? Promise.resolve(BigInt(0))
+                    : publicClient.readContract({
+                        address: ACCOUNT_KEYCHAIN_PRECOMPILE,
+                        abi: Abis.accountKeychain,
+                        functionName: 'getRemainingLimit',
+                        args: [accountAddress, record.accessKeyAddress as Address, effectiveFeeTokenAddress as Address],
+                    }),
             ])
 
             const parsed = keyInfo as {
@@ -703,6 +721,7 @@ export function ExecuteWizardModal({
                 setIsNewAccessKey(true)
                 setAccessKeyOnchainExpiry(null)
                 setAccessKeyRemainingLimitRaw(null)
+                setAccessKeyFeeTokenRemainingLimitRaw(null)
                 return
             }
 
@@ -715,6 +734,7 @@ export function ExecuteWizardModal({
                     setIsNewAccessKey(false)
                     setAccessKeyOnchainExpiry(null)
                     setAccessKeyRemainingLimitRaw(null)
+                    setAccessKeyFeeTokenRemainingLimitRaw(null)
                     setAccessKeyPreparationError('Current access key is no longer valid')
                     return
                 }
@@ -724,9 +744,17 @@ export function ExecuteWizardModal({
             }
 
             const remainingLimit = typeof remaining === 'bigint' ? remaining : BigInt(String(remaining))
+            const feeTokenRemainingLimit = typeof feeTokenRemaining === 'bigint'
+                ? feeTokenRemaining
+                : BigInt(String(feeTokenRemaining))
             setIsNewAccessKey(false)
             setAccessKeyOnchainExpiry(expiry)
             setAccessKeyRemainingLimitRaw(parsed.enforceLimits ? remainingLimit : maxUint256)
+            setAccessKeyFeeTokenRemainingLimitRaw(
+                isFeeTokenSameAsRunToken
+                    ? null
+                    : (parsed.enforceLimits ? feeTokenRemainingLimit : maxUint256),
+            )
             if (expiry > BigInt(0)) {
                 setAccessKeyExpiresAtInput(formatUnixSecondsForInput(expiry))
             }
@@ -740,13 +768,16 @@ export function ExecuteWizardModal({
             setIsNewAccessKey(false)
             setAccessKeyOnchainExpiry(null)
             setAccessKeyRemainingLimitRaw(null)
+            setAccessKeyFeeTokenRemainingLimitRaw(null)
         } finally {
             setIsPreparingAccessKey(false)
         }
     }, [
         chain,
         createReplacementAccessKey,
+        effectiveFeeTokenAddress,
         formatUnixSecondsForInput,
+        isFeeTokenSameAsRunToken,
         runTokenAddress,
     ])
 
@@ -1052,6 +1083,7 @@ export function ExecuteWizardModal({
             setIsNewAccessKey(false)
             setAccessKeyOnchainExpiry(null)
             setAccessKeyRemainingLimitRaw(null)
+            setAccessKeyFeeTokenRemainingLimitRaw(null)
             setAccessKeyPreparationError(null)
             setUseAccessKey(false)
             setIsAccessKeyLoading(false)
@@ -2319,6 +2351,14 @@ export function ExecuteWizardModal({
                                 <div className="text-[8px] text-right tempo-muted/80 uppercase tracking-[0.14em] tempo-mono whitespace-nowrap">Fee Token Amount Spending Limits</div>
                                 <div className="w-[220px] text-[11px] text-foreground tempo-mono whitespace-nowrap text-right">
                                     {formatAccessKeyDisplayAmount(accessKeyFeeTokenAmountRaw, selectedFeeTokenDecimals)}
+                                </div>
+                            </div>
+                        ) : null}
+                        {!isNewAccessKey && accessKeyFeeTokenAmountRaw !== null && accessKeyFeeTokenRemainingLimitRaw !== null ? (
+                            <div className="w-[420px] grid grid-cols-[184px_220px] items-center justify-end gap-x-3">
+                                <div className="text-[8px] text-right tempo-muted/80 uppercase tracking-[0.14em] tempo-mono whitespace-nowrap">Current Fee Token Remaining Limit</div>
+                                <div className="w-[220px] text-[11px] text-foreground tempo-mono whitespace-nowrap text-right">
+                                    {formatAccessKeyDisplayAmount(accessKeyFeeTokenRemainingLimitRaw, selectedFeeTokenDecimals)}
                                 </div>
                             </div>
                         ) : null}
