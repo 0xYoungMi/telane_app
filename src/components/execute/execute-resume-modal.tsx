@@ -1316,6 +1316,7 @@ export function ExecuteResumeModal({
                         const state = results[0]!
 
                         if (shouldResumeViaScheduledSubmit) {
+                            state.context.dispatchTransactionEvent({ type: 'clear-sequence-order' })
                             state.context.dispatchTransactionEvent({
                                 type: 'stage',
                                 stage: 'scheduled-submit',
@@ -1360,11 +1361,6 @@ export function ExecuteResumeModal({
 
                         if (state.context.useConcurrentTx) {
                             state.context.dispatchTransactionEvent({ type: 'clear-sequence-order' })
-                            state.context.dispatchTransactionEvent({
-                                type: 'stage',
-                                stage: 'broadcast',
-                                statusText: `Broadcasting ${results.length} transactions...`,
-                            })
 
                             const finalizeConcurrentResults = (
                                 settledResults: PromiseSettledResult<SubmittedEntry>[],
@@ -1427,123 +1423,107 @@ export function ExecuteResumeModal({
                                 return settledResults
                             }
 
-                            // 8.1) access key 并发：先逐笔 prepare + sign，再并发广播。
-                            if (state.context.useAccessKey) {
-                                const currentAccessKeyAccount = accessKeyAccount
-                                if (!currentAccessKeyAccount) {
-                                    throw createTransactionStageFailure(
-                                        'sign',
-                                        new Error('access key account not available'),
-                                    )
-                                }
+                            if (!state.context.useAccessKey) {
+                                throw createTransactionStageFailure(
+                                    'sign',
+                                    new Error('concurrent mode requires access key'),
+                                )
+                            }
 
-                                return from((async () => {
-                                    const signedEntries: SignedEntry[] = []
+                            const currentAccessKeyAccount = accessKeyAccount
+                            if (!currentAccessKeyAccount) {
+                                throw createTransactionStageFailure(
+                                    'sign',
+                                    new Error('access key account not available'),
+                                )
+                            }
 
-                                    for (const result of results) {
-                                        const directState = result.directState!
-                                        const preparedRequest = await prepareTransactionRequest(
-                                            state.publicClient as never,
-                                            {
-                                                ...directState.txPayloadBase,
-                                                account: state.context.address,
-                                                chain: state.context.chain,
-                                                nonce: directState.prepareNonce!,
-                                            },
-                                        ).catch((error: unknown) => {
+                            return from((async () => {
+                                const signedEntries: SignedEntry[] = []
+                                state.context.dispatchTransactionEvent({
+                                    type: 'stage',
+                                    stage: 'sign',
+                                    statusText: `Signing ${results.length} transactions...`,
+                                })
+
+                                for (const result of results) {
+                                    const directState = result.directState!
+                                    const preparedRequest = await prepareTransactionRequest(
+                                        state.publicClient as never,
+                                        {
+                                            ...directState.txPayloadBase,
+                                            account: state.context.address,
+                                            chain: state.context.chain,
+                                            nonce: directState.prepareNonce!,
+                                        },
+                                    ).catch((error: unknown) => {
+                                        throw createTransactionStageFailure(
+                                            'sign',
+                                            error,
+                                            directState.txSequence,
+                                        )
+                                    })
+                                    if (preparedRequest.gas == null || preparedRequest.maxFeePerGas == null) {
+                                        throw createTransactionStageFailure(
+                                            'sign',
+                                            new Error('prepared transaction missing gas or fee fields'),
+                                            directState.txSequence,
+                                        )
+                                    }
+                                    const serializedTransaction = await currentAccessKeyAccount
+                                        .signTransaction({
+                                            ...preparedRequest,
+                                            gas: (preparedRequest.gas * BigInt(3) + BigInt(1)) / BigInt(2),
+                                        })
+                                        .catch((error: unknown) => {
                                             throw createTransactionStageFailure(
                                                 'sign',
                                                 error,
                                                 directState.txSequence,
                                             )
                                         })
-                                        if (preparedRequest.gas == null || preparedRequest.maxFeePerGas == null) {
-                                            throw createTransactionStageFailure(
-                                                'sign',
-                                                new Error('prepared transaction missing gas or fee fields'),
-                                                directState.txSequence,
-                                            )
-                                        }
-                                        const serializedTransaction = await currentAccessKeyAccount
-                                            .signTransaction({
-                                                ...preparedRequest,
-                                                gas: (preparedRequest.gas * BigInt(3) + BigInt(1)) / BigInt(2),
+
+                                    signedEntries.push({
+                                        txSequence: directState.txSequence,
+                                        nonceKey: directState.nonceKey,
+                                        nonce: directState.nonce!,
+                                        serializedTransaction: serializedTransaction as Hex,
+                                    })
+                                }
+                                console.info('[ExecuteResumeModal][accesskey-concurrent-broadcast][start]', {
+                                    runId: state.context.runId,
+                                    txSequenceCount: results.length
+                                })
+                                state.context.dispatchTransactionEvent({
+                                    type: 'stage',
+                                    stage: 'broadcast',
+                                    statusText: `Broadcasting ${results.length} transactions...`,
+                                })
+                                const settledResults = await Promise.allSettled(
+                                    signedEntries.map(async (signedEntry): Promise<SubmittedEntry> => {
+                                        const txHash = await state.publicClient
+                                            .sendRawTransaction({
+                                                serializedTransaction: signedEntry.serializedTransaction,
                                             })
                                             .catch((error: unknown) => {
                                                 throw createTransactionStageFailure(
-                                                    'sign',
+                                                    'broadcast',
                                                     error,
-                                                    directState.txSequence,
+                                                    signedEntry.txSequence,
                                                 )
                                             })
-
-                                        signedEntries.push({
-                                            txSequence: directState.txSequence,
-                                            nonceKey: directState.nonceKey,
-                                            nonce: directState.nonce!,
-                                            serializedTransaction: serializedTransaction as Hex,
-                                        })
-                                    }
-                                    console.info('[ExecuteResumeModal][accesskey-concurrent-broadcast][start]', {
-                                        runId: state.context.runId,
-                                        txSequenceCount: results.length
-                                    })
-                                    const settledResults = await Promise.allSettled(
-                                        signedEntries.map(async (signedEntry): Promise<SubmittedEntry> => {
-                                            const txHash = await state.publicClient
-                                                .sendRawTransaction({
-                                                    serializedTransaction: signedEntry.serializedTransaction,
-                                                })
-                                                .catch((error: unknown) => {
-                                                    throw createTransactionStageFailure(
-                                                        'broadcast',
-                                                        error,
-                                                        signedEntry.txSequence,
-                                                    )
-                                                })
-                                            return {
-                                                txSequence: signedEntry.txSequence,
-                                                txHash: txHash as Hex,
-                                            }
-                                        }),
-                                    )
-
-                                    return finalizeConcurrentResults(
-                                        settledResults,
-                                        signedEntries.map((entry) => entry.txSequence),
-                                    )
-                                })())
-                            }
-
-                            // 8.2) wallet 并发：直接并发 sendTransactionSync 广播。
-                            console.info('[ExecuteResumeModal][direct-concurrent-broadcast][start]', {
-                                runId: state.context.runId,
-                                txSequenceCount: results.length
-                            })
-                            return from(
-                                Promise.allSettled(
-                                    results.map(async (result): Promise<SubmittedEntry> => {
-                                        const directState = result.directState!
-                                        assertExecutionConnectionStillValid(
-                                            directState.context.runWalletAddress,
-                                            directState.context.chain.id,
-                                        )
-                                        const receipt = await sendTransactionSyncRef.current({
-                                            ...directState.txPayloadBase,
-                                            nonce: directState.prepareNonce!,
-                                        } as never)
                                         return {
-                                            txSequence: directState.txSequence,
-                                            txHash: receipt.transactionHash as Hex,
+                                            txSequence: signedEntry.txSequence,
+                                            txHash: txHash as Hex,
                                         }
                                     }),
-                                ).then(async (settledResults) => {
-                                    finalizeConcurrentResults(
-                                        settledResults,
-                                        results.map((result) => result.directState!.txSequence),
-                                    )
-                                }),
-                            )
+                                )
+
+                                return finalizeConcurrentResults(
+                                    settledResults,
+                                    signedEntries.map((entry) => entry.txSequence),
+                                )
+                            })())
                         }
 
                         state.context.dispatchTransactionEvent({

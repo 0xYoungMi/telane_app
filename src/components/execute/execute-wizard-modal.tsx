@@ -1911,23 +1911,25 @@ export function ExecuteWizardModal({
                                 stage: 'scheduled-submit',
                                 statusText: 'Submitting to backend...',
                             })
-                            return from(submitScheduledTxRequests(state.context.runId, {
-                                entries: results.map((result) => ({
-                                    txSequence: result.signedEntry!.txSequence,
-                                    nonceKey: result.signedEntry!.nonceKey.toString(),
-                                    nonce: result.signedEntry!.nonce.toString(),
-                                    validAfter: state.context.validAfter!,
-                                    validBefore: state.context.validBefore!,
-                                    serializedTransaction: result.signedEntry!.serializedTransaction,
-                                    isAccessKeySignature: state.context.useAccessKey || undefined,
-                                    accessKeyAddress: state.accessKeyRecord?.accessKeyAddress,
-                                    isFeeToken: true,
-                                    feeTokenAddress: state.context.effectiveFeeTokenAddress,
-                                })),
-                                concurrent: state.context.useConcurrentTx,
-                            }).catch((error: unknown) => {
-                                throw createTransactionStageFailure('scheduled-submit', error)
-                            })).pipe(
+                            return from(
+                                submitScheduledTxRequests(state.context.runId, {
+                                    entries: results.map((result) => ({
+                                        txSequence: result.signedEntry!.txSequence,
+                                        nonceKey: result.signedEntry!.nonceKey.toString(),
+                                        nonce: result.signedEntry!.nonce.toString(),
+                                        validAfter: state.context.validAfter!,
+                                        validBefore: state.context.validBefore!,
+                                        serializedTransaction: result.signedEntry!.serializedTransaction,
+                                        isAccessKeySignature: state.context.useAccessKey || undefined,
+                                        accessKeyAddress: state.accessKeyRecord?.accessKeyAddress,
+                                        isFeeToken: true,
+                                        feeTokenAddress: state.context.effectiveFeeTokenAddress,
+                                    })),
+                                    concurrent: state.context.useConcurrentTx,
+                                }).catch((error: unknown) => {
+                                    throw createTransactionStageFailure('scheduled-submit', error)
+                                })
+                            ).pipe(
                                 tap(() => {
                                     state.context.dispatchTransactionEvent({
                                         type: 'success',
@@ -2101,8 +2103,7 @@ export function ExecuteWizardModal({
                                     settledResults,
                                     signedEntries.map((entry) => entry.txSequence),
                                 )
-                            })(),
-                            )
+                            })())
                         }
 
                         state.context.dispatchTransactionEvent({
