@@ -1503,7 +1503,7 @@ export function ExecuteWizardModal({
                             throw createTransactionStageFailure('sign', error, state.txSequence)
                         })
                     }),
-                    // 7) 只有 scheduled 继续本地签名生成 serializedTransaction。
+                    // 6) 只有 scheduled 继续本地签名生成 serializedTransaction。
                     concatMap(async (state: SequenceFlowState): Promise<SequenceFlowState> => {
                         if (!state.context.scheduled) {
                             return state
@@ -1560,7 +1560,7 @@ export function ExecuteWizardModal({
                                 throw createTransactionStageFailure('sign', error, state.txSequence)
                             })
                     }),
-                    // 8) scheduled 缓存 signed tx；concurrent 缓存 direct payload；direct+access key 串行则本地签名后直接广播。
+                    // 7) scheduled 缓存 signed tx；concurrent 缓存 direct payload；direct+access key 串行则本地签名后直接广播。
                     concatMap((state: SequenceFlowState) => {
                         if (state.context.scheduled) {
                             const signedEntry: SignedEntry = {
@@ -1699,7 +1699,7 @@ export function ExecuteWizardModal({
                                 }),
                         )
                     }),
-                    // 9) 收集本轮所有分片结果，再做 scheduled/concurrent 的批处理收口。
+                    // 8) 收集本轮所有分片结果，再做 scheduled/concurrent 的批处理收口。
                     bufferCount(sequencesToProcess.length),
                     concatMap((results: BufferedExecutionResult[]) => {
                         if (results.length === 0) {

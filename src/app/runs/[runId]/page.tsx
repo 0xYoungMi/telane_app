@@ -68,8 +68,8 @@ export default function RunDetailPage() {
     const [isImportModalOpen, setIsImportModalOpen] = useState(false)
     const [isClearItemsDialogOpen, setIsClearItemsDialogOpen] = useState(false)
     const [isClearingItems, setIsClearingItems] = useState(false)
-    const [isExecutionModalOpen, setIsExecutionModalOpen] = useState(false)
-    const [wizardMode, setWizardMode] = useState<'fresh' | 'resume'>('fresh')
+    const [isExecuteWizardOpen, setIsExecuteWizardOpen] = useState(false)
+    const [isResumeModalOpen, setIsResumeModalOpen] = useState(false)
     const [isCancelingExecution, setIsCancelingExecution] = useState(false)
     // const [pendingTxHash, setPendingTxHash] = useState<string | null>(null)
     const [refreshCountdown, setRefreshCountdown] = useState(30)
@@ -119,11 +119,7 @@ export default function RunDetailPage() {
     const isItemsLocked = run?.status !== PayrollRunStatus.DRAFT
     const shouldShowRefresh = run?.status === PayrollRunStatus.SUBMITTED
     const hasEverSubmitted = timelineLogs.some((log) => log.toStatus === PayrollRunStatus.SUBMITTED)
-    const hasDraftToExecuting = timelineLogs.some((log) => (
-        log.fromStatus === PayrollRunStatus.DRAFT
-        && log.toStatus === PayrollRunStatus.EXECUTING
-    ))
-    const isExecutionInProgress = isPreparingExecution || isExecutionModalOpen
+    const isExecutionInProgress = isPreparingExecution || isExecuteWizardOpen || isResumeModalOpen
     const isItemMutating = isSubmittingAdd || isSubmittingEdit || removingItemId !== null
     const executionWalletAddress = ((run?.walletAddress as Address | null) ?? (isConnected && address ? (address as Address) : null))
 
@@ -163,14 +159,14 @@ export default function RunDetailPage() {
         && !isRemoveItemModalOpen
         && !isItemMutating
     const canExecute = run?.status === PayrollRunStatus.READY && canExecuteRun
-    const canContinue = (
+    const canResume = (
         run?.status === PayrollRunStatus.EXECUTING
+        || run?.status === PayrollRunStatus.SUBMITTED
         || run?.status === PayrollRunStatus.PARTIAL_FAILED
         || run?.status === PayrollRunStatus.FAILED
     ) && canExecuteRun
     const canCancel = run?.status === PayrollRunStatus.EXECUTING && !hasEverSubmitted && canExecuteRun
     const canReinspect = run?.status === PayrollRunStatus.FAILED && hasEverSubmitted && canExecuteRun
-    const canReexecute = run?.status === PayrollRunStatus.FAILED && !hasEverSubmitted && !hasDraftToExecuting && canExecuteRun
     const maxItemsPerRun = billingSnapshot?.capabilities?.["quota:max_items_per_run"]
     const maxItemsPerRunText = typeof maxItemsPerRun === "number" && maxItemsPerRun >= 0
         ? maxItemsPerRun.toLocaleString()
@@ -335,12 +331,11 @@ export default function RunDetailPage() {
             })
     }, [ITEMS_PER_PAGE, run?.itemCount, runId, viewModePage])
 
-    const handleOpenWizard = async (mode: 'fresh' | 'resume') => {
+    const prepareExecutionModal = async () => {
         if (!runId) return
         if (isPreparingExecution) return
         if (!canExecuteRun) return
         if (!canOpenWizard) return
-        if (mode === 'fresh' && isRunsQuotaReached) return
         if (!isConnected || !address) {
             pushToast({
                 tone: "error",
@@ -362,8 +357,7 @@ export default function RunDetailPage() {
         try {
             const allItems = await fetchAllItems(runId)
             setExecutionItems(allItems)
-            setWizardMode(mode)
-            setIsExecutionModalOpen(true)
+            return allItems
         } catch (error) {
             console.error('Failed to prepare execution items:', error)
             setIsPreparingExecution(false)
@@ -371,6 +365,23 @@ export default function RunDetailPage() {
         } finally {
             setIsPreparingExecution(false)
         }
+    }
+
+    const handleOpenExecuteWizard = async () => {
+        if (!canExecute) return
+        if (isRunsQuotaReached) return
+        const allItems = await prepareExecutionModal()
+        if (!allItems) return
+        setExecutionItems(allItems)
+        setIsExecuteWizardOpen(true)
+    }
+
+    const handleOpenResumeModal = async () => {
+        if (!canResume) return
+        const allItems = await prepareExecutionModal()
+        if (!allItems) return
+        setExecutionItems(allItems)
+        setIsResumeModalOpen(true)
     }
 
     const handleViewModePageChange = useCallback(async (newPage: number) => {
@@ -929,26 +940,6 @@ export default function RunDetailPage() {
                                     </Button>
                                 )}
 
-                                {canReexecute && (
-                                    <Button
-                                        variant="default"
-                                        onClick={() => {
-                                            handleOpenWizard('fresh')
-                                        }}
-                                        disabled={!canOpenWizard || isPreparingExecution || isRunsQuotaReached}
-                                        title={
-                                            isRunsQuotaReached
-                                                ? runsQuotaHint
-                                                : !canOpenWizard
-                                                    ? "Resolve pending actions to proceed"
-                                                    : "Re-run this payroll"
-                                        }
-                                        className="tempo-btn-primary cursor-pointer"
-                                    >
-                                        Execute Again
-                                    </Button>
-                                )}
-
                                 {shouldShowMarkReady && (
                                     <Button
                                         variant="default"
@@ -988,7 +979,7 @@ export default function RunDetailPage() {
                                         <Button
                                             variant="default"
                                             onClick={() => {
-                                                handleOpenWizard('fresh')
+                                                void handleOpenExecuteWizard()
                                             }}
                                             disabled={!canOpenWizard || isExecutionInProgress || isRunsQuotaReached}
                                             title={
@@ -1012,23 +1003,23 @@ export default function RunDetailPage() {
                                     </>
                                 )}
 
-                                {canContinue && (
+                                {canCancel && (
+                                    <Button
+                                        variant="outline"
+                                        onClick={handleCancelExecution}
+                                        disabled={isCancelingExecution}
+                                        title="Stop the current execution process"
+                                        className="tempo-btn-secondary cursor-pointer"
+                                    >
+                                        {isCancelingExecution ? "Stopping..." : "Stop Execution"}
+                                    </Button>
+                                )}
+                                {canResume && (
                                     <>
-                                        {canCancel && (
-                                            <Button
-                                                variant="outline"
-                                                onClick={handleCancelExecution}
-                                                disabled={isCancelingExecution}
-                                                title="Stop the current execution process"
-                                                className="tempo-btn-secondary cursor-pointer"
-                                            >
-                                                {isCancelingExecution ? "Stopping..." : "Stop Execution"}
-                                            </Button>
-                                        )}
                                         <Button
                                             variant="default"
                                             onClick={() => {
-                                                handleOpenWizard('resume')
+                                                void handleOpenResumeModal()
                                             }}
                                             disabled={!canOpenWizard || isPreparingExecution}
                                             title={!canOpenWizard ? "Resolve pending states to continue" : "Resume execution"}
@@ -1494,9 +1485,9 @@ export default function RunDetailPage() {
             />
 
             <ExecuteWizardModal
-                open={isExecutionModalOpen && wizardMode === 'fresh' && !!executionWalletAddress}
+                open={isExecuteWizardOpen && !!executionWalletAddress}
                 onOpenChange={(open) => {
-                    setIsExecutionModalOpen(open)
+                    setIsExecuteWizardOpen(open)
                     if (!open) setExecutionItems([])
                 }}
                 runId={runId}
@@ -1510,9 +1501,9 @@ export default function RunDetailPage() {
                 refreshRun={refreshRunData}
             />
             <ExecuteResumeModal
-                open={isExecutionModalOpen && wizardMode === 'resume' && !!executionWalletAddress}
+                open={isResumeModalOpen && !!executionWalletAddress}
                 onOpenChange={(open) => {
-                    setIsExecutionModalOpen(open)
+                    setIsResumeModalOpen(open)
                     if (!open) setExecutionItems([])
                 }}
                 runId={runId}
