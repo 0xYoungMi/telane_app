@@ -118,7 +118,12 @@ export default function RunDetailPage() {
 
     // const isPageLocked = isExecuting || isCancelingExecution || executionActionPending
     const isItemsLocked = run?.status !== PayrollRunStatus.DRAFT
-    const shouldShowRefresh = run?.status === PayrollRunStatus.SUBMITTED
+    const shouldShowRefresh = run?.status !== PayrollRunStatus.SETTLED
+    const shouldUseExecutionRefresh = run?.status === PayrollRunStatus.READY
+        || run?.status === PayrollRunStatus.EXECUTING
+        || run?.status === PayrollRunStatus.SUBMITTED
+        || run?.status === PayrollRunStatus.PARTIAL_FAILED
+        || run?.status === PayrollRunStatus.FAILED
     const hasEverSubmitted = timelineLogs.some((log) => log.toStatus === PayrollRunStatus.SUBMITTED)
     const isExecutionInProgress = isPreparingExecution || isExecuteWizardOpen || isResumeModalOpen
     const isItemMutating = isSubmittingAdd || isSubmittingEdit || removingItemId !== null
@@ -530,7 +535,11 @@ export default function RunDetailPage() {
 
         setIsRefreshing(true)
         try {
-            await refreshRunData()
+            if (shouldUseExecutionRefresh) {
+                await refreshRunExecutionData()
+            } else {
+                await refreshRunData()
+            }
         } finally {
             setRefreshCountdown(30)
             if (refreshCooldownRef.current) {
@@ -540,7 +549,7 @@ export default function RunDetailPage() {
                 setIsRefreshing(false)
             }, 1200)
         }
-    }, [isRefreshing, refreshRunData])
+    }, [isRefreshing, refreshRunData, refreshRunExecutionData, shouldUseExecutionRefresh])
 
     useEffect(() => {
         if (!shouldShowRefresh) {
