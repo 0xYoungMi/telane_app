@@ -1016,6 +1016,34 @@ export function ExecuteWizardModal({
         return `${whole.toString()}.${twoDigits}`
     }, [])
 
+    const handleUseConcurrentTxChange = useCallback((next: boolean) => {
+        if (!next) {
+            setUseConcurrentTx(false)
+            return
+        }
+
+        if (!canUseConcurrentTxCapability || !canToggleUseAccessKey) {
+            return
+        }
+
+        setUseConcurrentTx(true)
+        setUseAccessKey(true)
+    }, [canToggleUseAccessKey, canUseConcurrentTxCapability])
+
+    const handleUseAccessKeyChange = useCallback((next: boolean) => {
+        if (!next) {
+            setUseAccessKey(false)
+            setUseConcurrentTx(false)
+            return
+        }
+
+        if (!canToggleUseAccessKey) {
+            return
+        }
+
+        setUseAccessKey(true)
+    }, [canToggleUseAccessKey])
+
     useEffect(() => {
         if (!address || !isConnected) {
             setActiveAccessKeyRecord(null)
@@ -1114,6 +1142,12 @@ export function ExecuteWizardModal({
     }, [canUseConcurrentTxCapability])
 
     useEffect(() => {
+        if (!useAccessKey && useConcurrentTx) {
+            setUseConcurrentTx(false)
+        }
+    }, [useAccessKey, useConcurrentTx])
+
+    useEffect(() => {
         if (!canUseScheduledTxCapability) {
             setUseScheduledTx(false)
         }
@@ -1158,6 +1192,45 @@ export function ExecuteWizardModal({
                         executingRunFailureReason: 'wallet_mismatch',
                     }))
                     return false
+                }
+
+                if (useConcurrentTx) {
+                    if (!useAccessKey) {
+                        setExecutionViewState((current) => ({
+                            ...current,
+                            executingRunStatus: ExecutionStepStatus.failed,
+                            executingRunFailureReason: null,
+                            executeRunErrorMessage: 'Concurrent mode requires access key. Please enable access key and retry.',
+                        }))
+                        return false
+                    }
+                    if (!activeAccessKeyRecord?.accessKeyAddress) {
+                        setExecutionViewState((current) => ({
+                            ...current,
+                            executingRunStatus: ExecutionStepStatus.failed,
+                            executingRunFailureReason: null,
+                            executeRunErrorMessage: 'Access key is not ready for concurrent mode. Please prepare access key and retry.',
+                        }))
+                        return false
+                    }
+                    if (!accessKeyExpiresAtInput) {
+                        setExecutionViewState((current) => ({
+                            ...current,
+                            executingRunStatus: ExecutionStepStatus.failed,
+                            executingRunFailureReason: null,
+                            executeRunErrorMessage: 'Access key expiry is required for concurrent mode.',
+                        }))
+                        return false
+                    }
+                    if (accessKeyTokenAmountRaw <= BigInt(0)) {
+                        setExecutionViewState((current) => ({
+                            ...current,
+                            executingRunStatus: ExecutionStepStatus.failed,
+                            executingRunFailureReason: null,
+                            executeRunErrorMessage: 'Access key spending limit is invalid for concurrent mode.',
+                        }))
+                        return false
+                    }
                 }
 
                 try {
@@ -1825,109 +1898,87 @@ export function ExecuteWizardModal({
                                 return settledResults
                             }
 
-                            if (state.context.useAccessKey) {
-                                const currentAccessKeyAccount = accessKeyAccount
-                                if (!currentAccessKeyAccount) {
-                                    throw createTransactionStageFailure(
-                                        'sign',
-                                        new Error('access key account not available'),
-                                    )
-                                }
+                            if (!state.context.useAccessKey) {
+                                throw createTransactionStageFailure(
+                                    'sign',
+                                    new Error('concurrent mode requires access key'),
+                                )
+                            }
 
-                                return from((async () => {
-                                    const signedEntries: SignedEntry[] = []
+                            const currentAccessKeyAccount = accessKeyAccount
+                            if (!currentAccessKeyAccount) {
+                                throw createTransactionStageFailure(
+                                    'sign',
+                                    new Error('access key account not available'),
+                                )
+                            }
 
-                                    for (const result of results) {
-                                        const directState = result.directState!
-                                        const preparedRequest = await prepareTransactionRequest(
-                                            state.publicClient as never,
-                                            {
-                                                ...directState.txPayloadBase,
-                                                account: state.context.address,
-                                                chain: state.context.chain,
-                                                nonce: directState.prepareNonce!,
-                                            },
-                                        ).catch((error: unknown) => {
+                            return from((async () => {
+                                const signedEntries: SignedEntry[] = []
+
+                                for (const result of results) {
+                                    const directState = result.directState!
+                                    const preparedRequest = await prepareTransactionRequest(
+                                        state.publicClient as never,
+                                        {
+                                            ...directState.txPayloadBase,
+                                            account: state.context.address,
+                                            chain: state.context.chain,
+                                            nonce: directState.prepareNonce!,
+                                        },
+                                    ).catch((error: unknown) => {
+                                        throw createTransactionStageFailure(
+                                            'sign',
+                                            error,
+                                            directState.txSequence,
+                                        )
+                                    })
+                                    const serializedTransaction = await currentAccessKeyAccount
+                                        .signTransaction(preparedRequest)
+                                        .catch((error: unknown) => {
                                             throw createTransactionStageFailure(
                                                 'sign',
                                                 error,
                                                 directState.txSequence,
                                             )
                                         })
-                                        const serializedTransaction = await currentAccessKeyAccount
-                                            .signTransaction(preparedRequest)
+
+                                    signedEntries.push({
+                                        txSequence: directState.txSequence,
+                                        nonceKey: directState.nonceKey,
+                                        nonce: directState.nonce!,
+                                        serializedTransaction: serializedTransaction as Hex,
+                                    })
+                                }
+                                console.info('[ExecuteWizardModal][accesskey-concurrent-broadcast][start]', {
+                                    runId: state.context.runId,
+                                    txSequenceCount: results.length
+                                })
+                                const settledResults = await Promise.allSettled(
+                                    signedEntries.map(async (signedEntry): Promise<SubmittedEntry> => {
+                                        const txHash = await state.publicClient
+                                            .sendRawTransaction({
+                                                serializedTransaction: signedEntry.serializedTransaction,
+                                            })
                                             .catch((error: unknown) => {
                                                 throw createTransactionStageFailure(
-                                                    'sign',
+                                                    'broadcast',
                                                     error,
-                                                    directState.txSequence,
+                                                    signedEntry.txSequence,
                                                 )
                                             })
-
-                                        signedEntries.push({
-                                            txSequence: directState.txSequence,
-                                            nonceKey: directState.nonceKey,
-                                            nonce: directState.nonce!,
-                                            serializedTransaction: serializedTransaction as Hex,
-                                        })
-                                    }
-                                    console.info('[ExecuteWizardModal][accesskey-concurrent-broadcast][start]', {
-                                        runId: state.context.runId,
-                                        txSequenceCount: results.length
-                                    })
-                                    const settledResults = await Promise.allSettled(
-                                        signedEntries.map(async (signedEntry): Promise<SubmittedEntry> => {
-                                            const txHash = await state.publicClient
-                                                .sendRawTransaction({
-                                                    serializedTransaction: signedEntry.serializedTransaction,
-                                                })
-                                                .catch((error: unknown) => {
-                                                    throw createTransactionStageFailure(
-                                                        'broadcast',
-                                                        error,
-                                                        signedEntry.txSequence,
-                                                    )
-                                                })
-                                            return {
-                                                txSequence: signedEntry.txSequence,
-                                                txHash: txHash as Hex,
-                                            }
-                                        }),
-                                    )
-
-                                    return finalizeConcurrentResults(
-                                        settledResults,
-                                        signedEntries.map((entry) => entry.txSequence),
-                                    )
-                                })())
-                            }
-                            console.info('[ExecuteWizardModal][direct-concurrent-broadcast][start]', {
-                                runId: state.context.runId,
-                                txSequenceCount: results.length
-                            })
-                            return from(
-                                Promise.allSettled(
-                                    results.map(async (result): Promise<SubmittedEntry> => {
-                                        const directState = result.directState!
-                                        assertExecutionConnectionStillValid(
-                                            directState.context.runWalletAddress,
-                                            directState.context.chain.id,
-                                        )
-                                        const receipt = await sendTransactionSyncRef.current({
-                                            ...directState.txPayloadBase,
-                                            nonce: directState.prepareNonce!,
-                                        } as never)
                                         return {
-                                            txSequence: directState.txSequence,
-                                            txHash: receipt.transactionHash as Hex,
+                                            txSequence: signedEntry.txSequence,
+                                            txHash: txHash as Hex,
                                         }
                                     }),
-                                ).then((settledResults) =>
-                                    finalizeConcurrentResults(
-                                        settledResults,
-                                        results.map((result) => result.directState!.txSequence),
-                                    ),
-                                ),
+                                )
+
+                                return finalizeConcurrentResults(
+                                    settledResults,
+                                    signedEntries.map((entry) => entry.txSequence),
+                                )
+                            })(),
                             )
                         }
 
@@ -2103,7 +2154,7 @@ export function ExecuteWizardModal({
                     <div className="text-[11px] tempo-muted uppercase tracking-wider">Concurrent Transactions</div>
                     <Switch
                         checked={useConcurrentTx}
-                        onCheckedChange={setUseConcurrentTx}
+                        onCheckedChange={handleUseConcurrentTxChange}
                         disabled={readOnly || !canUseConcurrentTxCapability}
                         aria-label="Toggle concurrent transactions"
                     />
@@ -2112,7 +2163,7 @@ export function ExecuteWizardModal({
                     <div className="text-[11px] tempo-muted uppercase tracking-wider">Use Access Key</div>
                     <Switch
                         checked={useAccessKey}
-                        onCheckedChange={setUseAccessKey}
+                        onCheckedChange={handleUseAccessKeyChange}
                         disabled={readOnly || !canToggleUseAccessKey || isAccessKeyLoading}
                         aria-label="Toggle use access key"
                     />
@@ -2136,16 +2187,15 @@ export function ExecuteWizardModal({
                                 </Button>
                             </div>
                         ) : null}
-                        {isPreparingAccessKey ? (
-                            <div className="w-[420px] text-[10px] tempo-muted text-right">
-                                Preparing access key...
-                            </div>
-                        ) : null}
-                        {!readOnly || accessKeyExpiresAtInput ? (
+                        {!readOnly || accessKeyExpiresAtInput || isPreparingAccessKey ? (
                             <div className="w-[420px] grid grid-cols-[184px_220px] items-center justify-end gap-x-3">
                                 <div className="text-[8px] text-right tempo-muted/80 uppercase tracking-[0.14em] tempo-mono whitespace-nowrap">Expire At</div>
                                 <div className="w-[220px] flex justify-end">
-                                    {(
+                                    {isPreparingAccessKey ? (
+                                        <div className="w-[220px] text-[11px] tempo-muted tempo-mono whitespace-nowrap text-right">
+                                            Preparing access key...
+                                        </div>
+                                    ) : (
                                         readOnly
                                         || (!isNewAccessKey || useScheduledTx)
                                         || !canToggleUseAccessKey
