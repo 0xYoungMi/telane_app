@@ -1204,33 +1204,6 @@ export function ExecuteWizardModal({
                         }))
                         return false
                     }
-                    if (!activeAccessKeyRecord?.accessKeyAddress) {
-                        setExecutionViewState((current) => ({
-                            ...current,
-                            executingRunStatus: ExecutionStepStatus.failed,
-                            executingRunFailureReason: null,
-                            executeRunErrorMessage: 'Access key is not ready for concurrent mode. Please prepare access key and retry.',
-                        }))
-                        return false
-                    }
-                    if (!accessKeyExpiresAtInput) {
-                        setExecutionViewState((current) => ({
-                            ...current,
-                            executingRunStatus: ExecutionStepStatus.failed,
-                            executingRunFailureReason: null,
-                            executeRunErrorMessage: 'Access key expiry is required for concurrent mode.',
-                        }))
-                        return false
-                    }
-                    if (accessKeyTokenAmountRaw <= BigInt(0)) {
-                        setExecutionViewState((current) => ({
-                            ...current,
-                            executingRunStatus: ExecutionStepStatus.failed,
-                            executingRunFailureReason: null,
-                            executeRunErrorMessage: 'Access key spending limit is invalid for concurrent mode.',
-                        }))
-                        return false
-                    }
                 }
 
                 try {
@@ -1832,11 +1805,7 @@ export function ExecuteWizardModal({
 
                         if (state.context.useConcurrentTx) {
                             state.context.dispatchTransactionEvent({ type: 'clear-sequence-order' })
-                            state.context.dispatchTransactionEvent({
-                                type: 'stage',
-                                stage: 'broadcast',
-                                statusText: `Broadcasting ${results.length} transactions...`,
-                            })
+
                             const finalizeConcurrentResults = (
                                 settledResults: PromiseSettledResult<SubmittedEntry>[],
                                 txSequences: number[],
@@ -1915,7 +1884,11 @@ export function ExecuteWizardModal({
 
                             return from((async () => {
                                 const signedEntries: SignedEntry[] = []
-
+                                state.context.dispatchTransactionEvent({
+                                    type: 'stage',
+                                    stage: 'sign',
+                                    statusText: `Signing ${results.length} transactions...`,
+                                })
                                 for (const result of results) {
                                     const directState = result.directState!
                                     const preparedRequest = await prepareTransactionRequest(
@@ -1953,6 +1926,12 @@ export function ExecuteWizardModal({
                                 console.info('[ExecuteWizardModal][accesskey-concurrent-broadcast][start]', {
                                     runId: state.context.runId,
                                     txSequenceCount: results.length
+                                })
+
+                                state.context.dispatchTransactionEvent({
+                                    type: 'stage',
+                                    stage: 'broadcast',
+                                    statusText: `Broadcasting ${results.length} transactions...`,
                                 })
                                 const settledResults = await Promise.allSettled(
                                     signedEntries.map(async (signedEntry): Promise<SubmittedEntry> => {
