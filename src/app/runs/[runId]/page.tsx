@@ -72,7 +72,6 @@ export default function RunDetailPage() {
     const [isResumeModalOpen, setIsResumeModalOpen] = useState(false)
     const [isCancelingExecution, setIsCancelingExecution] = useState(false)
     // const [pendingTxHash, setPendingTxHash] = useState<string | null>(null)
-    const [refreshCountdown, setRefreshCountdown] = useState(30)
     const [isRefreshing, setIsRefreshing] = useState(false)
     const [isExecutionRefreshing, setIsExecutionRefreshing] = useState(false)
     const [isReinspecting, setIsReinspecting] = useState(false)
@@ -541,7 +540,6 @@ export default function RunDetailPage() {
                 await refreshRunData()
             }
         } finally {
-            setRefreshCountdown(30)
             if (refreshCooldownRef.current) {
                 clearTimeout(refreshCooldownRef.current)
             }
@@ -550,29 +548,6 @@ export default function RunDetailPage() {
             }, 1200)
         }
     }, [isRefreshing, refreshRunData, refreshRunExecutionData, shouldUseExecutionRefresh])
-
-    useEffect(() => {
-        if (!shouldShowRefresh) {
-            setRefreshCountdown(30)
-            return
-        }
-
-        const interval = setInterval(() => {
-            setRefreshCountdown((prev) => (prev <= 1 ? 0 : prev - 1))
-        }, 1000)
-
-        return () => {
-            clearInterval(interval)
-        }
-    }, [shouldShowRefresh, handleRefresh, isRefreshing])
-
-    useEffect(() => {
-        if (!shouldShowRefresh) return
-        if (refreshCountdown !== 0) return
-        if (isRefreshing) return
-
-        handleRefresh()
-    }, [refreshCountdown, shouldShowRefresh, isRefreshing, handleRefresh])
 
     useEffect(() => {
         return () => {
@@ -929,9 +904,6 @@ export default function RunDetailPage() {
                             <div className="flex items-center gap-2 mr-2">
                                 {shouldShowRefresh && (
                                     <div className="flex items-center gap-2">
-                                        <span className="text-[11px] tempo-muted hidden sm:inline-block tabular-nums w-28 text-right">
-                                            Auto refresh in {refreshCountdown}s
-                                        </span>
                                         <Button
                                             variant="outline"
                                             size="icon"
