@@ -749,8 +749,8 @@ export function ExecuteWizardModal({
         runTokenAddress,
     ])
 
-    const handleSuccessfulClose = useCallback(async () => {
-        await refreshRun()
+    const handleSuccessfulClose = useCallback(() => {
+        void refreshRun()
         onOpenChange(false)
     }, [onOpenChange, refreshRun])
 

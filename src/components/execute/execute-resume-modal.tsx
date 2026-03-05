@@ -598,8 +598,8 @@ export function ExecuteResumeModal({
         return new Date(value * 1000).toLocaleString()
     }, [])
 
-    const handleSuccessfulClose = useCallback(async () => {
-        await refreshRun()
+    const handleSuccessfulClose = useCallback(() => {
+        void refreshRun()
         onOpenChange(false)
     }, [onOpenChange, refreshRun])
 

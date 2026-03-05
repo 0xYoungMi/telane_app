@@ -74,6 +74,7 @@ export default function RunDetailPage() {
     // const [pendingTxHash, setPendingTxHash] = useState<string | null>(null)
     const [refreshCountdown, setRefreshCountdown] = useState(30)
     const [isRefreshing, setIsRefreshing] = useState(false)
+    const [isExecutionRefreshing, setIsExecutionRefreshing] = useState(false)
     const [isReinspecting, setIsReinspecting] = useState(false)
     const [isMarkingReady, setIsMarkingReady] = useState(false)
     const [isCancelingReady, setIsCancelingReady] = useState(false)
@@ -455,6 +456,24 @@ export default function RunDetailPage() {
             console.error('Failed to refresh run data:', error)
         }
     }, [ITEMS_PER_PAGE, runId, viewModePage])
+
+    const refreshRunExecutionData = useCallback(async () => {
+        if (!runId) return
+
+        setIsExecutionRefreshing(true)
+        try {
+            const [runData, timelineData] = await Promise.all([
+                getRun(runId),
+                getRunTimeline(runId),
+            ])
+            setRun(runData)
+            setTimelineLogs(timelineData.logs)
+        } catch (error) {
+            console.error('Failed to refresh execution data:', error)
+        } finally {
+            setIsExecutionRefreshing(false)
+        }
+    }, [runId])
 
     // TODO: Add user-facing feedback (toast/banner) for reinspect trigger result and pending reconciliation state
     const handleReinspectRun = async () => {
@@ -1127,13 +1146,22 @@ export default function RunDetailPage() {
                         <h3 className="text-[13px] font-semibold text-foreground tempo-mono select-none">Status</h3>
                         <div className="space-y-4">
                             <div>
-                                <div className="text-2xl font-bold uppercase tracking-tight italic tempo-mono">{run.status}</div>
-                                <div className="flex items-center gap-2 mt-2">
-                                    <div className={`w-2 h-2 rounded-full ${isRefreshing ? 'bg-yellow-400' : 'bg-green-500 animate-pulse'}`} />
-                                    <span className="text-[11px] tempo-muted font-medium uppercase tracking-wider">
-                                        {isRefreshing ? 'Syncing' : 'Live'}
-                                    </span>
-                                </div>
+                                {isExecutionRefreshing ? (
+                                    <div className="space-y-2">
+                                        <Skeleton className="h-8 w-36" />
+                                        <Skeleton className="h-4 w-20" />
+                                    </div>
+                                ) : (
+                                    <>
+                                        <div className="text-2xl font-bold uppercase tracking-tight italic tempo-mono">{run.status}</div>
+                                        <div className="flex items-center gap-2 mt-2">
+                                            <div className={`w-2 h-2 rounded-full ${isRefreshing ? 'bg-yellow-400' : 'bg-green-500 animate-pulse'}`} />
+                                            <span className="text-[11px] tempo-muted font-medium uppercase tracking-wider">
+                                                {isRefreshing ? 'Syncing' : 'Live'}
+                                            </span>
+                                        </div>
+                                    </>
+                                )}
                             </div>
 
                             {/* Lifecycle Alerts - Simplified styling */}
@@ -1157,8 +1185,19 @@ export default function RunDetailPage() {
                 {/* Timeline */}
                 <div className="-mx-4 py-4 px-4 tempo-t-border rounded-t-xl">
                     <h2 className="text-[13px] font-semibold text-foreground tempo-mono">Timeline</h2>
-
-                    {(() => {
+                    {isExecutionRefreshing ? (
+                        <div className="relative mx-4 mt-8">
+                            <div className="flex justify-between">
+                                {[...Array(5)].map((_, i) => (
+                                    <div key={i} className="flex flex-col items-center w-[120px] gap-2">
+                                        <Skeleton className="h-3 w-3 rounded-full" />
+                                        <Skeleton className="h-3 w-16" />
+                                        <Skeleton className="h-3 w-24" />
+                                    </div>
+                                ))}
+                            </div>
+                        </div>
+                    ) : (() => {
                         const steps = [
                             PayrollRunStatus.DRAFT,
                             PayrollRunStatus.READY,
@@ -1498,7 +1537,7 @@ export default function RunDetailPage() {
                 runTokenAddress={run?.tokenAddress as Address}
                 runTokenDecimals={run?.tokenDecimals ?? 6}
                 items={executionItems.length > 0 ? executionItems : items}
-                refreshRun={refreshRunData}
+                refreshRun={refreshRunExecutionData}
             />
             <ExecuteResumeModal
                 open={isResumeModalOpen && !!executionWalletAddress}
@@ -1515,7 +1554,7 @@ export default function RunDetailPage() {
                 runTokenDecimals={run?.tokenDecimals ?? 6}
                 runTransactionSnapshots={run?.transactionSnapshots}
                 items={executionItems.length > 0 ? executionItems : items}
-                refreshRun={refreshRunData}
+                refreshRun={refreshRunExecutionData}
             />
 
         </Layout>
