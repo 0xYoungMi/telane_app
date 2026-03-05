@@ -1871,7 +1871,10 @@ export function ExecuteWizardModal({
                                             serializedTransaction: serializedTransaction as Hex,
                                         })
                                     }
-
+                                    console.info('[ExecuteWizardModal][accesskey-concurrent-broadcast][start]', {
+                                        runId: state.context.runId,
+                                        txSequenceCount: results.length
+                                    })
                                     const settledResults = await Promise.allSettled(
                                         signedEntries.map(async (signedEntry): Promise<SubmittedEntry> => {
                                             const txHash = await state.publicClient
@@ -1898,7 +1901,10 @@ export function ExecuteWizardModal({
                                     )
                                 })())
                             }
-
+                            console.info('[ExecuteWizardModal][direct-concurrent-broadcast][start]', {
+                                runId: state.context.runId,
+                                txSequenceCount: results.length
+                            })
                             return from(
                                 Promise.allSettled(
                                     results.map(async (result): Promise<SubmittedEntry> => {
@@ -1925,11 +1931,6 @@ export function ExecuteWizardModal({
                             )
                         }
 
-                        state.context.dispatchTransactionEvent({
-                            type: 'stage',
-                            stage: 'broadcast',
-                            statusText: `${broadcastedSequencesRef.current.size} / ${state.totalCount} broadcasted`,
-                        })
                         state.context.dispatchTransactionEvent({
                             type: 'success',
                             statusText: 'All transactions broadcasted successfully.',

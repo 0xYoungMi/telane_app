@@ -1413,53 +1413,78 @@ export function ExecuteResumeModal({
                                 }
 
                                 return from((async () => {
-                                    const settledResults = await Promise.allSettled(
-                                        results.map(async (result): Promise<SubmittedEntry> => {
-                                            const directState = result.directState!
-                                            const preparedRequest = await prepareTransactionRequest(
-                                                state.publicClient as never,
-                                                {
-                                                    ...directState.txPayloadBase,
-                                                    account: state.context.address,
-                                                    chain: state.context.chain,
-                                                    nonce: directState.prepareNonce!,
-                                                },
-                                            ).catch((error: unknown) => {
-                                                throw createTransactionStageFailure('sign', error, directState.txSequence)
-                                            })
-                                            if (preparedRequest.gas == null || preparedRequest.maxFeePerGas == null) {
+                                    const signedEntries: SignedEntry[] = []
+
+                                    for (const result of results) {
+                                        const directState = result.directState!
+                                        const preparedRequest = await prepareTransactionRequest(
+                                            state.publicClient as never,
+                                            {
+                                                ...directState.txPayloadBase,
+                                                account: state.context.address,
+                                                chain: state.context.chain,
+                                                nonce: directState.prepareNonce!,
+                                            },
+                                        ).catch((error: unknown) => {
+                                            throw createTransactionStageFailure(
+                                                'sign',
+                                                error,
+                                                directState.txSequence,
+                                            )
+                                        })
+                                        const serializedTransaction = await currentAccessKeyAccount
+                                            .signTransaction(preparedRequest)
+                                            .catch((error: unknown) => {
                                                 throw createTransactionStageFailure(
                                                     'sign',
-                                                    new Error('prepared transaction missing gas or fee fields'),
+                                                    error,
                                                     directState.txSequence,
                                                 )
-                                            }
-                                            const serializedTransaction = await currentAccessKeyAccount
-                                                .signTransaction(preparedRequest)
-                                                .catch((error: unknown) => {
-                                                    throw createTransactionStageFailure('sign', error, directState.txSequence)
-                                                })
-                                            const txHash = await state.publicClient.sendRawTransaction({
-                                                serializedTransaction: serializedTransaction as Hex,
-                                            }).catch((error: unknown) => {
-                                                throw createTransactionStageFailure('broadcast', error, directState.txSequence)
                                             })
+
+                                        signedEntries.push({
+                                            txSequence: directState.txSequence,
+                                            nonceKey: directState.nonceKey,
+                                            nonce: directState.nonce!,
+                                            serializedTransaction: serializedTransaction as Hex,
+                                        })
+                                    }
+                                    console.info('[ExecuteResumeModal][accesskey-concurrent-broadcast][start]', {
+                                        runId: state.context.runId,
+                                        txSequenceCount: results.length
+                                    })
+                                    const settledResults = await Promise.allSettled(
+                                        signedEntries.map(async (signedEntry): Promise<SubmittedEntry> => {
+                                            const txHash = await state.publicClient
+                                                .sendRawTransaction({
+                                                    serializedTransaction: signedEntry.serializedTransaction,
+                                                })
+                                                .catch((error: unknown) => {
+                                                    throw createTransactionStageFailure(
+                                                        'broadcast',
+                                                        error,
+                                                        signedEntry.txSequence,
+                                                    )
+                                                })
                                             return {
-                                                txSequence: directState.txSequence,
+                                                txSequence: signedEntry.txSequence,
                                                 txHash: txHash as Hex,
                                             }
                                         }),
                                     )
 
-                                    await finalizeConcurrentResults(
+                                    return finalizeConcurrentResults(
                                         settledResults,
-                                        results.map((result) => result.directState!.txSequence),
+                                        signedEntries.map((entry) => entry.txSequence),
                                     )
-                                    return settledResults
                                 })())
                             }
 
                             // 8.2) wallet 并发：直接并发 sendTransactionSync 广播。
+                            console.info('[ExecuteResumeModal][direct-concurrent-broadcast][start]', {
+                                runId: state.context.runId,
+                                txSequenceCount: results.length
+                            })
                             return from(
                                 Promise.allSettled(
                                     results.map(async (result): Promise<SubmittedEntry> => {
@@ -1478,20 +1503,14 @@ export function ExecuteResumeModal({
                                         }
                                     }),
                                 ).then(async (settledResults) => {
-                                    await finalizeConcurrentResults(
+                                    finalizeConcurrentResults(
                                         settledResults,
                                         results.map((result) => result.directState!.txSequence),
                                     )
-                                    return settledResults
                                 }),
                             )
                         }
 
-                        state.context.dispatchTransactionEvent({
-                            type: 'stage',
-                            stage: 'broadcast',
-                            statusText: `${broadcastedSequencesRef.current.size} / ${state.totalCount} broadcasted`,
-                        })
                         state.context.dispatchTransactionEvent({
                             type: 'success',
                             statusText: 'All transactions broadcasted successfully.',
