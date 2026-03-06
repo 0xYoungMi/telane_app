@@ -19,7 +19,6 @@ import {
     cancelExecute,
     retryTimeout,
     cancelRunReady,
-    submitReinspect,
     clearDraftItems,
     PayrollRunStatus,
     markRunReady,
@@ -39,7 +38,7 @@ import { AddRunItemModal, type NewRunItemInput } from "@/components/items/add-ru
 import { EditRunItemModal, type EditRunItemInput } from "@/components/items/edit-run-item-modal"
 import { RemoveRunItemModal } from "@/components/items/remove-run-item-modal"
 import { PaginationSimple } from "@/components/ui/pagination-simple"
-import { RefreshCw, Download, Loader2 } from "lucide-react"
+import { RefreshCw, Download } from "lucide-react"
 import { CopyButton } from "@/components/common/copy-button"
 import { Address, formatUnits, getAddress } from "viem"
 import { useConnection } from "wagmi"
@@ -76,7 +75,6 @@ export default function RunDetailPage() {
     // const [pendingTxHash, setPendingTxHash] = useState<string | null>(null)
     const [isRefreshing, setIsRefreshing] = useState(false)
     const [isExecutionRefreshing, setIsExecutionRefreshing] = useState(false)
-    const [isReinspecting, setIsReinspecting] = useState(false)
     const [isMarkingReady, setIsMarkingReady] = useState(false)
     const [isCancelingReady, setIsCancelingReady] = useState(false)
     const [isExportModalOpen, setIsExportModalOpen] = useState(false)
@@ -243,7 +241,6 @@ export default function RunDetailPage() {
         && !hasTimeoutRetryLog
         && canExecuteRun
     const canCancel = run?.status === PayrollRunStatus.EXECUTING && !hasEverSubmitted && canExecuteRun
-    const canReinspect = run?.status === PayrollRunStatus.FAILED && hasEverSubmitted && canExecuteRun
     const maxItemsPerRun = billingSnapshot?.capabilities?.["quota:max_items_per_run"]
     const maxItemsPerRunText = typeof maxItemsPerRun === "number" && maxItemsPerRun >= 0
         ? maxItemsPerRun.toLocaleString()
@@ -566,21 +563,6 @@ export default function RunDetailPage() {
             return nextUpdatedAt >= currentUpdatedAt ? nextRun : current
         })
     }, [])
-
-    // TODO: Add user-facing feedback (toast/banner) for reinspect trigger result and pending reconciliation state
-    const handleReinspectRun = async () => {
-        if (!runId || isReinspecting) return
-
-        setIsReinspecting(true)
-        try {
-            await submitReinspect(runId)
-            await refreshRunData()
-        } catch (error) {
-            console.error('Failed to reinspect run:', error)
-        } finally {
-            setIsReinspecting(false)
-        }
-    }
 
     const handleMarkReady = async () => {
         if (!runId || isMarkingReady) return
@@ -1042,17 +1024,6 @@ export default function RunDetailPage() {
 
                             {/* Primary Actions */}
                             <div className="flex items-center gap-2">
-                                {canReinspect && (
-                                    <Button
-                                        variant="outline"
-                                        onClick={handleReinspectRun}
-                                        disabled={isItemsLocked || isReinspecting}
-                                        className="tempo-btn-secondary cursor-pointer"
-                                    >
-                                        {isReinspecting ? "Reinspecting..." : "Reinspect"}
-                                    </Button>
-                                )}
-
                                 {shouldShowMarkReady && (
                                     <Button
                                         variant="default"
@@ -1066,10 +1037,7 @@ export default function RunDetailPage() {
                                         className="tempo-btn-primary cursor-pointer"
                                     >
                                         {isMarkingReady ? (
-                                            <>
-                                                <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                                                Marking ready...
-                                            </>
+                                            "Marking ready..."
                                         ) : (
                                             "Mark Ready"
                                         )}
@@ -1105,10 +1073,7 @@ export default function RunDetailPage() {
                                             className="tempo-btn-primary cursor-pointer"
                                         >
                                             {isExecutionInProgress ? (
-                                                <>
-                                                    <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                                                    Executing...
-                                                </>
+                                                "Executing..."
                                             ) : (
                                                 "Execute"
                                             )}
@@ -1139,10 +1104,7 @@ export default function RunDetailPage() {
                                             className="tempo-btn-primary cursor-pointer"
                                         >
                                             {isPreparingExecution ? (
-                                                <>
-                                                    <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                                                    Opening resume...
-                                                </>
+                                                "Opening resume..."
                                             ) : (
                                                 "Resume"
                                             )}
@@ -1158,10 +1120,7 @@ export default function RunDetailPage() {
                                         className="tempo-btn-primary cursor-pointer"
                                     >
                                         {isRestartingTimeout ? (
-                                            <>
-                                                <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                                                Restarting...
-                                            </>
+                                            "Restarting..."
                                         ) : (
                                             "Restart"
                                         )}

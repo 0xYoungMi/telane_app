@@ -2631,7 +2631,6 @@ export function ExecuteWizardModal({
                                                             </div>
                                                         )}
                                                         <Button onClick={handleRetryExecuteRun} disabled={isRefreshing || isActive} size="sm" className="tempo-btn-secondary cursor-pointer">
-                                                            {(isRefreshing || isActive) && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
                                                             {isActive ? step.activeMessage : 'Retry'}
                                                         </Button>
                                                     </div>
@@ -2655,7 +2654,6 @@ export function ExecuteWizardModal({
                                                                             size="sm"
                                                                             className="tempo-btn-primary cursor-pointer"
                                                                         >
-                                                                            {isActive && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
                                                                             {isActive ? step.activeMessage : 'Confirm continue'}
                                                                         </Button>
                                                                     </>
@@ -2670,7 +2668,6 @@ export function ExecuteWizardModal({
                                                 {step.key === ExecutionStepKeys.ExecutingTransaction && isFailed && (
                                                     <div className="mt-3 space-y-3">
                                                         <Button onClick={handleRetryExecutingTransaction} disabled={isRefreshing || isActive} size="sm" className="tempo-btn-secondary cursor-pointer">
-                                                            {(isRefreshing || isActive) && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
                                                             {isActive ? step.activeMessage : 'Retry'}
                                                         </Button>
                                                     </div>
