@@ -129,6 +129,44 @@ export default function RunDetailPage() {
     const hasAnyChainTx = (run?.transactionSnapshots ?? []).some((snapshot) => (
         snapshot.txHash !== null || snapshot.status !== null
     ))
+    const canResumeRecoverableFailed = (() => {
+        if (run?.status !== PayrollRunStatus.FAILED) {
+            return false
+        }
+
+        const snapshots = run.transactionSnapshots ?? []
+        if (snapshots.length === 0) {
+            return false
+        }
+
+        const explicitLastTxSequence = typeof run.lastTxSequence === "number" ? run.lastTxSequence : null
+        const maxSequenceFromSnapshots = snapshots.reduce((max, snapshot) => (
+            snapshot.txSequence > max ? snapshot.txSequence : max
+        ), 0)
+        const maxSequence = explicitLastTxSequence && explicitLastTxSequence > 0
+            ? explicitLastTxSequence
+            : maxSequenceFromSnapshots
+        if (maxSequence <= 0) {
+            return false
+        }
+
+        const latestStatusBySequence = new Map<number, typeof snapshots[number]["status"]>()
+        for (const snapshot of snapshots) {
+            latestStatusBySequence.set(snapshot.txSequence, snapshot.status)
+        }
+
+        if (latestStatusBySequence.size !== maxSequence) {
+            return false
+        }
+
+        for (let txSequence = 1; txSequence <= maxSequence; txSequence += 1) {
+            if (latestStatusBySequence.get(txSequence) !== "failed") {
+                return false
+            }
+        }
+
+        return true
+    })()
     const hasTimeoutRetryLog = timelineLogs.some((log) => {
         if (typeof log.type === 'string' && log.type.toLowerCase() === 'timeout_retry') {
             return true
@@ -197,7 +235,7 @@ export default function RunDetailPage() {
         run?.status === PayrollRunStatus.EXECUTING
         || run?.status === PayrollRunStatus.SUBMITTED
         || run?.status === PayrollRunStatus.PARTIAL_FAILED
-        || (run?.status === PayrollRunStatus.FAILED && hasAnyChainTx)
+        || (run?.status === PayrollRunStatus.FAILED && canResumeRecoverableFailed)
     ) && canExecuteRun
     const canRestart = run?.status === PayrollRunStatus.FAILED
         && runFailureReason === 'executing_timeout'
@@ -1622,6 +1660,7 @@ export default function RunDetailPage() {
                 }}
                 runId={runId}
                 runIndex={run?.runIndex ?? 0}
+                isRecoverMode={canResumeRecoverableFailed}
                 runMetadata={run?.metadata}
                 runWalletAddress={executionWalletAddress as Address}
                 runFeeTokenAddress={(run?.feeTokenAddress as Address | null | undefined) ?? null}

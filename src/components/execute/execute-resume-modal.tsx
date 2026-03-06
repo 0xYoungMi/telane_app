@@ -15,7 +15,7 @@ import { Address, Hex, createPublicClient, encodeFunctionData, http, toHex } fro
 import { prepareTransactionRequest } from "viem/actions"
 import { Abis, Account, Actions, WebCryptoP256 } from "viem/tempo"
 import { useConnection, useSendTransactionSync, useWalletClient } from "wagmi"
-import { Item, submitScheduledTxRequests, submitTxs } from "@/lib/api/runs"
+import { Item, recoverRun, submitScheduledTxRequests, submitTxs } from "@/lib/api/runs"
 import type { Run } from "@/lib/api/runs"
 import { buildTransferWithMemoCall, getRunSequenceNonceKey, RESERVED_NONCE_KEYS_PER_RUN } from "@/lib/chain/tempo"
 import { getLatestAccessKeyByAccountAddress, type StoredAccessKeyPair } from "@/lib/access-key-storage"
@@ -212,6 +212,12 @@ const initialTransactionExecutionViewState: TransactionExecutionViewState = {
     sequenceStates: {},
 }
 
+function toSortedRecoverEntries(entryMap: Map<number, Hex>): { txSequence: number; txHash: string }[] {
+    return Array.from(entryMap.entries())
+        .sort(([left], [right]) => left - right)
+        .map(([txSequence, txHash]) => ({ txSequence, txHash }))
+}
+
 function reduceTransactionExecutionViewState(
     state: TransactionExecutionViewState,
     event: TransactionExecutionEvent,
@@ -274,6 +280,7 @@ export type ExecuteResumeModalProps = {
     onOpenChange: (open: boolean) => void
     runId: string
     runIndex: number
+    isRecoverMode: boolean
     runMetadata?: Record<string, unknown> | null
     runWalletAddress: Address
     runFeeTokenAddress?: Address | null
@@ -295,6 +302,7 @@ export function ExecuteResumeModal({
     onOpenChange,
     runId,
     runIndex,
+    isRecoverMode,
     runMetadata,
     runWalletAddress,
     runFeeTokenAddress,
@@ -335,6 +343,7 @@ export function ExecuteResumeModal({
     const [isCloseEnabled, setIsCloseEnabled] = useState(false)
     const broadcastedSequencesRef = useRef<Set<number>>(new Set())
     const failedSequencesRef = useRef<Set<number>>(new Set())
+    const recoverPendingEntriesRef = useRef<Map<number, Hex>>(new Map())
     const processTransactionsSubjectRef = useRef(new Subject<void>())
     const processTransactionsSubscriptionRef = useRef<Subscription | null>(null)
     const wizardContextRef = useRef<WizardContext | null>(null)
@@ -751,6 +760,7 @@ export function ExecuteResumeModal({
         setIsOptionsExpanded(true)
         broadcastedSequencesRef.current = new Set()
         failedSequencesRef.current = new Set()
+        recoverPendingEntriesRef.current = new Map()
         setTxView(initialTransactionExecutionViewState)
         clearFinalizingTimers()
         setIsFinalizing(false)
@@ -811,7 +821,8 @@ export function ExecuteResumeModal({
                     (runTransactionSnapshots ?? []).map((snapshot) => [snapshot.txSequence, snapshot]),
                 )
                 const shouldResumeViaScheduledSubmit =
-                    context.scheduled
+                    !isRecoverMode
+                    && context.scheduled
                     && typeof context.validAfter === 'number'
                     && typeof context.validBefore === 'number'
                     && Math.floor(Date.now() / 1000) < context.validBefore
@@ -837,6 +848,33 @@ export function ExecuteResumeModal({
                 })
 
                 if (sequencesToProcess.length === 0) {
+                    if (isRecoverMode) {
+                        const pendingRecoverEntries = toSortedRecoverEntries(recoverPendingEntriesRef.current)
+                        if (pendingRecoverEntries.length > 0) {
+                            context.dispatchTransactionEvent({
+                                type: 'stage',
+                                stage: 'broadcast',
+                                statusText: 'Submitting recovery...',
+                            })
+                            return from(
+                                recoverRun(context.runId, { entries: pendingRecoverEntries }).catch((error: unknown) => {
+                                    throw createTransactionStageFailure('broadcast', error)
+                                }),
+                            ).pipe(
+                                tap((nextRun) => {
+                                    patchRunRef.current(nextRun)
+                                    pendingRecoverEntries.forEach((entry) => {
+                                        recoverPendingEntriesRef.current.delete(entry.txSequence)
+                                    })
+                                    context.dispatchTransactionEvent({
+                                        type: 'success',
+                                        statusText: 'Finalizing...',
+                                    })
+                                }),
+                            )
+                        }
+                    }
+
                     context.dispatchTransactionEvent({
                         type: 'stage',
                         stage: shouldResumeViaScheduledSubmit ? 'scheduled-submit' : 'broadcast',
@@ -1261,7 +1299,11 @@ export function ExecuteResumeModal({
                                             type: 'broadcasted',
                                             count: broadcastedSequencesRef.current.size,
                                         })
-                                        state.context.submitBroadcastedTxsInBackground([submittedEntry])
+                                        if (isRecoverMode) {
+                                            recoverPendingEntriesRef.current.set(submittedEntry.txSequence, submittedEntry.txHash)
+                                        } else {
+                                            state.context.submitBroadcastedTxsInBackground([submittedEntry])
+                                        }
                                         state.context.dispatchTransactionEvent({
                                             type: 'sequence-complete',
                                             txSequence: state.txSequence,
@@ -1318,7 +1360,11 @@ export function ExecuteResumeModal({
                                         type: 'broadcasted',
                                         count: broadcastedSequencesRef.current.size,
                                     })
-                                    state.context.submitBroadcastedTxsInBackground([submittedEntry])
+                                    if (isRecoverMode) {
+                                        recoverPendingEntriesRef.current.set(submittedEntry.txSequence, submittedEntry.txHash)
+                                    } else {
+                                        state.context.submitBroadcastedTxsInBackground([submittedEntry])
+                                    }
                                     state.context.dispatchTransactionEvent({
                                         type: 'sequence-complete',
                                         txSequence: state.txSequence,
@@ -1393,7 +1439,7 @@ export function ExecuteResumeModal({
                         if (state.context.useConcurrentTx) {
                             state.context.dispatchTransactionEvent({ type: 'clear-sequence-order' })
 
-                            const finalizeConcurrentResults = (
+                            const finalizeConcurrentResults = async (
                                 settledResults: PromiseSettledResult<SubmittedEntry>[],
                                 txSequences: number[],
                             ) => {
@@ -1417,7 +1463,28 @@ export function ExecuteResumeModal({
                                         type: 'broadcasted',
                                         count: broadcastedSequencesRef.current.size,
                                     })
-                                    state.context.submitBroadcastedTxsInBackground(fulfilledEntries)
+                                    if (isRecoverMode) {
+                                        fulfilledEntries.forEach((entry) => {
+                                            recoverPendingEntriesRef.current.set(entry.txSequence, entry.txHash)
+                                        })
+                                        const pendingRecoverEntries = toSortedRecoverEntries(recoverPendingEntriesRef.current)
+                                        state.context.dispatchTransactionEvent({
+                                            type: 'stage',
+                                            stage: 'broadcast',
+                                            statusText: 'Submitting recovery...',
+                                        })
+                                        const nextRun = await recoverRun(state.context.runId, {
+                                            entries: pendingRecoverEntries,
+                                        }).catch((error: unknown) => {
+                                            throw createTransactionStageFailure('broadcast', error)
+                                        })
+                                        patchRunRef.current(nextRun)
+                                        pendingRecoverEntries.forEach((entry) => {
+                                            recoverPendingEntriesRef.current.delete(entry.txSequence)
+                                        })
+                                    } else {
+                                        state.context.submitBroadcastedTxsInBackground(fulfilledEntries)
+                                    }
                                 }
 
                                 failedSequencesRef.current = new Set(
@@ -1550,11 +1617,39 @@ export function ExecuteResumeModal({
                                     }),
                                 )
 
-                                return finalizeConcurrentResults(
+                                return await finalizeConcurrentResults(
                                     settledResults,
                                     signedEntries.map((entry) => entry.txSequence),
                                 )
                             })())
+                        }
+
+                        if (isRecoverMode) {
+                            const pendingRecoverEntries = toSortedRecoverEntries(recoverPendingEntriesRef.current)
+                            if (pendingRecoverEntries.length > 0) {
+                                state.context.dispatchTransactionEvent({
+                                    type: 'stage',
+                                    stage: 'broadcast',
+                                    statusText: 'Submitting recovery...',
+                                })
+                                return from(
+                                    recoverRun(state.context.runId, { entries: pendingRecoverEntries }).catch((error: unknown) => {
+                                        throw createTransactionStageFailure('broadcast', error)
+                                    }),
+                                ).pipe(
+                                    tap((nextRun) => {
+                                        patchRunRef.current(nextRun)
+                                        pendingRecoverEntries.forEach((entry) => {
+                                            recoverPendingEntriesRef.current.delete(entry.txSequence)
+                                        })
+                                        state.context.dispatchTransactionEvent({
+                                            type: 'success',
+                                            statusText: 'Finalizing...',
+                                        })
+                                    }),
+                                    map(() => results),
+                                )
+                            }
                         }
 
                         state.context.dispatchTransactionEvent({

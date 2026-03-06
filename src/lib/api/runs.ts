@@ -216,6 +216,10 @@ export async function submitTxs(runId: string, payload: SubmitTxsPayload): Promi
     return apiClient.post<Run>(`/runs/${runId}/submit-txs`, payload)
 }
 
+export async function recoverRun(runId: string, payload: SubmitTxsPayload): Promise<Run> {
+    return apiClient.post<Run>(`/runs/${runId}/recover`, payload)
+}
+
 export async function submitScheduledTxRequests(
     runId: string,
     payload: SubmitScheduledTxRequestsPayload,
