@@ -341,6 +341,10 @@ export function ExecuteResumeModal({
     const autoCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
     const [isFinalizing, setIsFinalizing] = useState(false)
     const [isCloseEnabled, setIsCloseEnabled] = useState(false)
+    const [isSubmittingPendingRecovery, setIsSubmittingPendingRecovery] = useState(false)
+    const [isForceClosingAfterRecovery, setIsForceClosingAfterRecovery] = useState(false)
+    const [isRecoverRetryOnlyMode, setIsRecoverRetryOnlyMode] = useState(false)
+    const [pendingRecoverCount, setPendingRecoverCount] = useState(0)
     const broadcastedSequencesRef = useRef<Set<number>>(new Set())
     const failedSequencesRef = useRef<Set<number>>(new Set())
     const recoverPendingEntriesRef = useRef<Map<number, Hex>>(new Map())
@@ -590,9 +594,15 @@ export function ExecuteResumeModal({
             if (txView.status === ExecutionStepStatus.active || isRefreshing) {
                 return false
             }
+            if (isSubmittingPendingRecovery || isForceClosingAfterRecovery) {
+                return false
+            }
+            if (isRecoverMode && pendingRecoverCount > 0) {
+                return false
+            }
             return !isFinalizing || isCloseEnabled
         },
-        [isCloseEnabled, isFinalizing, isRefreshing, txView.status],
+        [isCloseEnabled, isFinalizing, isForceClosingAfterRecovery, isRecoverMode, isRefreshing, isSubmittingPendingRecovery, pendingRecoverCount, txView.status],
     )
     const allSuccess = txView.status === ExecutionStepStatus.success
     patchRunRef.current = patchRun
@@ -639,9 +649,70 @@ export function ExecuteResumeModal({
         clearFinalizingTimers()
         setIsFinalizing(false)
         setIsCloseEnabled(false)
+        setIsSubmittingPendingRecovery(false)
+        setIsForceClosingAfterRecovery(false)
+        setIsRecoverRetryOnlyMode(false)
         void refreshRun()
         onOpenChange(false)
     }, [clearFinalizingTimers, onOpenChange, refreshRun])
+
+    const submitPendingRecoveryAndClose = useCallback(() => {
+        if (!isRecoverMode || isSubmittingPendingRecovery) {
+            return
+        }
+
+        const pendingRecoverEntries = toSortedRecoverEntries(recoverPendingEntriesRef.current)
+        if (pendingRecoverEntries.length === 0) {
+            void handleSuccessfulClose()
+            return
+        }
+
+        setIsRecoverRetryOnlyMode(true)
+        setIsSubmittingPendingRecovery(true)
+        setTxView((current) => ({
+            ...current,
+            status: ExecutionStepStatus.active,
+            stage: 'broadcast',
+            statusText: `Finalizing pending recovery (${pendingRecoverEntries.length} transactions)...`,
+            errorMessage: null,
+        }))
+
+        void recoverRun(runId, { entries: pendingRecoverEntries })
+            .then((nextRun) => {
+                patchRunRef.current(nextRun)
+                pendingRecoverEntries.forEach((entry) => {
+                    recoverPendingEntriesRef.current.delete(entry.txSequence)
+                })
+                setPendingRecoverCount(recoverPendingEntriesRef.current.size)
+                setIsSubmittingPendingRecovery(false)
+                setIsForceClosingAfterRecovery(true)
+                setTxView((current) => ({
+                    ...current,
+                    status: ExecutionStepStatus.success,
+                    statusText: 'Recovery submitted successfully. Closing in 3s...',
+                    errorMessage: null,
+                }))
+
+                if (autoCloseTimerRef.current) {
+                    clearTimeout(autoCloseTimerRef.current)
+                }
+                autoCloseTimerRef.current = setTimeout(() => {
+                    autoCloseTimerRef.current = null
+                    void handleSuccessfulClose()
+                }, 3000)
+            })
+            .catch(() => {
+                setIsSubmittingPendingRecovery(false)
+                setIsForceClosingAfterRecovery(false)
+                setTxView((current) => ({
+                    ...current,
+                    status: ExecutionStepStatus.failed,
+                    stage: 'broadcast',
+                    statusText: null,
+                    errorMessage: 'Failed while submitting recovery. Please retry.',
+                }))
+            })
+    }, [handleSuccessfulClose, isRecoverMode, isSubmittingPendingRecovery, runId])
 
     const beginFinalizingCloseWindow = useCallback(() => {
         clearFinalizingTimers()
@@ -670,11 +741,18 @@ export function ExecuteResumeModal({
             onOpenChange(true)
             return
         }
+        if (isRecoverMode && recoverPendingEntriesRef.current.size > 0) {
+            if (txView.status === ExecutionStepStatus.active || isSubmittingPendingRecovery) {
+                return
+            }
+            submitPendingRecoveryAndClose()
+            return
+        }
         if (!canCloseModal) {
             return
         }
         void handleSuccessfulClose()
-    }, [canCloseModal, handleSuccessfulClose, onOpenChange])
+    }, [canCloseModal, handleSuccessfulClose, isRecoverMode, isSubmittingPendingRecovery, onOpenChange, submitPendingRecoveryAndClose, txView.status])
 
     const submitBroadcastedTxsInBackground = useCallback((entries: { txSequence: number; txHash: string }[]) => {
         void (async () => {
@@ -761,6 +839,10 @@ export function ExecuteResumeModal({
         broadcastedSequencesRef.current = new Set()
         failedSequencesRef.current = new Set()
         recoverPendingEntriesRef.current = new Map()
+        setPendingRecoverCount(0)
+        setIsSubmittingPendingRecovery(false)
+        setIsForceClosingAfterRecovery(false)
+        setIsRecoverRetryOnlyMode(false)
         setTxView(initialTransactionExecutionViewState)
         clearFinalizingTimers()
         setIsFinalizing(false)
@@ -768,7 +850,7 @@ export function ExecuteResumeModal({
     }, [clearFinalizingTimers, open, runId])
 
     useEffect(() => {
-        if (!open || !allSuccess) {
+        if (!open || !allSuccess || isForceClosingAfterRecovery) {
             return
         }
         beginFinalizingCloseWindow()
@@ -776,7 +858,7 @@ export function ExecuteResumeModal({
         return () => {
             clearFinalizingTimers()
         }
-    }, [allSuccess, beginFinalizingCloseWindow, clearFinalizingTimers, open])
+    }, [allSuccess, beginFinalizingCloseWindow, clearFinalizingTimers, isForceClosingAfterRecovery, open])
 
     useEffect(() => {
         return () => {
@@ -1301,6 +1383,7 @@ export function ExecuteResumeModal({
                                         })
                                         if (isRecoverMode) {
                                             recoverPendingEntriesRef.current.set(submittedEntry.txSequence, submittedEntry.txHash)
+                                            setPendingRecoverCount(recoverPendingEntriesRef.current.size)
                                         } else {
                                             state.context.submitBroadcastedTxsInBackground([submittedEntry])
                                         }
@@ -1362,6 +1445,7 @@ export function ExecuteResumeModal({
                                     })
                                     if (isRecoverMode) {
                                         recoverPendingEntriesRef.current.set(submittedEntry.txSequence, submittedEntry.txHash)
+                                        setPendingRecoverCount(recoverPendingEntriesRef.current.size)
                                     } else {
                                         state.context.submitBroadcastedTxsInBackground([submittedEntry])
                                     }
@@ -1467,6 +1551,7 @@ export function ExecuteResumeModal({
                                         fulfilledEntries.forEach((entry) => {
                                             recoverPendingEntriesRef.current.set(entry.txSequence, entry.txHash)
                                         })
+                                        setPendingRecoverCount(recoverPendingEntriesRef.current.size)
                                         const pendingRecoverEntries = toSortedRecoverEntries(recoverPendingEntriesRef.current)
                                         state.context.dispatchTransactionEvent({
                                             type: 'stage',
@@ -1482,6 +1567,7 @@ export function ExecuteResumeModal({
                                         pendingRecoverEntries.forEach((entry) => {
                                             recoverPendingEntriesRef.current.delete(entry.txSequence)
                                         })
+                                        setPendingRecoverCount(recoverPendingEntriesRef.current.size)
                                     } else {
                                         state.context.submitBroadcastedTxsInBackground(fulfilledEntries)
                                     }
@@ -1642,6 +1728,7 @@ export function ExecuteResumeModal({
                                         pendingRecoverEntries.forEach((entry) => {
                                             recoverPendingEntriesRef.current.delete(entry.txSequence)
                                         })
+                                        setPendingRecoverCount(recoverPendingEntriesRef.current.size)
                                         state.context.dispatchTransactionEvent({
                                             type: 'success',
                                             statusText: 'Finalizing...',
@@ -1857,7 +1944,7 @@ export function ExecuteResumeModal({
                                                     {processingStatusText}
                                                 </div>
                                             ) : null}
-                                            {processingMode === 'direct' && processingTotalCount > 0 ? (
+                                            {processingMode === 'direct' && processingTotalCount > 0 && !isRecoverRetryOnlyMode ? (
                                                 <div className="text-[11px] tempo-muted tempo-mono">
                                                     {processingBroadcastedCount} / {processingTotalCount} broadcasted
                                                     {" · "}
@@ -1886,8 +1973,8 @@ export function ExecuteResumeModal({
                                     {executingTransactionStatus === ExecutionStepStatus.failed ? (
                                         <div className="mt-3 space-y-3">
                                             <Button
-                                                onClick={handleRetryExecutingTransaction}
-                                                disabled={isRefreshing}
+                                                onClick={isRecoverRetryOnlyMode ? submitPendingRecoveryAndClose : handleRetryExecutingTransaction}
+                                                disabled={isRefreshing || isSubmittingPendingRecovery}
                                                 size="sm"
                                                 className="tempo-btn-secondary cursor-pointer"
                                             >
