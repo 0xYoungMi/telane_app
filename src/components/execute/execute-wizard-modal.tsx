@@ -1676,12 +1676,6 @@ export function ExecuteWizardModal({
                                 calls,
                                 feeToken: rawState.context.effectiveFeeTokenAddress,
                                 nonceKey: currentNonceKey,
-                                ...(rawState.context.scheduled && typeof rawState.context.validAfter === 'number'
-                                    ? { validAfter: rawState.context.validAfter }
-                                    : {}),
-                                ...(rawState.context.scheduled && typeof rawState.context.validBefore === 'number'
-                                    ? { validBefore: rawState.context.validBefore }
-                                    : {}),
                             },
                         }
                     }),
@@ -1764,7 +1758,15 @@ export function ExecuteWizardModal({
                                 )
                             }
                             return currentAccessKeyAccount
-                                .signTransaction(state.preparedSigningRequest!)
+                                .signTransaction({
+                                    ...state.preparedSigningRequest!,
+                                    ...(typeof state.context.validAfter === 'number'
+                                        ? { validAfter: state.context.validAfter }
+                                        : {}),
+                                    ...(typeof state.context.validBefore === 'number'
+                                        ? { validBefore: state.context.validBefore }
+                                        : {}),
+                                })
                                 .then((serializedTransaction: Hex): SequenceFlowState => ({
                                     ...state,
                                     serializedTransaction: serializedTransaction as Hex,
@@ -1795,6 +1797,12 @@ export function ExecuteWizardModal({
                             gas: state.preparedSigningRequest!.gas,
                             maxFeePerGas: state.preparedSigningRequest!.maxFeePerGas,
                             maxPriorityFeePerGas: state.preparedSigningRequest!.maxPriorityFeePerGas,
+                            ...(typeof state.context.validAfter === 'number'
+                                ? { validAfter: state.context.validAfter }
+                                : {}),
+                            ...(typeof state.context.validBefore === 'number'
+                                ? { validBefore: state.context.validBefore }
+                                : {}),
                         })
                             .then((serializedTransaction: Hex): SequenceFlowState => ({
                                 ...state,

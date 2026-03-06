@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useParams, useRouter } from "next/navigation"
 import { Layout } from "@/components/layout/layout"
 import { Button } from "@/components/ui/button"
@@ -32,6 +32,7 @@ import { useAuth } from "@/components/auth/auth-provider"
 import { useOrgStore } from "@/stores/use-org-store"
 import { useBillingStore } from "@/stores/use-billing-store"
 import { useToastStore } from "@/stores/toast-store"
+import { useSupportedTokensStore } from "@/stores/use-supported-tokens-store"
 import { ImportModal } from "@/components/items/import-modal"
 import { ClearItemsModal } from "@/components/items/clear-items-modal"
 import { AddRunItemModal, type NewRunItemInput } from "@/components/items/add-run-item-modal"
@@ -52,6 +53,7 @@ export default function RunDetailPage() {
     const runId = params.runId as string
     const { currentOrgId, organizations } = useOrgStore()
     const { billingSnapshot, billingLoaded } = useBillingStore()
+    const { supportedTokens } = useSupportedTokensStore()
     const pushToast = useToastStore((state) => state.pushToast)
     const { address, isConnected } = useConnection()
 
@@ -106,6 +108,18 @@ export default function RunDetailPage() {
         } catch {
             return value
         }
+    }
+    const formatOptionalTimestamp = (seconds?: number) => {
+        if (typeof seconds !== "number" || !Number.isFinite(seconds) || seconds <= 0) {
+            return "—"
+        }
+        return new Intl.DateTimeFormat(undefined, {
+            year: "numeric",
+            month: "2-digit",
+            day: "2-digit",
+            hour: "2-digit",
+            minute: "2-digit",
+        }).format(new Date(seconds * 1000))
     }
 
     // Pagination State
@@ -244,6 +258,53 @@ export default function RunDetailPage() {
         && !hasTimeoutRetryLog
         && canExecuteRun
     const canCancel = run?.status === PayrollRunStatus.EXECUTING && !hasEverSubmitted && canExecuteRun
+    const runExecutionMetadata = (run?.metadata ?? {}) as {
+        scheduled?: { enabled?: boolean; validAfter?: number; validBefore?: number }
+        concurrent?: { enabled?: boolean }
+        accessKey?: { enabled?: boolean }
+    }
+    const shouldShowExecutionOptionsOverview = run != null && [
+        PayrollRunStatus.EXECUTING,
+        PayrollRunStatus.SUBMITTED,
+        PayrollRunStatus.PARTIAL_FAILED,
+        PayrollRunStatus.FAILED,
+        PayrollRunStatus.SETTLED,
+    ].includes(run.status)
+    const isScheduledEnabled = runExecutionMetadata.scheduled?.enabled === true
+    const isConcurrentEnabled = runExecutionMetadata.concurrent?.enabled === true
+    const isAccessKeyEnabled = runExecutionMetadata.accessKey?.enabled === true
+    const isCustomFeeTokenEnabled = Boolean(
+        run?.feeTokenAddress
+        && run?.tokenAddress
+        && run.feeTokenAddress.toLowerCase() !== run.tokenAddress.toLowerCase(),
+    )
+    const txSequenceCount = (() => {
+        if (typeof run?.lastTxSequence === "number" && run.lastTxSequence > 0) {
+            return run.lastTxSequence
+        }
+        return (run?.transactionSnapshots ?? []).reduce((max, snapshot) => (
+            snapshot.txSequence > max ? snapshot.txSequence : max
+        ), 0)
+    })()
+    const confirmedChainTxCount = (run?.transactionSnapshots ?? []).filter(
+        (snapshot) => snapshot.status === "confirmed",
+    ).length
+    const effectiveFeeTokenAddress = (run?.feeTokenAddress ?? run?.tokenAddress ?? null)?.toLowerCase() ?? null
+    const feeTokenSymbol = useMemo(() => {
+        if (!run || !effectiveFeeTokenAddress) {
+            return "—"
+        }
+        const matched = supportedTokens.find(
+            (token) => token.chainId === run.chainId && token.address.toLowerCase() === effectiveFeeTokenAddress,
+        )
+        if (matched?.symbol) {
+            return matched.symbol
+        }
+        if (run.tokenAddress?.toLowerCase() === effectiveFeeTokenAddress) {
+            return run.tokenSymbol
+        }
+        return formatAddressShort(effectiveFeeTokenAddress)
+    }, [effectiveFeeTokenAddress, run, supportedTokens])
     const maxItemsPerRun = billingSnapshot?.capabilities?.["quota:max_items_per_run"]
     const maxItemsPerRunText = typeof maxItemsPerRun === "number" && maxItemsPerRun >= 0
         ? maxItemsPerRun.toLocaleString()
@@ -952,12 +1013,21 @@ export default function RunDetailPage() {
                     <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
                         <div className="space-y-1">
                             <h1 className="tempo-text-card-title">Run Detail</h1>
-                            <div className="text-[13px] text-muted-foreground font-mono">{run.id}</div>
+                            <div className="flex items-center gap-2 text-[13px] text-muted-foreground font-mono">
+                                <span>{run.id}</span>
+                                <CopyButton
+                                    value={run.id}
+                                    className="h-4 w-4 -ml-1"
+                                    iconClassName="h-2.5 w-2.5"
+                                    title="Copy run id"
+                                    ariaLabel="Copy run id"
+                                />
+                            </div>
                         </div>
 
-                        <div className="flex items-center gap-3">
+                        <div className="flex flex-wrap items-center justify-end gap-2">
                             {/* Secondary Actions */}
-                            <div className="flex items-center gap-2 mr-2">
+                            <div className="flex items-center gap-2">
                                 {shouldShowRefresh && (
                                     <div className="flex items-center gap-2">
                                         <Button
@@ -965,7 +1035,7 @@ export default function RunDetailPage() {
                                             size="icon"
                                             onClick={handleRefresh}
                                             disabled={isRefreshing}
-                                            className="h-8 w-8 tempo-btn-secondary cursor-pointer"
+                                            className="h-9 w-9 tempo-btn-secondary cursor-pointer"
                                             title="Refresh status"
                                         >
                                             <RefreshCw className={`h-4 w-4 ${isRefreshing ? 'animate-spin' : ''}`} />
@@ -1100,20 +1170,20 @@ export default function RunDetailPage() {
                 </div>
 
                 {/* Flat Grid Layout - De-containerized */}
-                <div className="grid grid-cols-1 md:grid-cols-4 gap-8 -mx-4 py-4 px-4 tempo-t-border rounded-t-xl">
-                    {/* Col 1: Overview */}
+                <div className="grid grid-cols-1 md:grid-cols-4 gap-8 -mx-4 pt-4 pb-2 px-4 tempo-t-border rounded-t-xl">
+                    {/* Col 1: Core */}
                     <div className="space-y-5">
                         <h3 className="text-[13px] font-semibold text-foreground tempo-mono select-none">Overview</h3>
-                        <div className="space-y-4">
-                            <div>
+                        <div className="space-y-3">
+                            <div className="min-h-[52px]">
                                 <div className="text-[11px] tempo-muted uppercase tracking-wider mb-1">Period</div>
                                 <div className="text-[13px] font-medium">{run.period}</div>
                             </div>
-                            <div>
+                            <div className="min-h-[52px]">
                                 <div className="text-[11px] tempo-muted uppercase tracking-wider mb-1">Purpose</div>
                                 <div className="text-[13px] font-medium uppercase">{run.purpose}</div>
                             </div>
-                            <div>
+                            <div className="min-h-[52px]">
                                 <div className="text-[11px] tempo-muted uppercase tracking-wider mb-1">Organization</div>
                                 <div className="text-[13px] font-medium">{organizations?.find(org => org.id === run.orgId)?.name || '—'}</div>
                             </div>
@@ -1123,32 +1193,38 @@ export default function RunDetailPage() {
                     {/* Col 2: Financials */}
                     <div className="space-y-5">
                         <h3 className="text-[13px] font-semibold text-foreground tempo-mono select-none">Financials</h3>
-                        <div className="space-y-4">
-                            <div>
+                        <div className="space-y-3">
+                            <div className="min-h-[52px]">
                                 <div className="text-[11px] tempo-muted uppercase tracking-wider mb-1">Amount</div>
                                 <div className="text-2xl font-medium tempo-numeric tracking-tight flex items-baseline gap-1.5 text-foreground/90">
                                     {run.totalAmount ? formatUnits(BigInt(run.totalAmount), run.tokenDecimals) : '0'}
                                     <span className="text-[13px] tempo-muted font-normal">{run.tokenSymbol}</span>
                                 </div>
                             </div>
-                            <div>
+                            <div className="min-h-[52px]">
                                 <div className="text-[11px] tempo-muted uppercase tracking-wider mb-1">Recipients</div>
-                                <div className="text-[13px] font-medium">{run.itemCount}
-                                    {/* <span className="tempo-muted font-normal">Recipients{run.itemCount !== 1 ? 's' : ''}</span> */}
-                                </div>
+                                <div className="text-[13px] font-medium">{run.itemCount}</div>
+                            </div>
+                            <div className="min-h-[52px]">
+                                <div className="text-[11px] tempo-muted uppercase tracking-wider mb-1">Tx Sequences</div>
+                                <div className="text-[13px] font-medium">{txSequenceCount}</div>
+                            </div>
+                            <div className="min-h-[52px]">
+                                <div className="text-[11px] tempo-muted uppercase tracking-wider mb-1">On-chain Confirmations</div>
+                                <div className="text-[13px] font-medium">{confirmedChainTxCount}</div>
                             </div>
                         </div>
                     </div>
 
-                    {/* Col 3: Payment Method */}
+                    {/* Col 3: Payment + Progress */}
                     <div className="space-y-5">
-                        <h3 className="text-[13px] font-semibold text-foreground tempo-mono select-none">Payment Method</h3>
-                        <div className="space-y-4">
-                            <div>
+                        <h3 className="text-[13px] font-semibold text-foreground tempo-mono select-none">Payment & Assets</h3>
+                        <div className="space-y-3">
+                            <div className="min-h-[52px]">
                                 <div className="text-[11px] tempo-muted uppercase tracking-wider mb-1">Chain</div>
                                 <div className="text-[13px] font-medium">{chainLabelById[run.chainId] ?? `Chain ${run.chainId}`}</div>
                             </div>
-                            <div>
+                            <div className="min-h-[52px]">
                                 <div className="text-[11px] tempo-muted uppercase tracking-wider mb-1">Token</div>
                                 <div className="flex items-center gap-2">
                                     <span className="text-[13px] font-medium">{run.tokenSymbol}</span>
@@ -1161,7 +1237,23 @@ export default function RunDetailPage() {
                                     />
                                 </div>
                             </div>
-                            <div>
+                            <div className="min-h-[52px]">
+                                <div className="text-[11px] tempo-muted uppercase tracking-wider mb-1">Fee Token</div>
+                                <div className="flex items-center gap-2">
+                                    <span className="text-[13px] font-medium">
+                                        {feeTokenSymbol}
+                                    </span>
+                                    <CopyButton
+                                        value={(run.feeTokenAddress ?? run.tokenAddress) ?? ""}
+                                        className="h-4 w-4 -ml-1"
+                                        iconClassName="h-2.5 w-2.5"
+                                        title="Copy fee token address"
+                                        ariaLabel="Copy fee token address"
+                                        disabled={!run.feeTokenAddress && !run.tokenAddress}
+                                    />
+                                </div>
+                            </div>
+                            <div className="min-h-[52px]">
                                 <div className="text-[11px] tempo-muted uppercase tracking-wider mb-1">Wallet</div>
                                 <div className="flex items-center gap-2">
                                     <span className="text-[13px] font-mono tempo-muted">
@@ -1199,6 +1291,34 @@ export default function RunDetailPage() {
                                                 {isRefreshing ? 'Syncing' : 'Live'}
                                             </span>
                                         </div>
+                                        {shouldShowExecutionOptionsOverview ? (
+                                            <div className="mt-4">
+                                                <div className="flex flex-wrap gap-2">
+                                                    <span className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[9px] font-medium uppercase tracking-[0.06em] ${isScheduledEnabled ? 'border-foreground/70 text-foreground' : 'border-muted-foreground/30 text-muted-foreground'}`}>
+                                                        Scheduled
+                                                    </span>
+                                                    <span className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[9px] font-medium uppercase tracking-[0.06em] ${isConcurrentEnabled ? 'border-foreground/70 text-foreground' : 'border-muted-foreground/30 text-muted-foreground'}`}>
+                                                        Concurrent
+                                                    </span>
+                                                    <span className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[9px] font-medium uppercase tracking-[0.06em] ${isAccessKeyEnabled ? 'border-foreground/70 text-foreground' : 'border-muted-foreground/30 text-muted-foreground'}`}>
+                                                        Access Key
+                                                    </span>
+                                                    <span className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[9px] font-medium uppercase tracking-[0.06em] ${isCustomFeeTokenEnabled ? 'border-foreground/70 text-foreground' : 'border-muted-foreground/30 text-muted-foreground'}`}>
+                                                        Custom Fee Token
+                                                    </span>
+                                                </div>
+                                                {isScheduledEnabled ? (
+                                                    <div className="mt-2 space-y-1">
+                                                        <div className="text-[10px] tempo-muted">
+                                                            Execute After: {formatOptionalTimestamp(runExecutionMetadata.scheduled?.validAfter)}
+                                                        </div>
+                                                        <div className="text-[10px] tempo-muted">
+                                                            Expire At: {formatOptionalTimestamp(runExecutionMetadata.scheduled?.validBefore)}
+                                                        </div>
+                                                    </div>
+                                                ) : null}
+                                            </div>
+                                        ) : null}
                                     </>
                                 )}
                             </div>

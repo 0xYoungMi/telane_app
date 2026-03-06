@@ -180,7 +180,15 @@ export function ImportModal({ runId, isOpen, onClose, onSuccess }: ImportModalPr
                 handleClose()
             }
         }}>
-            <DialogContent showCloseButton={false} className="p-0 border-none bg-transparent shadow-none max-w-none w-full">
+            <DialogContent
+                showCloseButton={false}
+                className="p-0 border-none bg-transparent shadow-none max-w-none w-full"
+                onInteractOutside={(event) => {
+                    if (isImporting || isValidating) {
+                        event.preventDefault()
+                    }
+                }}
+            >
                 <DialogTitle className="sr-only">Import Items</DialogTitle>
                 <DialogDescription className="sr-only">
                     Upload a CSV file to import payroll items.
