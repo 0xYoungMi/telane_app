@@ -292,7 +292,7 @@ export type ExecuteResumeModalProps = {
         status: 'submitted' | 'confirmed' | 'failed' | null
         latestScheduledTxRequestStatus: 'pending' | 'submitted' | 'failed' | null
     }>
-    items: Item[]
+    fetchExecutionItems: () => Promise<Item[]>
     refreshRun: () => Promise<void>
     patchRun: (run: Run) => void
 }
@@ -309,7 +309,7 @@ export function ExecuteResumeModal({
     runTokenAddress,
     runTokenDecimals,
     runTransactionSnapshots,
-    items,
+    fetchExecutionItems,
     refreshRun,
     patchRun,
 }: ExecuteResumeModalProps) {
@@ -334,6 +334,8 @@ export function ExecuteResumeModal({
     ) ?? normalizedRunTokenAddress
     const [phase, setPhase] = useState<ResumePhase>(ResumePhase.Config)
     const [isOptionsExpanded, setIsOptionsExpanded] = useState(true)
+    const [executionItems, setExecutionItems] = useState<Item[]>([])
+    const [itemsPreflightStatus, setItemsPreflightStatus] = useState<'idle' | 'loading' | 'ready' | 'failed'>('idle')
     const [txView, setTxView] = useState<TransactionExecutionViewState>(initialTransactionExecutionViewState)
     const [isRefreshing, setIsRefreshing] = useState(false)
     const [pendingAutoCloseAfterRefresh, setPendingAutoCloseAfterRefresh] = useState(false)
@@ -383,6 +385,22 @@ export function ExecuteResumeModal({
         () => BigInt(10) ** BigInt(runTokenDecimals),
         [runTokenDecimals],
     )
+    const isItemsPreflightLoading = itemsPreflightStatus === 'loading'
+    const isItemsPreflightReady = itemsPreflightStatus === 'ready'
+    const isItemsPreflightFailed = itemsPreflightStatus === 'failed'
+
+    const loadExecutionItemsPreflight = useCallback(async () => {
+        setItemsPreflightStatus('loading')
+        try {
+            const nextItems = await fetchExecutionItems()
+            setExecutionItems(nextItems)
+            setItemsPreflightStatus('ready')
+        } catch (error) {
+            console.error('Failed to load execution items:', error)
+            setExecutionItems([])
+            setItemsPreflightStatus('failed')
+        }
+    }, [fetchExecutionItems])
 
     const computeResumeAnalysis = useCallback((): ResumeAnalysis | null => {
         if (!runTransactionSnapshots) {
@@ -782,7 +800,7 @@ export function ExecuteResumeModal({
         effectiveFeeTokenAddress,
         normalizedRunTokenAddress,
         feeTokenBufferRaw,
-        items,
+        items: executionItems,
         useAccessKey,
         scheduled: metadata.scheduled?.enabled === true,
         validAfter: metadata.scheduled?.validAfter,
@@ -795,9 +813,12 @@ export function ExecuteResumeModal({
     }
 
     const handleStartExecution = useCallback(() => {
+        if (!isItemsPreflightReady) {
+            return
+        }
         setPhase(ResumePhase.Executing)
         processTransactionsSubjectRef.current.next()
-    }, [])
+    }, [isItemsPreflightReady])
 
     const handleRetryExecutingTransaction = useCallback(() => {
         failedSequencesRef.current = new Set()
@@ -836,6 +857,8 @@ export function ExecuteResumeModal({
 
         setPhase(ResumePhase.Config)
         setIsOptionsExpanded(true)
+        setItemsPreflightStatus('idle')
+        setExecutionItems([])
         broadcastedSequencesRef.current = new Set()
         failedSequencesRef.current = new Set()
         recoverPendingEntriesRef.current = new Map()
@@ -848,6 +871,16 @@ export function ExecuteResumeModal({
         setIsFinalizing(false)
         setIsCloseEnabled(false)
     }, [clearFinalizingTimers, open, runId])
+
+    useEffect(() => {
+        if (!open || phase !== ResumePhase.Config) {
+            return
+        }
+        if (itemsPreflightStatus === 'loading' || itemsPreflightStatus === 'ready') {
+            return
+        }
+        void loadExecutionItemsPreflight()
+    }, [itemsPreflightStatus, loadExecutionItemsPreflight, open, phase])
 
     useEffect(() => {
         if (!open || !allSuccess || isForceClosingAfterRecovery) {
@@ -1885,7 +1918,13 @@ export function ExecuteResumeModal({
                     <CardHeader className="px-6">
                         <CardTitle className="tempo-text-card-title">Resume Run</CardTitle>
                         <CardDescription className="tempo-text-body">
-                            Review the current steps and continue only the sequences that are safe to resume.
+                            {phase === ResumePhase.Config
+                                ? isItemsPreflightLoading
+                                    ? 'Preparing execution data...'
+                                    : isItemsPreflightFailed
+                                        ? 'Failed to load execution items. Retry.'
+                                        : 'Review the current steps and continue only the sequences that are safe to resume.'
+                                : 'Review the current steps and continue only the sequences that are safe to resume.'}
                         </CardDescription>
                     </CardHeader>
                     <CardContent className="px-6 pt-6 tempo-t-border rounded-t-xl">
@@ -1995,6 +2034,7 @@ export function ExecuteResumeModal({
                                         !isConnected
                                         || !address
                                         || isRefreshing
+                                        || !isItemsPreflightReady
                                         || !resumeAnalysis
                                         || resumeAnalysis.readyCount === 0
                                         || resumeAnalysis.waitingCount > 0
@@ -2003,6 +2043,19 @@ export function ExecuteResumeModal({
                                     className="tempo-btn-primary cursor-pointer"
                                 >
                                     Continue
+                                </Button>
+                            ) : null}
+                            {phase === ResumePhase.Config && isItemsPreflightFailed ? (
+                                <Button
+                                    variant="outline"
+                                    onClick={() => {
+                                        void loadExecutionItemsPreflight()
+                                    }}
+                                    disabled={isItemsPreflightLoading}
+                                    size="sm"
+                                    className="tempo-btn-secondary cursor-pointer"
+                                >
+                                    Retry load
                                 </Button>
                             ) : null}
                             <Button

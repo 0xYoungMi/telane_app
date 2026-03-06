@@ -269,7 +269,7 @@ export async function listItems(runId: string, params: ListItemsParams = {}): Pr
 }
 
 export async function fetchAllItems(runId: string): Promise<Item[]> {
-    const BATCH_SIZE = 200
+    const BATCH_SIZE = 1024
     let allItems: Item[] = []
     let offset = 0
     let hasMore = true

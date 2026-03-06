@@ -336,7 +336,7 @@ export type ExecuteWizardModalProps = {
     runFeeTokenAddress?: Address | null
     runTokenAddress: Address
     runTokenDecimals: number
-    items: Item[]
+    fetchExecutionItems: () => Promise<Item[]>
     refreshRun: () => Promise<void>
     patchRun: (run: Run) => void
 }
@@ -352,7 +352,7 @@ export function ExecuteWizardModal({
     runFeeTokenAddress,
     runTokenAddress,
     runTokenDecimals,
-    items,
+    fetchExecutionItems,
     refreshRun,
     patchRun,
 }: ExecuteWizardModalProps) {
@@ -427,6 +427,8 @@ export function ExecuteWizardModal({
     const hasInitializedFreshRef = useRef(false)
     const activeAccessKeyRecordRef = useRef<StoredAccessKeyPair | null>(null)
     const [isRefreshing, setIsRefreshing] = useState(false)
+    const [executionItems, setExecutionItems] = useState<Item[]>([])
+    const [itemsPreflightStatus, setItemsPreflightStatus] = useState<'idle' | 'loading' | 'ready' | 'failed'>('idle')
     const wizardContextRef = useRef<WizardContext | null>(null)
     const executeRunSubjectRef = useRef(new Subject<void>())
     const processTransactionsSubjectRef = useRef(new Subject<void>())
@@ -439,6 +441,9 @@ export function ExecuteWizardModal({
     const canToggleUseAccessKey = canUseAccessKeyCapability && isConnected && Boolean(address)
 
     const phase = executionViewState.phase
+    const isItemsPreflightLoading = itemsPreflightStatus === 'loading'
+    const isItemsPreflightReady = itemsPreflightStatus === 'ready'
+    const isItemsPreflightFailed = itemsPreflightStatus === 'failed'
     const isPaused = executionViewState.isPaused
     const executingRunStatus = executionViewState.executingRunStatus
     const executingRunFailureReason = executionViewState.executingRunFailureReason
@@ -568,8 +573,8 @@ export function ExecuteWizardModal({
         [selectedFeeTokenDecimals],
     )
     const runTokenAmountRaw = useMemo(
-        () => items.reduce((sum, item) => sum + BigInt(item.amount ?? "0"), BigInt(0)),
-        [items],
+        () => executionItems.reduce((sum, item) => sum + BigInt(item.amount ?? "0"), BigInt(0)),
+        [executionItems],
     )
     const isFeeTokenSameAsRunToken = effectiveFeeTokenAddress.toLowerCase() === normalizedRunTokenAddress.toLowerCase()
     const accessKeyTokenAmountRaw = isFeeTokenSameAsRunToken
@@ -870,12 +875,12 @@ export function ExecuteWizardModal({
     }, [runId])
 
     const handleStartExecution = useCallback(() => {
-        if (isScheduleConfigInvalid || isAccessKeyConfigInvalid) {
+        if (!isItemsPreflightReady || isScheduleConfigInvalid || isAccessKeyConfigInvalid) {
             return
         }
         setIsOptionsExpanded(false)
         executeRunSubjectRef.current.next()
-    }, [isAccessKeyConfigInvalid, isScheduleConfigInvalid])
+    }, [isAccessKeyConfigInvalid, isItemsPreflightReady, isScheduleConfigInvalid])
 
     const handleRetryExecuteRun = useCallback(() => {
         executeRunSubjectRef.current.next()
@@ -1071,7 +1076,7 @@ export function ExecuteWizardModal({
         runStatus,
         address,
         chain: chain as NonNullable<ReturnType<typeof useConnection>['chain']>,
-        items,
+        items: executionItems,
         activeAccessKeyRecord,
         useAccessKey,
         isNewAccessKey,
@@ -1089,6 +1094,19 @@ export function ExecuteWizardModal({
         dispatchTransactionEvent,
         submitBroadcastedTxsInBackground,
     }
+
+    const loadExecutionItemsPreflight = useCallback(async () => {
+        setItemsPreflightStatus('loading')
+        try {
+            const nextItems = await fetchExecutionItems()
+            setExecutionItems(nextItems)
+            setItemsPreflightStatus('ready')
+        } catch (error) {
+            console.error('Failed to load execution items:', error)
+            setExecutionItems([])
+            setItemsPreflightStatus('failed')
+        }
+    }, [fetchExecutionItems])
 
     const formatAccessKeyDisplayAmount = useCallback((value: bigint, decimals: number) => {
         const safeDecimals = Math.max(0, decimals)
@@ -2208,6 +2226,8 @@ export function ExecuteWizardModal({
     useEffect(() => {
         if (!open) {
             hasInitializedFreshRef.current = false
+            setItemsPreflightStatus('idle')
+            setExecutionItems([])
             return
         }
         if (hasInitializedFreshRef.current) {
@@ -2234,8 +2254,20 @@ export function ExecuteWizardModal({
             clearFinalizingTimers()
             setIsFinalizing(false)
             setIsCloseEnabled(false)
+            setItemsPreflightStatus('idle')
+            setExecutionItems([])
         }, 0)
     }, [clearFinalizingTimers, defaultFeeTokenAddress, normalizedRunTokenAddress, open, runFeeTokenAddress, runStatus])
+
+    useEffect(() => {
+        if (!open || phase !== ExecuteWizardPhase.Config) {
+            return
+        }
+        if (itemsPreflightStatus === 'loading' || itemsPreflightStatus === 'ready') {
+            return
+        }
+        void loadExecutionItemsPreflight()
+    }, [itemsPreflightStatus, loadExecutionItemsPreflight, open, phase])
 
     useEffect(() => {
         if (!open || !allSuccess) {
@@ -2512,7 +2544,11 @@ export function ExecuteWizardModal({
                         <CardTitle className="tempo-text-card-title">Execute Run</CardTitle>
                         <CardDescription className="tempo-text-body">
                             {phase === ExecuteWizardPhase.Config
-                                ? 'Review the execution setup, then start the run.'
+                                ? isItemsPreflightLoading
+                                    ? 'Preparing execution data...'
+                                    : isItemsPreflightFailed
+                                        ? 'Failed to load execution items. Retry.'
+                                        : 'Complete each step to execute this run.'
                                 : 'Complete each step to execute this run.'}
                         </CardDescription>
                     </CardHeader>
@@ -2691,6 +2727,7 @@ export function ExecuteWizardModal({
                                         connection.status !== 'connected'
                                         || !address
                                         || isRefreshing
+                                        || !isItemsPreflightReady
                                         || isScheduleConfigInvalid
                                         || isAccessKeyConfigInvalid
                                     }
@@ -2698,6 +2735,19 @@ export function ExecuteWizardModal({
                                     className="tempo-btn-primary cursor-pointer"
                                 >
                                     Start
+                                </Button>
+                            )}
+                            {phase === ExecuteWizardPhase.Config && isItemsPreflightFailed && (
+                                <Button
+                                    variant="outline"
+                                    onClick={() => {
+                                        void loadExecutionItemsPreflight()
+                                    }}
+                                    disabled={isItemsPreflightLoading}
+                                    size="sm"
+                                    className="tempo-btn-secondary cursor-pointer"
+                                >
+                                    Retry load
                                 </Button>
                             )}
                             {shouldShowRefreshStatus && (

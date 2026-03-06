@@ -80,8 +80,6 @@ export default function RunDetailPage() {
     const [isExportModalOpen, setIsExportModalOpen] = useState(false)
     const refreshCooldownRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
-    const [executionItems, setExecutionItems] = useState<Item[]>([])
-    const [isPreparingExecution, setIsPreparingExecution] = useState(false)
     const [isAddItemModalOpen, setIsAddItemModalOpen] = useState(false)
     const [isSubmittingAdd, setIsSubmittingAdd] = useState(false)
     const [editingItem, setEditingItem] = useState<Item | null>(null)
@@ -189,7 +187,7 @@ export default function RunDetailPage() {
         const matched = candidates.find((value) => typeof value === 'string' && value.length > 0)
         return typeof matched === 'string' ? matched : null
     })()
-    const isExecutionInProgress = isPreparingExecution || isExecuteWizardOpen || isResumeModalOpen
+    const isExecutionInProgress = isExecuteWizardOpen || isResumeModalOpen
     const isItemMutating = isSubmittingAdd || isSubmittingEdit || removingItemId !== null
     const executionWalletAddress = ((run?.walletAddress as Address | null) ?? (isConnected && address ? (address as Address) : null))
 
@@ -229,6 +227,11 @@ export default function RunDetailPage() {
         && !isRemoveItemModalOpen
         && !isItemMutating
     const canExecute = run?.status === PayrollRunStatus.READY && canExecuteRun
+    const isRunWalletMismatch = Boolean(
+        run?.walletAddress
+        && address
+        && run.walletAddress.toLowerCase() !== address.toLowerCase(),
+    )
     const canResume = (
         run?.status === PayrollRunStatus.EXECUTING
         || run?.status === PayrollRunStatus.SUBMITTED
@@ -405,56 +408,14 @@ export default function RunDetailPage() {
             })
     }, [ITEMS_PER_PAGE, run?.itemCount, runId, viewModePage])
 
-    const prepareExecutionModal = async () => {
-        if (!runId) return
-        if (isPreparingExecution) return
-        if (!canExecuteRun) return
-        if (!canOpenWizard) return
-        if (!isConnected || !address) {
-            pushToast({
-                tone: "error",
-                title: "Wallet connection required",
-                description: "Connect the assigned wallet before starting execution.",
-            })
-            return
-        }
-        if (run?.walletAddress && run.walletAddress.toLowerCase() !== address.toLowerCase()) {
-            pushToast({
-                tone: "error",
-                title: "Wallet mismatch",
-                description: "Switch to the run wallet before starting execution.",
-            })
-            return
-        }
-
-        setIsPreparingExecution(true)
-        try {
-            const allItems = await fetchAllItems(runId)
-            setExecutionItems(allItems)
-            return allItems
-        } catch (error) {
-            console.error('Failed to prepare execution items:', error)
-            setIsPreparingExecution(false)
-            return
-        } finally {
-            setIsPreparingExecution(false)
-        }
-    }
-
     const handleOpenExecuteWizard = async () => {
         if (!canExecute) return
         if (isRunsQuotaReached) return
-        const allItems = await prepareExecutionModal()
-        if (!allItems) return
-        setExecutionItems(allItems)
         setIsExecuteWizardOpen(true)
     }
 
     const handleOpenResumeModal = async () => {
         if (!canResume) return
-        const allItems = await prepareExecutionModal()
-        if (!allItems) return
-        setExecutionItems(allItems)
         setIsResumeModalOpen(true)
     }
 
@@ -1062,10 +1023,21 @@ export default function RunDetailPage() {
                                             onClick={() => {
                                                 void handleOpenExecuteWizard()
                                             }}
-                                            disabled={!canOpenWizard || isExecutionInProgress || isRunsQuotaReached}
+                                            disabled={
+                                                !canOpenWizard
+                                                || isExecutionInProgress
+                                                || isRunsQuotaReached
+                                                || !isConnected
+                                                || !address
+                                                || isRunWalletMismatch
+                                            }
                                             title={
                                                 isRunsQuotaReached
                                                     ? runsQuotaHint
+                                                    : !isConnected || !address
+                                                        ? "Connect the run wallet to execute"
+                                                        : isRunWalletMismatch
+                                                            ? "Switch to the run wallet before starting execution"
                                                     : !canOpenWizard
                                                         ? "Add items and save changes to execute"
                                                         : "Start payroll execution"
@@ -1099,15 +1071,11 @@ export default function RunDetailPage() {
                                             onClick={() => {
                                                 void handleOpenResumeModal()
                                             }}
-                                            disabled={!canOpenWizard || isPreparingExecution}
+                                            disabled={!canOpenWizard}
                                             title={!canOpenWizard ? "Resolve pending states to continue" : "Resume execution"}
                                             className="tempo-btn-primary cursor-pointer"
                                         >
-                                            {isPreparingExecution ? (
-                                                "Opening resume..."
-                                            ) : (
-                                                "Resume"
-                                            )}
+                                            {"Resume"}
                                         </Button>
                                     </>
                                 )}
@@ -1115,7 +1083,7 @@ export default function RunDetailPage() {
                                     <Button
                                         variant="default"
                                         onClick={handleRestartTimeout}
-                                        disabled={isRestartingTimeout || isPreparingExecution}
+                                        disabled={isRestartingTimeout}
                                         title="Reset timeout failure and move run back to ready"
                                         className="tempo-btn-primary cursor-pointer"
                                     >
@@ -1598,7 +1566,6 @@ export default function RunDetailPage() {
                 open={isExecuteWizardOpen && !!executionWalletAddress}
                 onOpenChange={(open) => {
                     setIsExecuteWizardOpen(open)
-                    if (!open) setExecutionItems([])
                 }}
                 runId={runId}
                 runIndex={run?.runIndex ?? 0}
@@ -1607,7 +1574,7 @@ export default function RunDetailPage() {
                 runFeeTokenAddress={(run?.feeTokenAddress as Address | null | undefined) ?? null}
                 runTokenAddress={run?.tokenAddress as Address}
                 runTokenDecimals={run?.tokenDecimals ?? 6}
-                items={executionItems.length > 0 ? executionItems : items}
+                fetchExecutionItems={() => fetchAllItems(runId)}
                 refreshRun={refreshRunExecutionData}
                 patchRun={patchRun}
             />
@@ -1615,7 +1582,6 @@ export default function RunDetailPage() {
                 open={isResumeModalOpen && !!executionWalletAddress}
                 onOpenChange={(open) => {
                     setIsResumeModalOpen(open)
-                    if (!open) setExecutionItems([])
                 }}
                 runId={runId}
                 runIndex={run?.runIndex ?? 0}
@@ -1626,7 +1592,7 @@ export default function RunDetailPage() {
                 runTokenAddress={run?.tokenAddress as Address}
                 runTokenDecimals={run?.tokenDecimals ?? 6}
                 runTransactionSnapshots={run?.transactionSnapshots}
-                items={executionItems.length > 0 ? executionItems : items}
+                fetchExecutionItems={() => fetchAllItems(runId)}
                 refreshRun={refreshRunExecutionData}
                 patchRun={patchRun}
             />
