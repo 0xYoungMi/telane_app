@@ -2263,7 +2263,7 @@ export function ExecuteWizardModal({
         if (!open || phase !== ExecuteWizardPhase.Config) {
             return
         }
-        if (itemsPreflightStatus === 'loading' || itemsPreflightStatus === 'ready') {
+        if (itemsPreflightStatus !== 'idle') {
             return
         }
         void loadExecutionItemsPreflight()
@@ -2720,7 +2720,7 @@ export function ExecuteWizardModal({
                     </CardContent>
                     <CardFooter className="tempo-t-border rounded-t-xl px-6 pt-6">
                         <div className="flex flex-row gap-2 w-full justify-end">
-                            {phase === ExecuteWizardPhase.Config && (
+                            {phase === ExecuteWizardPhase.Config && !isItemsPreflightFailed && (
                                 <Button
                                     onClick={handleStartExecution}
                                     disabled={
@@ -2747,7 +2747,7 @@ export function ExecuteWizardModal({
                                     size="sm"
                                     className="tempo-btn-secondary cursor-pointer"
                                 >
-                                    Retry load
+                                    Reload
                                 </Button>
                             )}
                             {shouldShowRefreshStatus && (

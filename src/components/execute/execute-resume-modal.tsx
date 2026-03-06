@@ -876,7 +876,7 @@ export function ExecuteResumeModal({
         if (!open || phase !== ResumePhase.Config) {
             return
         }
-        if (itemsPreflightStatus === 'loading' || itemsPreflightStatus === 'ready') {
+        if (itemsPreflightStatus !== 'idle') {
             return
         }
         void loadExecutionItemsPreflight()
@@ -2027,7 +2027,7 @@ export function ExecuteResumeModal({
                     </CardContent>
                     <CardFooter className="tempo-t-border rounded-t-xl px-6 pt-6">
                         <div className="flex flex-row gap-2 w-full justify-end">
-                            {phase === ResumePhase.Config ? (
+                            {phase === ResumePhase.Config && !isItemsPreflightFailed ? (
                                 <Button
                                     onClick={handleStartExecution}
                                     disabled={
@@ -2055,7 +2055,7 @@ export function ExecuteResumeModal({
                                     size="sm"
                                     className="tempo-btn-secondary cursor-pointer"
                                 >
-                                    Retry load
+                                    Reload
                                 </Button>
                             ) : null}
                             <Button
