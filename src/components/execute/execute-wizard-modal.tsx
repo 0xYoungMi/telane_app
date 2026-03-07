@@ -2201,8 +2201,14 @@ export function ExecuteWizardModal({
                                     stage: 'sign',
                                     statusText: `Signing ${results.length} transactions...`,
                                 })
-                                for (const result of results) {
+                                for (const [index, result] of results.entries()) {
                                     const directState = result.directState!
+                                    state.context.dispatchTransactionEvent({
+                                        type: 'sign-progress',
+                                        current: index + 1,
+                                        total: results.length,
+                                    })
+                                    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
                                     const preparedRequest = await prepareTransactionRequest(
                                         state.publicClient as never,
                                         {
@@ -2719,17 +2725,21 @@ export function ExecuteWizardModal({
                                                         )}
                                                         {step.key === ExecutionStepKeys.ExecutingTransaction
                                                             && processingMode === 'direct'
-                                                            && processingTotalCount > 0 && (
+                                                            && processingTotalCount > 0
+                                                            && !useConcurrentTx && (
                                                                 <div className="text-[11px] tempo-muted tempo-mono">
                                                                     {processingBroadcastedCount} / {processingTotalCount} broadcasted
                                                                     {" · "}
                                                                     {Math.max(processingTotalCount - processingBroadcastedCount - processingFailedCount, 0)} pending
-                                                                    {useConcurrentTx && processingFailedCount > 0 ? (
-                                                                        <>
-                                                                            {" · "}
-                                                                            {processingFailedCount} failed
-                                                                        </>
-                                                                    ) : null}
+                                                                </div>
+                                                            )}
+                                                        {step.key === ExecutionStepKeys.ExecutingTransaction
+                                                            && processingMode === 'direct'
+                                                            && processingTotalCount > 0
+                                                            && useConcurrentTx
+                                                            && processingFailedCount > 0 && (
+                                                                <div className="text-[11px] tempo-muted tempo-mono">
+                                                                    {processingFailedCount} failed
                                                                 </div>
                                                             )}
                                                         {isFailed && (

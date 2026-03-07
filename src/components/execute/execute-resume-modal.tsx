@@ -1736,8 +1736,14 @@ export function ExecuteResumeModal({
                                     statusText: `Signing ${results.length} transactions...`,
                                 })
 
-                                for (const result of results) {
+                                for (const [index, result] of results.entries()) {
                                     const directState = result.directState!
+                                    state.context.dispatchTransactionEvent({
+                                        type: 'sign-progress',
+                                        current: index + 1,
+                                        total: results.length,
+                                    })
+                                    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
                                     const preparedRequest = await prepareTransactionRequest(
                                         state.publicClient as never,
                                         {
@@ -2056,17 +2062,23 @@ export function ExecuteResumeModal({
                                                     {processingStatusText}
                                                 </div>
                                             ) : null}
-                                            {processingMode === 'direct' && processingTotalCount > 0 && !isRecoverRetryOnlyMode ? (
+                                            {processingMode === 'direct'
+                                                && processingTotalCount > 0
+                                                && !isRecoverRetryOnlyMode
+                                                && !useConcurrentTx ? (
                                                 <div className="text-[11px] tempo-muted tempo-mono">
                                                     {processingBroadcastedCount} / {processingTotalCount} broadcasted
                                                     {" · "}
                                                     {Math.max(processingTotalCount - processingBroadcastedCount - processingFailedCount, 0)} pending
-                                                    {useConcurrentTx && processingFailedCount > 0 ? (
-                                                        <>
-                                                            {" · "}
-                                                            {processingFailedCount} failed
-                                                        </>
-                                                    ) : null}
+                                                </div>
+                                            ) : null}
+                                            {processingMode === 'direct'
+                                                && processingTotalCount > 0
+                                                && !isRecoverRetryOnlyMode
+                                                && useConcurrentTx
+                                                && processingFailedCount > 0 ? (
+                                                <div className="text-[11px] tempo-muted tempo-mono">
+                                                    {processingFailedCount} failed
                                                 </div>
                                             ) : null}
                                             {executingTransactionErrorMessage ? (
