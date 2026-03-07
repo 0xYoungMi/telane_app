@@ -278,14 +278,7 @@ export default function RunDetailPage() {
         && run?.tokenAddress
         && run.feeTokenAddress.toLowerCase() !== run.tokenAddress.toLowerCase(),
     )
-    const txSequenceCount = (() => {
-        if (typeof run?.lastTxSequence === "number" && run.lastTxSequence > 0) {
-            return run.lastTxSequence
-        }
-        return (run?.transactionSnapshots ?? []).reduce((max, snapshot) => (
-            snapshot.txSequence > max ? snapshot.txSequence : max
-        ), 0)
-    })()
+    const txSequenceCount = run?.transactionSnapshots?.length ?? 0
     const confirmedChainTxCount = (run?.transactionSnapshots ?? []).filter(
         (snapshot) => snapshot.status === "confirmed",
     ).length
