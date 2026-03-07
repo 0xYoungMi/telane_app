@@ -108,6 +108,11 @@ type TransactionExecutionEvent =
         txSequence: number
     }
     | {
+        type: 'sign-progress'
+        current: number
+        total: number
+    }
+    | {
         type: 'error'
         txSequence?: number
         message: string
@@ -258,6 +263,12 @@ function reduceTransactionExecutionViewState(
                 status: ExecutionStepStatus.success,
                 statusText: event.statusText ?? state.statusText,
                 errorMessage: null,
+            }
+        case 'sign-progress':
+            return {
+                ...state,
+                stage: 'sign',
+                statusText: `Signing ${event.current} of ${event.total} transactions...`,
             }
         case 'clear-sequence-order':
             return {
@@ -1255,13 +1266,14 @@ export function ExecuteResumeModal({
                     }),
                     // 3) 切到签名阶段，先为当前 sequence 获取最新 nonce。
                     tap((state: SequenceFlowState) => {
+                        if (shouldResumeViaScheduledSubmit || state.context.useConcurrentTx) {
+                            return
+                        }
                         state.context.dispatchTransactionEvent({
                             type: 'stage',
                             txSequence: state.txSequence,
                             stage: 'sign',
-                            statusText: !shouldResumeViaScheduledSubmit && !state.context.useConcurrentTx
-                                ? `Processing tx ${state.sequenceSlot} of ${state.totalCount}`
-                                : `Signing ${state.toProcessCount} transactions...`,
+                            statusText: `Processing tx ${state.sequenceSlot} of ${state.totalCount}`,
                         })
                     }),
                     concatMap((state: SequenceFlowState) =>
@@ -1331,6 +1343,12 @@ export function ExecuteResumeModal({
                                     state.txSequence,
                                 )
                             }
+                            state.context.dispatchTransactionEvent({
+                                type: 'sign-progress',
+                                current: state.sequenceSlot,
+                                total: state.totalCount,
+                            })
+                            await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
                             return currentAccessKeyAccount
                                 .signTransaction({
                                     ...state.preparedSigningRequest!,
@@ -1364,6 +1382,12 @@ export function ExecuteResumeModal({
                             throw createTransactionStageFailure('sign', new Error('wallet client is not connected'), state.txSequence)
                         }
 
+                        state.context.dispatchTransactionEvent({
+                            type: 'sign-progress',
+                            current: state.sequenceSlot,
+                            total: state.totalCount,
+                        })
+                        await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
                         return client.signTransaction({
                             ...state.txPayloadBase,
                             nonce: state.prepareNonce!,

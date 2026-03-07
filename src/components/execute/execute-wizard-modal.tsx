@@ -121,6 +121,11 @@ type TransactionExecutionEvent =
         txSequence: number
     }
     | {
+        type: 'sign-progress'
+        current: number
+        total: number
+    }
+    | {
         type: 'error'
         txSequence?: number
         message: string
@@ -265,6 +270,12 @@ function reduceTransactionExecutionViewState(
                 status: ExecutionStepStatus.success,
                 statusText: event.statusText ?? state.statusText,
                 errorMessage: null,
+            }
+        case 'sign-progress':
+            return {
+                ...state,
+                stage: 'sign',
+                statusText: `Signing ${event.current} of ${event.total} transactions...`,
             }
         case 'clear-sequence-order':
             return {
@@ -1741,13 +1752,14 @@ export function ExecuteWizardModal({
                     }),
                     // 3) 切到签名阶段，先为当前 sequence 获取最新 nonce。
                     tap((state: SequenceFlowState) => {
+                        if (state.context.scheduled || state.context.useConcurrentTx) {
+                            return
+                        }
                         state.context.dispatchTransactionEvent({
                             type: 'stage',
                             txSequence: state.txSequence,
                             stage: 'sign',
-                            statusText: !state.context.scheduled && !state.context.useConcurrentTx
-                                ? `Processing tx ${state.sequenceSlot} of ${state.totalCount}`
-                                : `Signing ${state.toProcessCount} transactions...`,
+                            statusText: `Processing tx ${state.sequenceSlot} of ${state.totalCount}`,
                         })
                     }),
                     concatMap((state: SequenceFlowState) =>
@@ -1809,9 +1821,10 @@ export function ExecuteWizardModal({
                         }
 
                         if (state.context.useAccessKey) {
-                            console.info('[ExecuteWizardModal][debug][scheduled-signing]', {
+                            console.info('[ExecuteWizardModal][debug][scheduled-accesskey-signing]', {
                                 statusText: `Signing ${state.sequenceSlot} of ${state.totalCount} transactions...`,
                                 txSequence: state.txSequence,
+                                scheduled: state.context.scheduled,
                                 validAfter: state.context.validAfter,
                                 validBefore: state.context.validBefore,
                             })
@@ -1823,6 +1836,12 @@ export function ExecuteWizardModal({
                                     state.txSequence,
                                 )
                             }
+                            state.context.dispatchTransactionEvent({
+                                type: 'sign-progress',
+                                current: state.sequenceSlot,
+                                total: state.totalCount,
+                            })
+                            await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
                             return currentAccessKeyAccount
                                 .signTransaction({
                                     ...state.preparedSigningRequest!,
@@ -1855,7 +1874,19 @@ export function ExecuteWizardModal({
                         if (!client) {
                             throw createTransactionStageFailure('sign', new Error('wallet client is not connected'), state.txSequence)
                         }
-
+                        console.info('[ExecuteWizardModal][debug][scheduled-rootkey-signing]', {
+                            statusText: `Signing ${state.sequenceSlot} of ${state.totalCount} transactions...`,
+                            txSequence: state.txSequence,
+                            scheduled: state.context.scheduled,
+                            validAfter: state.context.validAfter,
+                            validBefore: state.context.validBefore,
+                        })
+                        state.context.dispatchTransactionEvent({
+                            type: 'sign-progress',
+                            current: state.sequenceSlot,
+                            total: state.totalCount,
+                        })
+                        await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
                         return client.signTransaction({
                             ...state.txPayloadBase,
                             nonce: state.prepareNonce!,
@@ -1878,6 +1909,7 @@ export function ExecuteWizardModal({
                             .catch((error: unknown) => {
                                 throw createTransactionStageFailure('sign', error, state.txSequence)
                             })
+
                     }),
                     // 7) scheduled 缓存 signed tx；concurrent 缓存 direct payload；direct+access key 串行则本地签名后直接广播。
                     concatMap((state: SequenceFlowState) => {
