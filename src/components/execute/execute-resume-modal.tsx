@@ -1251,7 +1251,7 @@ export function ExecuteResumeModal({
                             txSequence: state.txSequence,
                             stage: 'sign',
                             statusText: !shouldResumeViaScheduledSubmit && !state.context.useConcurrentTx
-                                ? `Processing tx ${broadcastedSequencesRef.current.size + 1} of ${state.totalCount}`
+                                ? `Processing tx ${state.sequenceSlot} of ${state.totalCount}`
                                 : `Signing ${state.toProcessCount} transactions...`,
                         })
                     }),
@@ -1441,7 +1441,7 @@ export function ExecuteResumeModal({
                                             type: 'stage',
                                             txSequence: state.txSequence,
                                             stage: 'broadcast',
-                                            statusText: `Processing tx ${broadcastedSequencesRef.current.size + 1} of ${state.totalCount}`,
+                                            statusText: `Processing tx ${state.sequenceSlot} of ${state.totalCount}`,
                                         })
                                         return state.publicClient.sendRawTransaction({
                                             serializedTransaction: serializedTransaction as Hex,
@@ -1486,7 +1486,7 @@ export function ExecuteResumeModal({
                             type: 'stage',
                             txSequence: state.txSequence,
                             stage: 'broadcast',
-                            statusText: `Processing tx ${broadcastedSequencesRef.current.size + 1} of ${state.totalCount}`,
+                            statusText: `Processing tx ${state.sequenceSlot} of ${state.totalCount}`,
                         })
                         try {
                             assertExecutionConnectionStillValid(

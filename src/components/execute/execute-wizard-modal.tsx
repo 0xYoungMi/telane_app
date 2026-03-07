@@ -1541,7 +1541,6 @@ export function ExecuteWizardModal({
                                             amount: call.amount.toString(),
                                         })),
                                     })
-                                    throw new Error('debug halt before access-key-limit-update sendTransactionSync')
                                 }
 
                                 if (limitUpdateCalls.length > 0) {
@@ -1629,7 +1628,6 @@ export function ExecuteWizardModal({
                                     accessKeyTokenAmountRaw: context.accessKeyTokenAmountRaw.toString(),
                                     accessKeyFeeTokenAmountRaw: context.accessKeyFeeTokenAmountRaw?.toString() ?? null,
                                 })
-                                throw new Error('debug halt before access-key-authorize sendTransactionSync')
                                 assertExecutionConnectionStillValid(
                                     context.runWalletAddress,
                                     context.chain.id,
@@ -1720,7 +1718,7 @@ export function ExecuteWizardModal({
                             txSequence: state.txSequence,
                             stage: 'sign',
                             statusText: !state.context.scheduled && !state.context.useConcurrentTx
-                                ? `Processing tx ${broadcastedSequencesRef.current.size + 1} of ${state.totalCount}`
+                                ? `Processing tx ${state.sequenceSlot} of ${state.totalCount}`
                                 : `Signing ${state.toProcessCount} transactions...`,
                         })
                     }),
@@ -1909,7 +1907,7 @@ export function ExecuteWizardModal({
                                             type: 'stage',
                                             txSequence: state.txSequence,
                                             stage: 'broadcast',
-                                            statusText: `Processing tx ${broadcastedSequencesRef.current.size + 1} of ${state.totalCount}`,
+                                            statusText: `Processing tx ${state.sequenceSlot} of ${state.totalCount}`,
                                         })
 
                                         return state.publicClient.sendRawTransaction({
@@ -1949,7 +1947,7 @@ export function ExecuteWizardModal({
                             type: 'stage',
                             txSequence: state.txSequence,
                             stage: 'broadcast',
-                            statusText: `Processing tx ${broadcastedSequencesRef.current.size + 1} of ${state.totalCount}`,
+                            statusText: `Processing tx ${state.sequenceSlot} of ${state.totalCount}`,
                         })
                         try {
                             assertExecutionConnectionStillValid(
