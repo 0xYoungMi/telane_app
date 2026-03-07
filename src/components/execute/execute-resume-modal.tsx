@@ -356,6 +356,7 @@ export function ExecuteResumeModal({
     const wizardContextRef = useRef<WizardContext | null>(null)
     const computeResumeAnalysisRef = useRef<() => ResumeAnalysis | null>(() => null)
     const patchRunRef = useRef(patchRun)
+    const hasPatchedRunAfterSubmitRef = useRef(false)
     const formatTransactionStageErrorRef = useRef<(stage: TransactionExecutionStage, error: unknown) => string>(
         (_stage, error) => (error instanceof Error ? error.message : 'Please retry.'),
     )
@@ -788,7 +789,10 @@ export function ExecuteResumeModal({
             for (let attempt = 0; attempt < 3; attempt += 1) {
                 try {
                     const nextRun = await submitTxs(runId, { entries })
-                    patchRunRef.current(nextRun)
+                    if (!hasPatchedRunAfterSubmitRef.current) {
+                        patchRunRef.current(nextRun)
+                        hasPatchedRunAfterSubmitRef.current = true
+                    }
                     return
                 } catch (error) {
                     if (attempt === 2) {
@@ -827,11 +831,13 @@ export function ExecuteResumeModal({
         if (!isItemsPreflightReady) {
             return
         }
+        hasPatchedRunAfterSubmitRef.current = false
         setPhase(ResumePhase.Executing)
         processTransactionsSubjectRef.current.next()
     }, [isItemsPreflightReady])
 
     const handleRetryExecutingTransaction = useCallback(() => {
+        hasPatchedRunAfterSubmitRef.current = false
         failedSequencesRef.current = new Set()
         setTxView((current) => reduceTransactionExecutionViewState(current, {
             type: 'reset',
@@ -960,7 +966,10 @@ export function ExecuteResumeModal({
                         const snapshot = snapshotBySequence.get(txSequence)
                         return snapshot != null
                             && snapshot.status == null
-                            && snapshot.latestScheduledTxRequestStatus == null
+                            && (
+                                snapshot.latestScheduledTxRequestStatus == null
+                                || snapshot.latestScheduledTxRequestStatus === 'failed'
+                            )
                     })
                 const sequencesToProcess = readySequences.filter(
                     (txSequence) => !broadcastedSequencesRef.current.has(txSequence),

@@ -350,7 +350,6 @@ export function ExecuteWizardModal({
     runIndex,
     runStatus,
     runWalletAddress,
-    runFeeTokenAddress,
     runTokenAddress,
     runTokenDecimals,
     fetchExecutionItems,
@@ -426,6 +425,7 @@ export function ExecuteWizardModal({
     const [isCloseEnabled, setIsCloseEnabled] = useState(false)
     const [showSendConfirm, setShowSendConfirm] = useState(false)
     const hasInitializedFreshRef = useRef(false)
+    const runStatusSnapshotRef = useRef<PayrollRunStatus | null>(null)
     const activeAccessKeyRecordRef = useRef<StoredAccessKeyPair | null>(null)
     const [isRefreshing, setIsRefreshing] = useState(false)
     const [executionItems, setExecutionItems] = useState<Item[]>([])
@@ -436,6 +436,7 @@ export function ExecuteWizardModal({
     const executeRunSubscriptionRef = useRef<Subscription | null>(null)
     const processTransactionsSubscriptionRef = useRef<Subscription | null>(null)
     const patchRunRef = useRef(patchRun)
+    const hasPatchedRunAfterSubmitRef = useRef(false)
     const formatTransactionStageErrorRef = useRef<(stage: TransactionExecutionStage, error: unknown) => string>(
         (_stage, error) => (error instanceof Error ? error.message : 'Please retry.'),
     )
@@ -875,7 +876,10 @@ export function ExecuteWizardModal({
             for (let attempt = 0; attempt < 3; attempt += 1) {
                 try {
                     const nextRun = await submitTxs(runId, { entries })
-                    patchRunRef.current(nextRun)
+                    if (!hasPatchedRunAfterSubmitRef.current) {
+                        patchRunRef.current(nextRun)
+                        hasPatchedRunAfterSubmitRef.current = true
+                    }
                     return
                 } catch (error) {
                     if (attempt === 2) {
@@ -892,15 +896,25 @@ export function ExecuteWizardModal({
         if (!isItemsPreflightReady || isScheduleConfigInvalid || isAccessKeyConfigInvalid) {
             return
         }
+        console.info('[ExecuteWizardModal][debug][start-click-context]', {
+            useScheduledTx,
+            useAccessKey,
+            useConcurrentTx,
+            validAfter,
+            validBefore,
+        })
+        hasPatchedRunAfterSubmitRef.current = false
         setIsOptionsExpanded(false)
         executeRunSubjectRef.current.next()
-    }, [isAccessKeyConfigInvalid, isItemsPreflightReady, isScheduleConfigInvalid])
+    }, [isAccessKeyConfigInvalid, isItemsPreflightReady, isScheduleConfigInvalid, useAccessKey, useConcurrentTx, useScheduledTx, validAfter, validBefore])
 
     const handleRetryExecuteRun = useCallback(() => {
+        hasPatchedRunAfterSubmitRef.current = false
         executeRunSubjectRef.current.next()
     }, [])
 
     const handleRetryExecutingTransaction = useCallback(() => {
+        hasPatchedRunAfterSubmitRef.current = false
         failedSequencesRef.current = new Set()
         setExecutionViewState((current) => ({
             ...current,
@@ -1284,6 +1298,13 @@ export function ExecuteWizardModal({
                 if (!context) {
                     return false
                 }
+                console.info('[ExecuteWizardModal][debug][step1-context]', {
+                    scheduled: context.scheduled,
+                    useAccessKey: context.useAccessKey,
+                    useConcurrentTx: context.useConcurrentTx,
+                    validAfter: context.validAfter,
+                    validBefore: context.validBefore,
+                })
                 const {
                     address,
                     runStatus,
@@ -1398,6 +1419,13 @@ export function ExecuteWizardModal({
                 }
 
                 const context = source as WizardContext & { address: Address }
+                console.info('[ExecuteWizardModal][debug][step2-context]', {
+                    scheduled: context.scheduled,
+                    useAccessKey: context.useAccessKey,
+                    useConcurrentTx: context.useConcurrentTx,
+                    validAfter: context.validAfter,
+                    validBefore: context.validBefore,
+                })
                 accessKeyRecord = null
                 accessKeyAccount = null
                 accessKeyReady = false
@@ -1781,6 +1809,12 @@ export function ExecuteWizardModal({
                         }
 
                         if (state.context.useAccessKey) {
+                            console.info('[ExecuteWizardModal][debug][scheduled-signing]', {
+                                statusText: `Signing ${state.sequenceSlot} of ${state.totalCount} transactions...`,
+                                txSequence: state.txSequence,
+                                validAfter: state.context.validAfter,
+                                validBefore: state.context.validBefore,
+                            })
                             const currentAccessKeyAccount = accessKeyAccount
                             if (!currentAccessKeyAccount) {
                                 throw createTransactionStageFailure(
@@ -2247,25 +2281,9 @@ export function ExecuteWizardModal({
     }, [])
 
     useEffect(() => {
-        if (runStatus !== PayrollRunStatus.SUBMITTED && runStatus !== PayrollRunStatus.SETTLED) {
-            return
-        }
-        setExecutionViewState((current) => ({
-            ...current,
-            executingRunStatus: ExecutionStepStatus.success,
-            executingRunFailureReason: null,
-            executeRunErrorMessage: null,
-            txView: {
-                ...current.txView,
-                status: ExecutionStepStatus.success,
-                errorMessage: null,
-            },
-        }))
-    }, [runStatus])
-
-    useEffect(() => {
         if (!open) {
             hasInitializedFreshRef.current = false
+            runStatusSnapshotRef.current = null
             setItemsPreflightStatus('idle')
             setExecutionItems([])
             return
@@ -2275,10 +2293,12 @@ export function ExecuteWizardModal({
         }
 
         hasInitializedFreshRef.current = true
+        runStatusSnapshotRef.current = runStatus
         setTimeout(() => {
+            const runStatusSnapshot = runStatusSnapshotRef.current ?? runStatus
             setExecutionViewState({
                 ...initialWizardState,
-                isPaused: runStatus === PayrollRunStatus.EXECUTING,
+                isPaused: runStatusSnapshot === PayrollRunStatus.EXECUTING,
             })
             setIsOptionsExpanded(true)
             setUseScheduledTx(false)
@@ -2296,8 +2316,9 @@ export function ExecuteWizardModal({
             setIsCloseEnabled(false)
             setItemsPreflightStatus('idle')
             setExecutionItems([])
+            console.log('finished initialize')
         }, 0)
-    }, [clearFinalizingTimers, defaultFeeTokenAddress, normalizedRunTokenAddress, open, runFeeTokenAddress, runStatus])
+    }, [clearFinalizingTimers, defaultFeeTokenAddress, normalizedRunTokenAddress, open, runStatus])
 
     useEffect(() => {
         if (!open || phase !== ExecuteWizardPhase.Config) {
