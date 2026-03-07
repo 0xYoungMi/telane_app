@@ -188,6 +188,7 @@ type SequenceFlowState = {
     toProcessCount: number
     publicClient: ReturnType<typeof createPublicClient>
     txSequence: number
+    sequenceSlot: number
     nonceKey: bigint
     txPayloadBase: {
         calls: ReturnType<typeof buildTransferWithMemoCall>[]
@@ -373,20 +374,20 @@ export function ExecuteWizardModal({
     currentChainIdRef.current = chainId
 
     const normalizedRunTokenAddress = runTokenAddress.toLowerCase() as Address
-    const systemSupportedFeeTokens = useMemo(
+    const systemSupportedTokens = useMemo(
         () => supportedTokens.filter((token) => token.isSystem && token.chainId === chainId),
         [chainId, supportedTokens],
     )
     const isRunTokenSupportedForFee = useMemo(
-        () => systemSupportedFeeTokens.some((token) => token.address.toLowerCase() === normalizedRunTokenAddress),
-        [normalizedRunTokenAddress, systemSupportedFeeTokens],
+        () => systemSupportedTokens.some((token) => token.address.toLowerCase() === normalizedRunTokenAddress),
+        [normalizedRunTokenAddress, systemSupportedTokens],
     )
     const pathUsdAddress = useMemo(() => {
-        const matched = systemSupportedFeeTokens.find(
+        const matched = systemSupportedTokens.find(
             (token) => token.symbol === "PathUSD" && token.address,
         )
         return ((matched?.address as Address | undefined) ?? DEFAULT_PATH_USD).toLowerCase() as Address
-    }, [systemSupportedFeeTokens])
+    }, [systemSupportedTokens])
     const defaultFeeTokenAddress = isRunTokenSupportedForFee
         ? normalizedRunTokenAddress
         : pathUsdAddress
@@ -563,14 +564,27 @@ export function ExecuteWizardModal({
         || Boolean(accessKeyWindowError)
     )
     const selectedFeeTokenDecimals = useMemo(() => {
-        const matched = systemSupportedFeeTokens.find(
+        const matched = systemSupportedTokens.find(
             (token) => token.address.toLowerCase() === effectiveFeeTokenAddress.toLowerCase(),
         )
         return matched?.decimals ?? 6
-    }, [effectiveFeeTokenAddress, systemSupportedFeeTokens])
-    const feeTokenBufferRaw = useMemo(
-        () => BigInt(10) ** BigInt(selectedFeeTokenDecimals),
+    }, [effectiveFeeTokenAddress, systemSupportedTokens])
+    const txSequenceCountForFeeBuffer = useMemo(() => {
+        const sequences = new Set<number>()
+        for (const item of executionItems) {
+            if (typeof item.txSequence === "number" && item.txSequence > 0) {
+                sequences.add(item.txSequence)
+            }
+        }
+        return sequences.size
+    }, [executionItems])
+    const perTxFeeTokenBufferRaw = useMemo(
+        () => (BigInt(10) ** BigInt(selectedFeeTokenDecimals)) / BigInt(2),
         [selectedFeeTokenDecimals],
+    )
+    const feeTokenBufferRaw = useMemo(
+        () => perTxFeeTokenBufferRaw * BigInt(txSequenceCountForFeeBuffer),
+        [perTxFeeTokenBufferRaw, txSequenceCountForFeeBuffer],
     )
     const runTokenAmountRaw = useMemo(
         () => executionItems.reduce((sum, item) => sum + BigInt(item.amount ?? "0"), BigInt(0)),
@@ -1235,13 +1249,13 @@ export function ExecuteWizardModal({
     }, [canUseCustomFeeTokenCapability])
 
     useEffect(() => {
-        const exists = systemSupportedFeeTokens.some(
+        const exists = systemSupportedTokens.some(
             (token) => token.address.toLowerCase() === selectedCustomFeeTokenAddress.toLowerCase(),
         )
         if (!exists) {
             setSelectedCustomFeeTokenAddress(pathUsdAddress)
         }
-    }, [pathUsdAddress, selectedCustomFeeTokenAddress, systemSupportedFeeTokens])
+    }, [pathUsdAddress, selectedCustomFeeTokenAddress, systemSupportedTokens])
 
     useEffect(() => {
         if (!canUseConcurrentTxCapability) {
@@ -1396,6 +1410,9 @@ export function ExecuteWizardModal({
                 }
 
                 const sequences = Array.from(groupedItems.keys()).sort((a, b) => a - b)
+                const sequenceSlotByTxSequence = new Map<number, number>(
+                    sequences.map((txSequence, index) => [txSequence, index + 1]),
+                )
                 const sequencesToProcess = context.scheduled
                     ? sequences
                     : sequences.filter((txSequence) => !broadcastedSequencesRef.current.has(txSequence))
@@ -1421,6 +1438,17 @@ export function ExecuteWizardModal({
                     context.dispatchTransactionEvent({
                         type: 'success',
                         statusText: 'Finalizing...',
+                    })
+                    return of(null)
+                }
+
+                if (sequences.length > Number(RESERVED_NONCE_KEYS_PER_RUN)) {
+                    context.dispatchTransactionEvent({
+                        type: 'error',
+                        message: formatTransactionStageErrorRef.current(
+                            'sign',
+                            new Error('tx sequence count exceeds reserved nonce key range'),
+                        ),
                     })
                     return of(null)
                 }
@@ -1637,6 +1665,7 @@ export function ExecuteWizardModal({
                         toProcessCount: sequencesToProcess.length,
                         publicClient: publicClient!,
                         txSequence,
+                        sequenceSlot: sequenceSlotByTxSequence.get(txSequence),
                     })),
                     // 2) 为每个 sequence 构造基础 transfer calls 和 tx payload。
                     map((rawState): SequenceFlowState => {
@@ -1655,15 +1684,19 @@ export function ExecuteWizardModal({
                                 buildTransferWithMemoCall(rawState.context.runTokenAddress as Address, call),
                             )
 
-                        if (rawState.txSequence <= 0 || rawState.txSequence > Number(RESERVED_NONCE_KEYS_PER_RUN)) {
+                        if (
+                            typeof rawState.sequenceSlot !== 'number'
+                            || rawState.sequenceSlot <= 0
+                            || rawState.sequenceSlot > Number(RESERVED_NONCE_KEYS_PER_RUN)
+                        ) {
                             throw createTransactionStageFailure(
                                 'sign',
-                                new Error('tx sequence exceeds reserved nonce key range'),
+                                new Error('tx sequence slot exceeds reserved nonce key range'),
                                 rawState.txSequence,
                             )
                         }
 
-                        const currentNonceKey = getRunSequenceNonceKey(context.runIndex, rawState.txSequence)
+                        const currentNonceKey = getRunSequenceNonceKey(context.runIndex, rawState.sequenceSlot)
 
                         return {
                             context: rawState.context,
@@ -1671,6 +1704,7 @@ export function ExecuteWizardModal({
                             toProcessCount: rawState.toProcessCount,
                             publicClient: rawState.publicClient,
                             txSequence: rawState.txSequence,
+                            sequenceSlot: rawState.sequenceSlot,
                             nonceKey: currentNonceKey,
                             txPayloadBase: {
                                 calls,
@@ -2423,7 +2457,7 @@ export function ExecuteWizardModal({
                             <div className="text-[8px] text-right tempo-muted/80 uppercase tracking-[0.14em] tempo-mono whitespace-nowrap">Token Amount  Spending Limits</div>
                             <div className="w-[220px] text-[11px] text-foreground tempo-mono whitespace-nowrap text-right">
                                 {formatAccessKeyDisplayAmount(accessKeyTokenAmountRaw, runTokenDecimals)}
-                                {isFeeTokenSameAsRunToken ? " (includes 1 USD fee)" : ""}
+                                {isFeeTokenSameAsRunToken ? " (+0.5 fee/tx)" : ""}
                             </div>
                         </div>
                         {!isNewAccessKey && accessKeyRemainingLimitRaw !== null ? (
@@ -2494,7 +2528,7 @@ export function ExecuteWizardModal({
                                             className="flex h-6 w-[144px] items-center justify-between border-0 bg-transparent px-0 text-right text-[11px] text-foreground tempo-mono focus-visible:outline-none disabled:cursor-default disabled:opacity-100 cursor-pointer"
                                         >
                                             <span className="truncate">
-                                                {systemSupportedFeeTokens.find(
+                                                {systemSupportedTokens.find(
                                                     (token) => token.address.toLowerCase() === selectedCustomFeeTokenAddress.toLowerCase(),
                                                 )?.symbol ?? "PathUSD"}
                                             </span>
@@ -2507,7 +2541,7 @@ export function ExecuteWizardModal({
                                         className="w-40 p-1 tempo-popover rounded-lg shadow-none"
                                     >
                                         <div className="flex flex-col">
-                                            {systemSupportedFeeTokens.map((token) => {
+                                            {systemSupportedTokens.map((token) => {
                                                 const isSelected = token.address.toLowerCase() === selectedCustomFeeTokenAddress.toLowerCase()
                                                 return (
                                                     <button

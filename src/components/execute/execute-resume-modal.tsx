@@ -171,6 +171,7 @@ type SequenceFlowState = {
     toProcessCount: number
     publicClient: ReturnType<typeof createPublicClient>
     txSequence: number
+    sequenceSlot: number
     nonceKey: bigint
     txPayloadBase: {
         calls: ReturnType<typeof buildTransferWithMemoCall>[]
@@ -370,20 +371,30 @@ export function ExecuteResumeModal({
     const useAccessKey = metadata.accessKey?.enabled === true
     const useCustomFeeToken = effectiveFeeTokenAddress.toLowerCase() !== normalizedRunTokenAddress.toLowerCase()
     const canUseCustomMetadataCapability = Boolean(billingSnapshot?.capabilities?.["advanced:custom_metadata"])
-    const systemSupportedFeeTokens = useMemo(
+    const systemSupportedTokens = useMemo(
         () => supportedTokens.filter((token) => token.isSystem && token.chainId === chainId),
         [chainId, supportedTokens],
     )
     const effectiveFeeTokenLabel = useMemo(
         () =>
-            systemSupportedFeeTokens.find(
+            systemSupportedTokens.find(
                 (token) => token.address.toLowerCase() === effectiveFeeTokenAddress.toLowerCase(),
             )?.symbol ?? effectiveFeeTokenAddress,
-        [effectiveFeeTokenAddress, systemSupportedFeeTokens],
+        [effectiveFeeTokenAddress, systemSupportedTokens],
+    )
+    const selectedFeeTokenDecimals = useMemo(() => {
+        const matched = systemSupportedTokens.find(
+            (token) => token.address.toLowerCase() === effectiveFeeTokenAddress.toLowerCase(),
+        )
+        return matched?.decimals ?? runTokenDecimals
+    }, [effectiveFeeTokenAddress, runTokenDecimals, systemSupportedTokens])
+    const perTxFeeTokenBufferRaw = useMemo(
+        () => (BigInt(10) ** BigInt(selectedFeeTokenDecimals)) / BigInt(2),
+        [selectedFeeTokenDecimals],
     )
     const feeTokenBufferRaw = useMemo(
-        () => BigInt(10) ** BigInt(runTokenDecimals),
-        [runTokenDecimals],
+        () => perTxFeeTokenBufferRaw,
+        [perTxFeeTokenBufferRaw],
     )
     const isItemsPreflightLoading = itemsPreflightStatus === 'loading'
     const isItemsPreflightReady = itemsPreflightStatus === 'ready'
@@ -932,6 +943,9 @@ export function ExecuteResumeModal({
                 const readySequences = Array.from(groupedItems.keys())
                     .sort((a, b) => a - b)
                     .filter((txSequence) => latestResumeAnalysis?.actions.get(txSequence) === 'sign-and-broadcast-now')
+                const sequenceSlotByTxSequence = new Map<number, number>(
+                    readySequences.map((txSequence, index) => [txSequence, index + 1]),
+                )
                 const snapshotBySequence = new Map(
                     (runTransactionSnapshots ?? []).map((snapshot) => [snapshot.txSequence, snapshot]),
                 )
@@ -1004,6 +1018,17 @@ export function ExecuteResumeModal({
                     return of(null)
                 }
 
+                if (readySequences.length > Number(RESERVED_NONCE_KEYS_PER_RUN)) {
+                    context.dispatchTransactionEvent({
+                        type: 'error',
+                        message: formatTransactionStageErrorRef.current(
+                            'sign',
+                            new Error('tx sequence count exceeds reserved nonce key range'),
+                        ),
+                    })
+                    return of(null)
+                }
+
                 const readyRunTokenAmountRaw = sequencesToProcess.reduce((sum, txSequence) => {
                     const sequenceItems = groupedItems.get(txSequence) ?? []
                     const sequenceAmountRaw = sequenceItems.reduce(
@@ -1012,12 +1037,13 @@ export function ExecuteResumeModal({
                     )
                     return sum + sequenceAmountRaw
                 }, BigInt(0))
+                const readyFeeTokenBufferRaw = context.feeTokenBufferRaw * BigInt(sequencesToProcess.length)
                 const readyAccessKeyTokenAmountRaw = context.effectiveFeeTokenAddress === context.normalizedRunTokenAddress
-                    ? readyRunTokenAmountRaw + context.feeTokenBufferRaw
+                    ? readyRunTokenAmountRaw + readyFeeTokenBufferRaw
                     : readyRunTokenAmountRaw
                 const readyAccessKeyFeeTokenAmountRaw = context.effectiveFeeTokenAddress === context.normalizedRunTokenAddress
                     ? BigInt(0)
-                    : context.feeTokenBufferRaw
+                    : readyFeeTokenBufferRaw
 
                 if (context.runIndex <= 0) {
                     context.dispatchTransactionEvent({
@@ -1170,6 +1196,7 @@ export function ExecuteResumeModal({
                         toProcessCount: sequencesToProcess.length,
                         publicClient: publicClient!,
                         txSequence,
+                        sequenceSlot: sequenceSlotByTxSequence.get(txSequence),
                     })),
                     // 2) 为每个 sequence 构造基础 transfer calls 和 tx payload。
                     map((rawState): SequenceFlowState => {
@@ -1188,15 +1215,19 @@ export function ExecuteResumeModal({
                                 buildTransferWithMemoCall(rawState.context.runTokenAddress as Address, call),
                             )
 
-                        if (rawState.txSequence <= 0 || rawState.txSequence > Number(RESERVED_NONCE_KEYS_PER_RUN)) {
+                        if (
+                            typeof rawState.sequenceSlot !== 'number'
+                            || rawState.sequenceSlot <= 0
+                            || rawState.sequenceSlot > Number(RESERVED_NONCE_KEYS_PER_RUN)
+                        ) {
                             throw createTransactionStageFailure(
                                 'sign',
-                                new Error('tx sequence exceeds reserved nonce key range'),
+                                new Error('tx sequence slot exceeds reserved nonce key range'),
                                 rawState.txSequence,
                             )
                         }
 
-                        const currentNonceKey = getRunSequenceNonceKey(context.runIndex, rawState.txSequence)
+                        const currentNonceKey = getRunSequenceNonceKey(context.runIndex, rawState.sequenceSlot)
 
                         return {
                             context: rawState.context,
@@ -1204,6 +1235,7 @@ export function ExecuteResumeModal({
                             toProcessCount: rawState.toProcessCount,
                             publicClient: rawState.publicClient,
                             txSequence: rawState.txSequence,
+                            sequenceSlot: rawState.sequenceSlot,
                             nonceKey: currentNonceKey,
                             txPayloadBase: {
                                 calls,
