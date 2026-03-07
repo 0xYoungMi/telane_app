@@ -1075,6 +1075,18 @@ export function ExecuteWizardModal({
     }, [])
 
     const getDisplayErrorMessage = useCallback((error: unknown) => {
+        const extractJsonMessage = (text: string) => {
+            if (!text || text[0] !== "{") return null
+            try {
+                const parsed = JSON.parse(text) as { message?: unknown }
+                return typeof parsed.message === "string" && parsed.message.trim()
+                    ? parsed.message.trim()
+                    : null
+            } catch {
+                return null
+            }
+        }
+
         const rawMessage = error instanceof Error ? error.message : 'Failed to process transactions'
         const normalized = rawMessage.replace(/\s+/g, ' ').trim()
 
@@ -1085,14 +1097,18 @@ export function ExecuteWizardModal({
                 .split('Version:')[0]
                 .trim()
             if (details) {
+                const jsonMessage = extractJsonMessage(details)
+                if (jsonMessage) return jsonMessage
                 return details
             }
         }
 
-        return normalized
+        const cleaned = normalized
             .split('Request body:')[0]
             .split('URL:')[0]
             .trim()
+        const jsonMessage = extractJsonMessage(cleaned)
+        return jsonMessage ?? cleaned
     }, [])
 
     const formatTransactionStageError = useCallback((stage: TransactionExecutionStage, error: unknown) => {
@@ -1168,13 +1184,12 @@ export function ExecuteWizardModal({
             return
         }
 
-        if (!canUseConcurrentTxCapability || !canToggleUseAccessKey) {
+        if (!canUseConcurrentTxCapability) {
             return
         }
 
         setUseConcurrentTx(true)
-        setUseAccessKey(true)
-    }, [canToggleUseAccessKey, canUseConcurrentTxCapability])
+    }, [canUseConcurrentTxCapability])
 
     const handleUseAccessKeyChange = useCallback((next: boolean) => {
         if (!next) {
@@ -1289,12 +1304,6 @@ export function ExecuteWizardModal({
     }, [canUseConcurrentTxCapability])
 
     useEffect(() => {
-        if (!useAccessKey && useConcurrentTx) {
-            setUseConcurrentTx(false)
-        }
-    }, [useAccessKey, useConcurrentTx])
-
-    useEffect(() => {
         if (!canUseScheduledTxCapability) {
             setUseScheduledTx(false)
         }
@@ -1346,18 +1355,6 @@ export function ExecuteWizardModal({
                         executingRunFailureReason: 'wallet_mismatch',
                     }))
                     return false
-                }
-
-                if (useConcurrentTx) {
-                    if (!useAccessKey) {
-                        setExecutionViewState((current) => ({
-                            ...current,
-                            executingRunStatus: ExecutionStepStatus.failed,
-                            executingRunFailureReason: null,
-                            executeRunErrorMessage: 'Concurrent mode requires access key. Please enable access key and retry.',
-                        }))
-                        return false
-                    }
                 }
 
                 try {
@@ -1456,6 +1453,36 @@ export function ExecuteWizardModal({
                     ? sequences
                     : sequences.filter((txSequence) => !broadcastedSequencesRef.current.has(txSequence))
 
+                const toProcessRunTokenAmountRaw = sequencesToProcess.reduce((sum, txSequence) => {
+                    const sequenceItems = groupedItems.get(txSequence) ?? []
+                    const sequenceAmountRaw = sequenceItems.reduce(
+                        (sequenceSum, item) => sequenceSum + BigInt(item.amount ?? "0"),
+                        BigInt(0),
+                    )
+                    return sum + sequenceAmountRaw
+                }, BigInt(0))
+                const fullRunTokenAmountRaw = context.items.reduce(
+                    (sum, item) => sum + BigInt(item.amount ?? "0"),
+                    BigInt(0),
+                )
+                const isFeeTokenSameAsRunToken =
+                    context.effectiveFeeTokenAddress.toLowerCase() === context.runTokenAddress.toLowerCase()
+                const fullFeeTokenBufferRaw = isFeeTokenSameAsRunToken
+                    ? context.accessKeyTokenAmountRaw > fullRunTokenAmountRaw
+                        ? context.accessKeyTokenAmountRaw - fullRunTokenAmountRaw
+                        : BigInt(0)
+                    : context.accessKeyFeeTokenAmountRaw ?? BigInt(0)
+                const perSequenceFeeTokenBufferRaw = sequences.length > 0
+                    ? fullFeeTokenBufferRaw / BigInt(sequences.length)
+                    : BigInt(0)
+                const toProcessFeeTokenBufferRaw = perSequenceFeeTokenBufferRaw * BigInt(sequencesToProcess.length)
+                const toProcessAccessKeyTokenAmountRaw = isFeeTokenSameAsRunToken
+                    ? toProcessRunTokenAmountRaw + toProcessFeeTokenBufferRaw
+                    : toProcessRunTokenAmountRaw
+                const toProcessAccessKeyFeeTokenAmountRaw = isFeeTokenSameAsRunToken
+                    ? BigInt(0)
+                    : toProcessFeeTokenBufferRaw
+
                 failedSequencesRef.current = new Set()
                 context.dispatchTransactionEvent({
                     type: 'reset',
@@ -1551,20 +1578,19 @@ export function ExecuteWizardModal({
                                     : BigInt(String(feeTokenRemaining))
                                 const limitUpdateCalls: Array<{ token: Address; amount: bigint }> = []
 
-                                if (runTokenRemainingRaw < context.accessKeyTokenAmountRaw) {
+                                if (runTokenRemainingRaw < toProcessAccessKeyTokenAmountRaw) {
                                     limitUpdateCalls.push({
                                         token: context.runTokenAddress as Address,
-                                        amount: context.accessKeyTokenAmountRaw,
+                                        amount: toProcessAccessKeyTokenAmountRaw,
                                     })
                                 }
                                 if (
-                                    context.accessKeyFeeTokenAmountRaw !== null
-                                    && context.accessKeyFeeTokenAmountRaw > BigInt(0)
-                                    && feeTokenRemainingRaw < context.accessKeyFeeTokenAmountRaw
+                                    toProcessAccessKeyFeeTokenAmountRaw > BigInt(0)
+                                    && feeTokenRemainingRaw < toProcessAccessKeyFeeTokenAmountRaw
                                 ) {
                                     limitUpdateCalls.push({
                                         token: context.effectiveFeeTokenAddress as Address,
-                                        amount: context.accessKeyFeeTokenAmountRaw,
+                                        amount: toProcessAccessKeyFeeTokenAmountRaw,
                                     })
                                 }
 
@@ -1573,8 +1599,8 @@ export function ExecuteWizardModal({
                                         runId: context.runId,
                                         runTokenAddress: context.runTokenAddress,
                                         effectiveFeeTokenAddress: context.effectiveFeeTokenAddress,
-                                        accessKeyTokenAmountRaw: context.accessKeyTokenAmountRaw.toString(),
-                                        accessKeyFeeTokenAmountRaw: context.accessKeyFeeTokenAmountRaw?.toString() ?? null,
+                                        accessKeyTokenAmountRaw: toProcessAccessKeyTokenAmountRaw.toString(),
+                                        accessKeyFeeTokenAmountRaw: toProcessAccessKeyFeeTokenAmountRaw.toString(),
                                         limitUpdateCalls: limitUpdateCalls.map((call) => ({
                                             token: call.token,
                                             amount: call.amount.toString(),
@@ -1597,8 +1623,8 @@ export function ExecuteWizardModal({
                                         runId: context.runId,
                                         runTokenAddress: context.runTokenAddress,
                                         effectiveFeeTokenAddress: context.effectiveFeeTokenAddress,
-                                        accessKeyTokenAmountRaw: context.accessKeyTokenAmountRaw.toString(),
-                                        accessKeyFeeTokenAmountRaw: context.accessKeyFeeTokenAmountRaw?.toString() ?? null,
+                                        accessKeyTokenAmountRaw: toProcessAccessKeyTokenAmountRaw.toString(),
+                                        accessKeyFeeTokenAmountRaw: toProcessAccessKeyFeeTokenAmountRaw.toString(),
                                         limitUpdateCalls: limitUpdateCalls.map((call) => ({
                                             token: call.token,
                                             amount: call.amount.toString(),
@@ -1621,7 +1647,7 @@ export function ExecuteWizardModal({
                                         } as never)
                                     }
                                     await new Promise((resolve) => setTimeout(resolve, 2000))
-                                    setAccessKeyRemainingLimitRaw(context.accessKeyTokenAmountRaw)
+                                    setAccessKeyRemainingLimitRaw(toProcessAccessKeyTokenAmountRaw)
                                 }
                             }
 
@@ -1649,12 +1675,12 @@ export function ExecuteWizardModal({
                                         [
                                             {
                                                 token: context.runTokenAddress as Address,
-                                                amount: context.accessKeyTokenAmountRaw,
+                                                amount: toProcessAccessKeyTokenAmountRaw,
                                             },
-                                            ...(context.accessKeyFeeTokenAmountRaw !== null && context.accessKeyFeeTokenAmountRaw > BigInt(0)
+                                            ...(toProcessAccessKeyFeeTokenAmountRaw > BigInt(0)
                                                 ? [{
                                                     token: context.effectiveFeeTokenAddress as Address,
-                                                    amount: context.accessKeyFeeTokenAmountRaw,
+                                                    amount: toProcessAccessKeyFeeTokenAmountRaw,
                                                 }]
                                                 : []),
                                         ],
@@ -1664,8 +1690,8 @@ export function ExecuteWizardModal({
                                     runId: context.runId,
                                     runTokenAddress: context.runTokenAddress,
                                     effectiveFeeTokenAddress: context.effectiveFeeTokenAddress,
-                                    accessKeyTokenAmountRaw: context.accessKeyTokenAmountRaw.toString(),
-                                    accessKeyFeeTokenAmountRaw: context.accessKeyFeeTokenAmountRaw?.toString() ?? null,
+                                    accessKeyTokenAmountRaw: toProcessAccessKeyTokenAmountRaw.toString(),
+                                    accessKeyFeeTokenAmountRaw: toProcessAccessKeyFeeTokenAmountRaw.toString(),
                                 })
                                 assertExecutionConnectionStillValid(
                                     context.runWalletAddress,
@@ -1678,7 +1704,7 @@ export function ExecuteWizardModal({
                                 await new Promise((resolve) => setTimeout(resolve, 2000))
                                 setIsNewAccessKey(false)
                                 setAccessKeyOnchainExpiry(accessKeyExpiry)
-                                setAccessKeyRemainingLimitRaw(context.accessKeyTokenAmountRaw)
+                                setAccessKeyRemainingLimitRaw(toProcessAccessKeyTokenAmountRaw)
                             }
 
                             const resolvedAccessKeyAccount = Account.fromWebCryptoP256(
@@ -1762,156 +1788,132 @@ export function ExecuteWizardModal({
                             statusText: `Processing tx ${state.sequenceSlot} of ${state.totalCount}`,
                         })
                     }),
+                    // 4) scheduled/concurrent 的签名链在分片消费点一次性完成：getNonce -> prepare -> sign。
                     concatMap((state: SequenceFlowState) =>
-                        from(
-                            Actions.nonce.getNonce(state.publicClient, {
-                                account: state.context.address,
-                                nonceKey: state.nonceKey,
-                            }).then((nonceValue) => ({
-                                ...state,
-                                nonce: BigInt(nonceValue),
-                            })).catch((error: unknown) => {
-                                throw createTransactionStageFailure('sign', error, state.txSequence)
-                            }),
-                        ),
-                    ),
-                    // 4) 把 nonce 规范成 prepare 所需的 number。
-                    map((state: SequenceFlowState): SequenceFlowState => {
-                        const prepareNonce = Number(state.nonce!)
-                        if (!Number.isFinite(prepareNonce) || !Number.isInteger(prepareNonce)) {
-                            throw createTransactionStageFailure('sign', new Error('invalid nonce value for transaction preparation'), state.txSequence)
-                        }
-                        return {
-                            ...state,
-                            prepareNonce,
-                        }
-                    }),
-                    // 5) 只有 scheduled 继续预构建签名请求；direct 交给 sendTransactionSync 处理。
-                    concatMap(async (state: SequenceFlowState): Promise<SequenceFlowState> => {
-                        if (!state.context.scheduled) {
-                            return state
-                        }
+                        defer(() =>
+                            from((async (): Promise<SequenceFlowState> => {
+                                if (!state.context.scheduled && !state.context.useConcurrentTx) {
+                                    return state
+                                }
 
-                        return prepareTransactionRequest(state.publicClient as never, {
-                            ...state.txPayloadBase,
-                            account: state.context.address,
-                            chain: state.context.chain,
-                            nonce: state.prepareNonce!,
-                        }).then((preparedRequest) => {
-                            if (preparedRequest.gas == null || preparedRequest.maxFeePerGas == null) {
-                                throw new Error('prepared transaction missing gas or fee fields')
-                            }
-                            const preparedSigningRequest = {
-                                ...preparedRequest,
-                                gas: (preparedRequest.gas * BigInt(3) + BigInt(1)) / BigInt(2),
-                                maxFeePerGas: preparedRequest.maxFeePerGas * BigInt(3),
-                            }
-                            return {
-                                ...state,
-                                preparedSigningRequest,
-                            } as SequenceFlowState
-                        }).catch((error: unknown) => {
-                            throw createTransactionStageFailure('sign', error, state.txSequence)
-                        })
-                    }),
-                    // 6) 只有 scheduled 继续本地签名生成 serializedTransaction。
-                    concatMap(async (state: SequenceFlowState): Promise<SequenceFlowState> => {
-                        if (!state.context.scheduled) {
-                            return state
-                        }
+                                const nonceValue = await Actions.nonce.getNonce(state.publicClient, {
+                                    account: state.context.address,
+                                    nonceKey: state.nonceKey,
+                                }).catch((error: unknown) => {
+                                    throw createTransactionStageFailure('sign', error, state.txSequence)
+                                })
+                                const nonce = BigInt(nonceValue)
+                                const prepareNonce = Number(nonce)
+                                if (!Number.isFinite(prepareNonce) || !Number.isInteger(prepareNonce)) {
+                                    throw createTransactionStageFailure(
+                                        'sign',
+                                        new Error('invalid nonce value for transaction preparation'),
+                                        state.txSequence,
+                                    )
+                                }
 
-                        if (state.context.useAccessKey) {
-                            console.info('[ExecuteWizardModal][debug][scheduled-accesskey-signing]', {
-                                statusText: `Signing ${state.sequenceSlot} of ${state.totalCount} transactions...`,
-                                txSequence: state.txSequence,
-                                scheduled: state.context.scheduled,
-                                validAfter: state.context.validAfter,
-                                validBefore: state.context.validBefore,
-                            })
-                            const currentAccessKeyAccount = accessKeyAccount
-                            if (!currentAccessKeyAccount) {
-                                throw createTransactionStageFailure(
-                                    'sign',
-                                    new Error('access key account not available'),
-                                    state.txSequence,
-                                )
-                            }
-                            state.context.dispatchTransactionEvent({
-                                type: 'sign-progress',
-                                current: state.sequenceSlot,
-                                total: state.totalCount,
-                            })
-                            await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
-                            return currentAccessKeyAccount
-                                .signTransaction({
-                                    ...state.preparedSigningRequest!,
+                                const preparedRequest = await prepareTransactionRequest(state.publicClient as never, {
+                                    ...state.txPayloadBase,
+                                    account: state.context.address,
+                                    chain: state.context.chain,
+                                    nonce: prepareNonce,
+                                }).catch((error: unknown) => {
+                                    throw createTransactionStageFailure('sign', error, state.txSequence)
+                                })
+
+                                if (preparedRequest.gas == null || preparedRequest.maxFeePerGas == null) {
+                                    throw createTransactionStageFailure(
+                                        'sign',
+                                        new Error('prepared transaction missing gas or fee fields'),
+                                        state.txSequence,
+                                    )
+                                }
+
+                                const preparedSigningRequest = {
+                                    ...preparedRequest,
+                                    gas: (preparedRequest.gas * BigInt(3) + BigInt(1)) / BigInt(2),
+                                    maxFeePerGas: preparedRequest.maxFeePerGas * BigInt(3),
+                                }
+
+                                state.context.dispatchTransactionEvent({
+                                    type: 'sign-progress',
+                                    current: state.sequenceSlot,
+                                    total: state.totalCount,
+                                })
+                                await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
+
+                                if (state.context.useAccessKey) {
+                                    const currentAccessKeyAccount = accessKeyAccount
+                                    if (!currentAccessKeyAccount) {
+                                        throw createTransactionStageFailure(
+                                            'sign',
+                                            new Error('access key account not available'),
+                                            state.txSequence,
+                                        )
+                                    }
+                                    const serializedTransaction = await currentAccessKeyAccount
+                                        .signTransaction({
+                                            ...preparedSigningRequest,
+                                            ...(typeof state.context.validAfter === 'number'
+                                                ? { validAfter: state.context.validAfter }
+                                                : {}),
+                                            ...(typeof state.context.validBefore === 'number'
+                                                ? { validBefore: state.context.validBefore }
+                                                : {}),
+                                        })
+                                        .catch((error: unknown) => {
+                                            throw createTransactionStageFailure('sign', error, state.txSequence)
+                                        })
+                                    return {
+                                        ...state,
+                                        nonce,
+                                        prepareNonce,
+                                        preparedSigningRequest,
+                                        serializedTransaction: serializedTransaction as Hex,
+                                        accessKeyRecord: accessKeyRecord ?? null,
+                                    }
+                                }
+
+                                try {
+                                    assertExecutionConnectionStillValid(
+                                        state.context.runWalletAddress,
+                                        state.context.chain.id,
+                                    )
+                                } catch (error) {
+                                    throw createTransactionStageFailure('sign', error, state.txSequence)
+                                }
+                                const client = walletClientRef.current
+                                if (!client) {
+                                    throw createTransactionStageFailure('sign', new Error('wallet client is not connected'), state.txSequence)
+                                }
+                                const serializedTransaction = await client.signTransaction({
+                                    ...state.txPayloadBase,
+                                    nonce: prepareNonce,
+                                    chain: state.context.chain,
+                                    gas: preparedSigningRequest.gas,
+                                    maxFeePerGas: preparedSigningRequest.maxFeePerGas,
+                                    maxPriorityFeePerGas: preparedSigningRequest.maxPriorityFeePerGas,
                                     ...(typeof state.context.validAfter === 'number'
                                         ? { validAfter: state.context.validAfter }
                                         : {}),
                                     ...(typeof state.context.validBefore === 'number'
                                         ? { validBefore: state.context.validBefore }
                                         : {}),
-                                })
-                                .then((serializedTransaction: Hex): SequenceFlowState => ({
-                                    ...state,
-                                    serializedTransaction: serializedTransaction as Hex,
-                                    accessKeyRecord: accessKeyRecord ?? null,
-                                }))
-                                .catch((error: unknown) => {
+                                }).catch((error: unknown) => {
                                     throw createTransactionStageFailure('sign', error, state.txSequence)
                                 })
-                        }
-
-                        try {
-                            assertExecutionConnectionStillValid(
-                                state.context.runWalletAddress,
-                                state.context.chain.id,
-                            )
-                        } catch (error) {
-                            throw createTransactionStageFailure('sign', error, state.txSequence)
-                        }
-                        const client = walletClientRef.current
-                        if (!client) {
-                            throw createTransactionStageFailure('sign', new Error('wallet client is not connected'), state.txSequence)
-                        }
-                        console.info('[ExecuteWizardModal][debug][scheduled-rootkey-signing]', {
-                            statusText: `Signing ${state.sequenceSlot} of ${state.totalCount} transactions...`,
-                            txSequence: state.txSequence,
-                            scheduled: state.context.scheduled,
-                            validAfter: state.context.validAfter,
-                            validBefore: state.context.validBefore,
-                        })
-                        state.context.dispatchTransactionEvent({
-                            type: 'sign-progress',
-                            current: state.sequenceSlot,
-                            total: state.totalCount,
-                        })
-                        await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
-                        return client.signTransaction({
-                            ...state.txPayloadBase,
-                            nonce: state.prepareNonce!,
-                            chain: state.context.chain,
-                            gas: state.preparedSigningRequest!.gas,
-                            maxFeePerGas: state.preparedSigningRequest!.maxFeePerGas,
-                            maxPriorityFeePerGas: state.preparedSigningRequest!.maxPriorityFeePerGas,
-                            ...(typeof state.context.validAfter === 'number'
-                                ? { validAfter: state.context.validAfter }
-                                : {}),
-                            ...(typeof state.context.validBefore === 'number'
-                                ? { validBefore: state.context.validBefore }
-                                : {}),
-                        })
-                            .then((serializedTransaction: Hex): SequenceFlowState => ({
-                                ...state,
-                                serializedTransaction: serializedTransaction as Hex,
-                                accessKeyRecord: accessKeyRecord ?? null,
-                            }))
-                            .catch((error: unknown) => {
-                                throw createTransactionStageFailure('sign', error, state.txSequence)
-                            })
-
-                    }),
-                    // 7) scheduled 缓存 signed tx；concurrent 缓存 direct payload；direct+access key 串行则本地签名后直接广播。
+                                return {
+                                    ...state,
+                                    nonce,
+                                    prepareNonce,
+                                    preparedSigningRequest,
+                                    serializedTransaction: serializedTransaction as Hex,
+                                    accessKeyRecord: accessKeyRecord ?? null,
+                                }
+                            })()),
+                        ),
+                    ),
+                    // 7) scheduled / concurrent 缓存 signed tx；direct+access key 串行则本地签名后直接广播。
                     concatMap((state: SequenceFlowState) => {
                         if (state.context.scheduled) {
                             const signedEntry: SignedEntry = {
@@ -1930,12 +1932,18 @@ export function ExecuteWizardModal({
                         }
 
                         if (state.context.useConcurrentTx) {
+                            const signedEntry: SignedEntry = {
+                                txSequence: state.txSequence,
+                                nonceKey: state.nonceKey,
+                                nonce: state.nonce!,
+                                serializedTransaction: state.serializedTransaction!,
+                            }
                             return of({
                                 context: state.context,
                                 totalCount: state.totalCount,
                                 publicClient: state.publicClient,
                                 accessKeyRecord: state.accessKeyRecord ?? null,
-                                directState: state,
+                                signedEntry,
                             } satisfies BufferedExecutionResult)
                         }
 
@@ -1950,12 +1958,22 @@ export function ExecuteWizardModal({
                             }
 
                             return from(
-                                prepareTransactionRequest(state.publicClient as never, {
-                                    ...state.txPayloadBase,
+                                Actions.nonce.getNonce(state.publicClient, {
                                     account: state.context.address,
-                                    chain: state.context.chain,
-                                    nonce: state.prepareNonce!,
+                                    nonceKey: state.nonceKey,
                                 })
+                                    .then((nonceValue) => {
+                                        const prepareNonce = Number(BigInt(nonceValue))
+                                        if (!Number.isFinite(prepareNonce) || !Number.isInteger(prepareNonce)) {
+                                            throw new Error('invalid nonce value for transaction preparation')
+                                        }
+                                        return prepareTransactionRequest(state.publicClient as never, {
+                                            ...state.txPayloadBase,
+                                            account: state.context.address,
+                                            chain: state.context.chain,
+                                            nonce: prepareNonce,
+                                        })
+                                    })
                                     .then((preparedRequest) => {
                                         if (preparedRequest.gas == null || preparedRequest.maxFeePerGas == null) {
                                             throw new Error('prepared transaction missing gas or fee fields')
@@ -2027,14 +2045,27 @@ export function ExecuteWizardModal({
                         console.info('[ExecuteWizardModal][direct-broadcast][start]', {
                             runId: state.context.runId,
                             txSequence: state.txSequence,
-                            nonce: state.prepareNonce,
+                            nonceKey: state.nonceKey.toString(),
                         })
 
                         return from(
-                            sendTransactionSyncRef.current({
-                                ...state.txPayloadBase,
-                                nonce: state.prepareNonce!,
-                            } as never)
+                            Actions.nonce.getNonce(state.publicClient, {
+                                account: state.context.address,
+                                nonceKey: state.nonceKey,
+                            })
+                                .catch((error: unknown) => {
+                                    throw createTransactionStageFailure('sign', error, state.txSequence)
+                                })
+                                .then((nonceValue) => {
+                                    const prepareNonce = Number(BigInt(nonceValue))
+                                    if (!Number.isFinite(prepareNonce) || !Number.isInteger(prepareNonce)) {
+                                        throw new Error('invalid nonce value for transaction preparation')
+                                    }
+                                    return sendTransactionSyncRef.current({
+                                        ...state.txPayloadBase,
+                                        nonce: prepareNonce,
+                                    } as never)
+                                })
                                 .then((receipt) => {
                                     const txHash = receipt.transactionHash as Hex
                                     const submittedEntry = { txSequence: state.txSequence, txHash }
@@ -2057,6 +2088,9 @@ export function ExecuteWizardModal({
                                     } satisfies BufferedExecutionResult
                                 })
                                 .catch((error: unknown) => {
+                                    if (isTransactionStageFailure(error)) {
+                                        throw error
+                                    }
                                     throw createTransactionStageFailure('broadcast', error, state.txSequence)
                                 }),
                         )
@@ -2179,89 +2213,27 @@ export function ExecuteWizardModal({
                                 return settledResults
                             }
 
-                            if (!state.context.useAccessKey) {
+                            const signedEntries = results.map((result) => result.signedEntry).filter(Boolean) as SignedEntry[]
+                            if (signedEntries.length !== results.length) {
                                 throw createTransactionStageFailure(
                                     'sign',
-                                    new Error('concurrent mode requires access key'),
+                                    new Error('missing signed transaction for concurrent broadcast'),
                                 )
                             }
 
-                            const currentAccessKeyAccount = accessKeyAccount
-                            if (!currentAccessKeyAccount) {
-                                throw createTransactionStageFailure(
-                                    'sign',
-                                    new Error('access key account not available'),
-                                )
-                            }
+                            console.info('[ExecuteWizardModal][concurrent-broadcast][start]', {
+                                runId: state.context.runId,
+                                txSequenceCount: signedEntries.length,
+                                useAccessKey: state.context.useAccessKey,
+                            })
+                            state.context.dispatchTransactionEvent({
+                                type: 'stage',
+                                stage: 'broadcast',
+                                statusText: `Broadcasting ${signedEntries.length} transactions...`,
+                            })
 
-                            return from((async () => {
-                                const signedEntries: SignedEntry[] = []
-                                state.context.dispatchTransactionEvent({
-                                    type: 'stage',
-                                    stage: 'sign',
-                                    statusText: `Signing ${results.length} transactions...`,
-                                })
-                                for (const [index, result] of results.entries()) {
-                                    const directState = result.directState!
-                                    state.context.dispatchTransactionEvent({
-                                        type: 'sign-progress',
-                                        current: index + 1,
-                                        total: results.length,
-                                    })
-                                    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
-                                    const preparedRequest = await prepareTransactionRequest(
-                                        state.publicClient as never,
-                                        {
-                                            ...directState.txPayloadBase,
-                                            account: state.context.address,
-                                            chain: state.context.chain,
-                                            nonce: directState.prepareNonce!,
-                                        },
-                                    ).catch((error: unknown) => {
-                                        throw createTransactionStageFailure(
-                                            'sign',
-                                            error,
-                                            directState.txSequence,
-                                        )
-                                    })
-                                    if (preparedRequest.gas == null || preparedRequest.maxFeePerGas == null) {
-                                        throw createTransactionStageFailure(
-                                            'sign',
-                                            new Error('prepared transaction missing gas or fee fields'),
-                                            directState.txSequence,
-                                        )
-                                    }
-                                    const serializedTransaction = await currentAccessKeyAccount
-                                        .signTransaction({
-                                            ...preparedRequest,
-                                            gas: (preparedRequest.gas * BigInt(3) + BigInt(1)) / BigInt(2),
-                                        })
-                                        .catch((error: unknown) => {
-                                            throw createTransactionStageFailure(
-                                                'sign',
-                                                error,
-                                                directState.txSequence,
-                                            )
-                                        })
-
-                                    signedEntries.push({
-                                        txSequence: directState.txSequence,
-                                        nonceKey: directState.nonceKey,
-                                        nonce: directState.nonce!,
-                                        serializedTransaction: serializedTransaction as Hex,
-                                    })
-                                }
-                                console.info('[ExecuteWizardModal][accesskey-concurrent-broadcast][start]', {
-                                    runId: state.context.runId,
-                                    txSequenceCount: results.length
-                                })
-
-                                state.context.dispatchTransactionEvent({
-                                    type: 'stage',
-                                    stage: 'broadcast',
-                                    statusText: `Broadcasting ${results.length} transactions...`,
-                                })
-                                const settledResults = await Promise.allSettled(
+                            return from(
+                                Promise.allSettled(
                                     signedEntries.map(async (signedEntry): Promise<SubmittedEntry> => {
                                         const txHash = await state.publicClient
                                             .sendRawTransaction({
@@ -2279,13 +2251,14 @@ export function ExecuteWizardModal({
                                             txHash: txHash as Hex,
                                         }
                                     }),
-                                )
-
-                                return finalizeConcurrentResults(
-                                    settledResults,
-                                    signedEntries.map((entry) => entry.txSequence),
-                                )
-                            })())
+                                ),
+                            ).pipe(
+                                map((settledResults) =>
+                                    finalizeConcurrentResults(
+                                        settledResults,
+                                        signedEntries.map((entry) => entry.txSequence),
+                                    )),
+                            )
                         }
 
                         state.context.dispatchTransactionEvent({
