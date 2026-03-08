@@ -542,6 +542,10 @@ export function ExecuteWizardModal({
             if (accessKeyOnchainExpiry <= BigInt(0)) {
                 return null
             }
+            const nowSec = BigInt(Math.floor(Date.now() / 1000))
+            if (accessKeyOnchainExpiry <= nowSec) {
+                return "Current access key has expired. Please create a new one."
+            }
             if (!useScheduledTx || typeof validBefore !== 'number') {
                 return null
             }
