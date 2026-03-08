@@ -372,6 +372,7 @@ export function ExecuteResumeModal({
     const roundRunTransactionSnapshotsRef = useRef<RunTransactionSnapshot[] | null>(
         runTransactionSnapshots ? [...runTransactionSnapshots] : null,
     )
+    const roundReadySequencesRef = useRef<number[] | null>(null)
     const patchRunRef = useRef(patchRun)
     const hasPatchedRunAfterSubmitRef = useRef(false)
     const formatTransactionStageErrorRef = useRef<(stage: TransactionExecutionStage, error: unknown) => string>(
@@ -872,6 +873,8 @@ export function ExecuteResumeModal({
         if (!isItemsPreflightReady) {
             return
         }
+        setIsOptionsExpanded(false)
+        roundReadySequencesRef.current = null
         roundRunTransactionSnapshotsRef.current = lastKnownRunTransactionSnapshotsRef.current
             ? [...lastKnownRunTransactionSnapshotsRef.current]
             : null
@@ -881,9 +884,6 @@ export function ExecuteResumeModal({
     }, [isItemsPreflightReady])
 
     const handleRetryExecutingTransaction = useCallback(() => {
-        roundRunTransactionSnapshotsRef.current = lastKnownRunTransactionSnapshotsRef.current
-            ? [...lastKnownRunTransactionSnapshotsRef.current]
-            : null
         hasPatchedRunAfterSubmitRef.current = false
         failedSequencesRef.current = new Set()
         setTxView((current) => reduceTransactionExecutionViewState(current, {
@@ -926,6 +926,8 @@ export function ExecuteResumeModal({
         broadcastedSequencesRef.current = new Set()
         failedSequencesRef.current = new Set()
         recoverPendingEntriesRef.current = new Map()
+        roundReadySequencesRef.current = null
+        roundRunTransactionSnapshotsRef.current = null
         setPendingRecoverCount(0)
         setIsSubmittingPendingRecovery(false)
         setIsForceClosingAfterRecovery(false)
@@ -994,9 +996,15 @@ export function ExecuteResumeModal({
 
                 const snapshotsForRound = roundRunTransactionSnapshotsRef.current
                 const latestResumeAnalysis = computeResumeAnalysis(snapshotsForRound)
-                const readySequences = Array.from(groupedItems.keys())
+                const latestReadySequences = Array.from(groupedItems.keys())
                     .sort((a, b) => a - b)
                     .filter((txSequence) => latestResumeAnalysis?.actions.get(txSequence) === 'sign-and-broadcast-now')
+                if (roundReadySequencesRef.current == null) {
+                    roundReadySequencesRef.current = [...latestReadySequences]
+                }
+                const readySequences = (roundReadySequencesRef.current ?? latestReadySequences).filter((txSequence) =>
+                    groupedItems.has(txSequence),
+                )
                 const sequenceSlotByTxSequence = new Map<number, number>(
                     readySequences.map((txSequence, index) => [txSequence, index + 1]),
                 )
@@ -1022,6 +1030,11 @@ export function ExecuteResumeModal({
                 const sequencesToProcess = readySequences.filter(
                     (txSequence) => !broadcastedSequencesRef.current.has(txSequence),
                 )
+                const readySequenceSet = new Set(readySequences)
+                let roundBroadcastedCount = readySequences.reduce(
+                    (count, txSequence) => count + (broadcastedSequencesRef.current.has(txSequence) ? 1 : 0),
+                    0,
+                )
                 const processSlotByTxSequence = new Map<number, number>(
                     sequencesToProcess.map((txSequence, index) => [txSequence, index + 1]),
                 )
@@ -1031,7 +1044,7 @@ export function ExecuteResumeModal({
                     type: 'reset',
                     mode: shouldResumeViaScheduledSubmit ? 'scheduled' : 'direct',
                     totalCount: readySequences.length,
-                    broadcastedCount: broadcastedSequencesRef.current.size,
+                    broadcastedCount: roundBroadcastedCount,
                     failedCount: 0,
                     sequenceOrder: sequencesToProcess,
                 })
@@ -1069,7 +1082,7 @@ export function ExecuteResumeModal({
                         stage: shouldResumeViaScheduledSubmit ? 'scheduled-submit' : 'broadcast',
                         statusText: shouldResumeViaScheduledSubmit
                             ? 'Submitting to backend...'
-                            : `${broadcastedSequencesRef.current.size} / ${readySequences.length} broadcasted`,
+                            : `${roundBroadcastedCount} / ${readySequences.length} broadcasted`,
                     })
                     context.dispatchTransactionEvent({
                         type: 'success',
@@ -1539,9 +1552,12 @@ export function ExecuteResumeModal({
                                     .then((txHash) => {
                                         const submittedEntry = { txSequence: state.txSequence, txHash: txHash as Hex }
                                         broadcastedSequencesRef.current.add(state.txSequence)
+                                        if (readySequenceSet.has(state.txSequence)) {
+                                            roundBroadcastedCount += 1
+                                        }
                                         state.context.dispatchTransactionEvent({
                                             type: 'broadcasted',
-                                            count: broadcastedSequencesRef.current.size,
+                                            count: roundBroadcastedCount,
                                         })
                                         if (isRecoverMode) {
                                             recoverPendingEntriesRef.current.set(submittedEntry.txSequence, submittedEntry.txHash)
@@ -1611,9 +1627,12 @@ export function ExecuteResumeModal({
                                     const txHash = receipt.transactionHash as Hex
                                     const submittedEntry = { txSequence: state.txSequence, txHash }
                                     broadcastedSequencesRef.current.add(state.txSequence)
+                                    if (readySequenceSet.has(state.txSequence)) {
+                                        roundBroadcastedCount += 1
+                                    }
                                     state.context.dispatchTransactionEvent({
                                         type: 'broadcasted',
-                                        count: broadcastedSequencesRef.current.size,
+                                        count: roundBroadcastedCount,
                                     })
                                     if (isRecoverMode) {
                                         recoverPendingEntriesRef.current.set(submittedEntry.txSequence, submittedEntry.txHash)
@@ -1704,6 +1723,9 @@ export function ExecuteResumeModal({
                                     if (settledResult.status === 'fulfilled') {
                                         fulfilledEntries.push(settledResult.value)
                                         broadcastedSequencesRef.current.add(settledResult.value.txSequence)
+                                        if (readySequenceSet.has(settledResult.value.txSequence)) {
+                                            roundBroadcastedCount += 1
+                                        }
                                     } else {
                                         failedEntries.push({
                                             txSequence: txSequences[index]!,
@@ -1715,7 +1737,7 @@ export function ExecuteResumeModal({
                                 if (fulfilledEntries.length > 0) {
                                     state.context.dispatchTransactionEvent({
                                         type: 'broadcasted',
-                                        count: broadcastedSequencesRef.current.size,
+                                        count: roundBroadcastedCount,
                                     })
                                     if (isRecoverMode) {
                                         fulfilledEntries.forEach((entry) => {
@@ -1762,7 +1784,7 @@ export function ExecuteResumeModal({
                                     state.context.dispatchTransactionEvent({
                                         type: 'stage',
                                         stage: 'broadcast',
-                                        statusText: `${broadcastedSequencesRef.current.size} / ${state.totalCount} broadcasted`,
+                                        statusText: `${roundBroadcastedCount} / ${state.totalCount} broadcasted`,
                                     })
                                     throw createTransactionStageFailure(
                                         'broadcast',
@@ -1900,8 +1922,13 @@ export function ExecuteResumeModal({
                     <ChevronRight className="h-4 w-4 text-muted-foreground" />
                 )}
             </button>
-            {isOptionsExpanded ? (
-                <div>
+            <div
+                className={`grid transition-[grid-template-rows,opacity,transform] duration-300 ease-out ${isOptionsExpanded
+                    ? 'grid-rows-[1fr] opacity-100 translate-y-0'
+                    : 'grid-rows-[0fr] opacity-0 -translate-y-1'
+                    }`}
+            >
+                <div className="min-h-0 overflow-hidden">
                     <div className="mt-2 text-[12px] tempo-muted">
                         Resume reuses the original setup and continues safe sequences only.
                     </div>
@@ -1966,7 +1993,7 @@ export function ExecuteResumeModal({
                         ) : null}
                     </div>
                 </div>
-            ) : null}
+            </div>
         </div>
     )
 
@@ -2015,7 +2042,7 @@ export function ExecuteResumeModal({
                     <CardContent className="px-6 pt-6 tempo-t-border rounded-t-xl">
                         <div className="space-y-6">
                             {renderReadonlyExecutionOptions()}
-                            <div className="-mx-6 px-6 pt-6 tempo-t-border">
+                            <div className="-mx-6 px-6 pt-6 tempo-t-border rounded-t-xl">
                                 <div>
                                     <div className="flex flex-col gap-2 md:flex-row md:items-start md:justify-between">
                                         <div className="space-y-1">
@@ -2155,15 +2182,17 @@ export function ExecuteResumeModal({
                                         Reload
                                     </Button>
                                 ) : null}
-                                <Button
-                                    variant="outline"
-                                    onClick={handleRefreshStatus}
-                                    disabled={isRefreshing || executingTransactionStatus === ExecutionStepStatus.active}
-                                    size="sm"
-                                    className="tempo-btn-secondary cursor-pointer"
-                                >
-                                    {isRefreshing ? 'Refreshing…' : 'Refresh'}
-                                </Button>
+                                {phase === ResumePhase.Config ? (
+                                    <Button
+                                        variant="outline"
+                                        onClick={handleRefreshStatus}
+                                        disabled={isRefreshing}
+                                        size="sm"
+                                        className="tempo-btn-secondary cursor-pointer"
+                                    >
+                                        {isRefreshing ? 'Refreshing…' : 'Refresh'}
+                                    </Button>
+                                ) : null}
                                 <Button
                                     variant="outline"
                                     disabled={!canCloseModal}
