@@ -21,7 +21,7 @@ import { buildTransferWithMemoCall, getRunSequenceNonceKey, RESERVED_NONCE_KEYS_
 import { getLatestAccessKeyByAccountAddress, type StoredAccessKeyPair } from "@/lib/access-key-storage"
 import { useSupportedTokensStore } from "@/stores/use-supported-tokens-store"
 import { useBillingStore } from "@/stores/use-billing-store"
-import { Subject, Subscription, defer, from, of } from "rxjs"
+import { Subject, Subscription, from, of } from "rxjs"
 import { bufferCount, catchError, concatMap, exhaustMap, map, mergeMap, tap } from "rxjs/operators"
 
 const ACCOUNT_KEYCHAIN_PRECOMPILE = "0xaaaaaaaa00000000000000000000000000000000" as const
@@ -1300,7 +1300,7 @@ export function ExecuteResumeModal({
                             },
                         }
                     }),
-                    // 3) 切到签名阶段，先为当前 sequence 获取最新 nonce。
+                    // 3) 切到签名阶段；串行 direct 仅更新当前进度文案。
                     tap((state: SequenceFlowState) => {
                         if (shouldResumeViaScheduledSubmit || state.context.useConcurrentTx) {
                             return
@@ -1312,41 +1312,7 @@ export function ExecuteResumeModal({
                             statusText: `Processing tx ${state.sequenceSlot} of ${state.totalCount}`,
                         })
                     }),
-                    concatMap((state: SequenceFlowState) =>
-                        defer(() =>
-                            from((async (): Promise<SequenceFlowState> => {
-                                if (shouldResumeViaScheduledSubmit || state.context.useConcurrentTx) {
-                                    return state
-                                }
-
-                                const nonceValue = await Actions.nonce.getNonce(state.publicClient, {
-                                    account: state.context.address,
-                                    nonceKey: state.nonceKey,
-                                }).catch((error: unknown) => {
-                                    throw createTransactionStageFailure('sign', error, state.txSequence)
-                                })
-                                return {
-                                    ...state,
-                                    nonce: BigInt(nonceValue),
-                                }
-                            })()),
-                        ),
-                    ),
-                    // 4) 把 nonce 规范成 prepare 所需的 number。
-                    map((state: SequenceFlowState): SequenceFlowState => {
-                        if (shouldResumeViaScheduledSubmit || state.context.useConcurrentTx) {
-                            return state
-                        }
-                        const prepareNonce = Number(state.nonce!)
-                        if (!Number.isFinite(prepareNonce) || !Number.isInteger(prepareNonce)) {
-                            throw createTransactionStageFailure('sign', new Error('invalid nonce value for transaction preparation'), state.txSequence)
-                        }
-                        return {
-                            ...state,
-                            prepareNonce,
-                        }
-                    }),
-                    // 5) scheduled/concurrent 继续预构建签名请求；串行 direct 留给后面的广播阶段处理。
+                    // 4) scheduled/concurrent 的签名链在分片消费点一次性完成：getNonce -> prepare。
                     concatMap(async (state: SequenceFlowState): Promise<SequenceFlowState> => {
                         if (!shouldResumeViaScheduledSubmit && !state.context.useConcurrentTx) {
                             return state
@@ -1388,7 +1354,7 @@ export function ExecuteResumeModal({
                             throw createTransactionStageFailure('sign', error, state.txSequence)
                         })
                     }),
-                    // 6) scheduled/concurrent 继续本地签名生成 serializedTransaction。
+                    // 5) scheduled/concurrent 继续本地签名生成 serializedTransaction。
                     concatMap(async (state: SequenceFlowState): Promise<SequenceFlowState> => {
                         if (!shouldResumeViaScheduledSubmit && !state.context.useConcurrentTx) {
                             return state
@@ -1465,7 +1431,7 @@ export function ExecuteResumeModal({
                                 throw createTransactionStageFailure('sign', error, state.txSequence)
                             })
                     }),
-                    // 7) scheduled / concurrent 缓存 signed tx；direct+access key 串行则本地签名后直接广播。
+                    // 6) scheduled / concurrent 缓存 signed tx；direct+access key 串行则本地签名后直接广播。
                     concatMap((state: SequenceFlowState) => {
                         if (shouldResumeViaScheduledSubmit) {
                             const signedEntry: SignedEntry = {
@@ -1511,12 +1477,22 @@ export function ExecuteResumeModal({
                             }
 
                             return from(
-                                prepareTransactionRequest(state.publicClient as never, {
-                                    ...state.txPayloadBase,
+                                Actions.nonce.getNonce(state.publicClient, {
                                     account: state.context.address,
-                                    chain: state.context.chain,
-                                    nonce: state.prepareNonce!,
+                                    nonceKey: state.nonceKey,
                                 })
+                                    .then((nonceValue) => {
+                                        const prepareNonce = Number(BigInt(nonceValue))
+                                        if (!Number.isFinite(prepareNonce) || !Number.isInteger(prepareNonce)) {
+                                            throw new Error('invalid nonce value for transaction preparation')
+                                        }
+                                        return prepareTransactionRequest(state.publicClient as never, {
+                                            ...state.txPayloadBase,
+                                            account: state.context.address,
+                                            chain: state.context.chain,
+                                            nonce: prepareNonce,
+                                        })
+                                    })
                                     .then((preparedRequest) => {
                                         if (preparedRequest.gas == null || preparedRequest.maxFeePerGas == null) {
                                             throw new Error('prepared transaction missing gas or fee fields')
@@ -1593,14 +1569,24 @@ export function ExecuteResumeModal({
                         console.info('[ExecuteResumeModal][direct-broadcast][start]', {
                             runId: state.context.runId,
                             txSequence: state.txSequence,
-                            nonce: state.prepareNonce,
+                            nonceKey: state.nonceKey.toString(),
                         })
 
                         return from(
-                            sendTransactionSyncRef.current({
-                                ...state.txPayloadBase,
-                                nonce: state.prepareNonce!,
-                            } as never)
+                            Actions.nonce.getNonce(state.publicClient, {
+                                account: state.context.address,
+                                nonceKey: state.nonceKey,
+                            })
+                                .then((nonceValue) => {
+                                    const prepareNonce = Number(BigInt(nonceValue))
+                                    if (!Number.isFinite(prepareNonce) || !Number.isInteger(prepareNonce)) {
+                                        throw new Error('invalid nonce value for transaction preparation')
+                                    }
+                                    return sendTransactionSyncRef.current({
+                                        ...state.txPayloadBase,
+                                        nonce: prepareNonce,
+                                    } as never)
+                                })
                                 .then((receipt) => {
                                     const txHash = receipt.transactionHash as Hex
                                     const submittedEntry = { txSequence: state.txSequence, txHash }
@@ -1635,7 +1621,7 @@ export function ExecuteResumeModal({
                                 }),
                         )
                     }),
-                    // 8) 收集本轮所有分片结果，再做批处理收口。
+                    // 7) 收集本轮所有分片结果，再做批处理收口。
                     bufferCount(sequencesToProcess.length),
                     concatMap((results: BufferedExecutionResult[]) => {
                         if (results.length === 0) {
