@@ -435,6 +435,7 @@ export function ExecuteWizardModal({
     const [isFinalizing, setIsFinalizing] = useState(false)
     const [isCloseEnabled, setIsCloseEnabled] = useState(false)
     const [showSendConfirm, setShowSendConfirm] = useState(false)
+    const [, forceValidationRerender] = useState(0)
     const hasInitializedFreshRef = useRef(false)
     const runStatusSnapshotRef = useRef<PayrollRunStatus | null>(null)
     const activeAccessKeyRecordRef = useRef<StoredAccessKeyPair | null>(null)
@@ -492,7 +493,7 @@ export function ExecuteWizardModal({
             .toISOString()
             .slice(0, 16)
     })()
-    const scheduledWindowError = (() => {
+    const getScheduledWindowError = useCallback(() => {
         if (!useScheduledTx) return null
         if (!scheduledValidAfterInput || !scheduledValidBeforeInput) return null
         const startMs = new Date(scheduledValidAfterInput).getTime()
@@ -502,7 +503,8 @@ export function ExecuteWizardModal({
         if (startMs <= nowMs) return "Execute after must be later than current time."
         if (endMs <= nowMs) return "Expire at must be later than current time."
         return endMs > startMs ? null : "End time must be later than start time."
-    })()
+    }, [scheduledValidAfterInput, scheduledValidBeforeInput, useScheduledTx])
+    const scheduledWindowError = getScheduledWindowError()
     const localTimezoneLabel = (() => {
         const tz = Intl.DateTimeFormat().resolvedOptions().timeZone ?? "Local"
         const offsetMinutes = -new Date().getTimezoneOffset()
@@ -533,7 +535,7 @@ export function ExecuteWizardModal({
         || !scheduledValidBeforeInput
         || Boolean(scheduledWindowError)
     )
-    const accessKeyWindowError = (() => {
+    const getAccessKeyWindowError = useCallback(() => {
         if (!useAccessKey) return null
         const requiresExpiryInput = isNewAccessKey || accessKeyOnchainExpiry === null
         if (!isNewAccessKey && accessKeyOnchainExpiry !== null) {
@@ -567,7 +569,16 @@ export function ExecuteWizardModal({
         return accessKeyEndMs >= scheduledEndMs
             ? null
             : "Access key expiry must be at or after the scheduled expiry."
-    })()
+    }, [
+        accessKeyExpiresAtInput,
+        accessKeyOnchainExpiry,
+        isNewAccessKey,
+        scheduledValidBeforeInput,
+        useAccessKey,
+        useScheduledTx,
+        validBefore,
+    ])
+    const accessKeyWindowError = getAccessKeyWindowError()
     const requiresAccessKeyExpiryInput = useAccessKey && (
         isNewAccessKey
         || accessKeyOnchainExpiry === null
@@ -908,7 +919,27 @@ export function ExecuteWizardModal({
     }, [runId])
 
     const handleStartExecution = useCallback(() => {
-        if (!isItemsPreflightReady || isScheduleConfigInvalid || isAccessKeyConfigInvalid) {
+        const latestScheduledWindowError = getScheduledWindowError()
+        const latestAccessKeyWindowError = getAccessKeyWindowError()
+        const latestIsScheduleConfigInvalid = useScheduledTx && (
+            !scheduledValidAfterInput
+            || !scheduledValidBeforeInput
+            || Boolean(latestScheduledWindowError)
+        )
+        const latestRequiresAccessKeyExpiryInput = useAccessKey && (
+            isNewAccessKey
+            || accessKeyOnchainExpiry === null
+        )
+        const latestIsAccessKeyConfigInvalid = useAccessKey && (
+            isPreparingAccessKey
+            || Boolean(accessKeyPreparationError)
+            || !activeAccessKeyRecord
+            || (latestRequiresAccessKeyExpiryInput && !accessKeyExpiresAtInput)
+            || Boolean(latestAccessKeyWindowError)
+        )
+
+        if (!isItemsPreflightReady || latestIsScheduleConfigInvalid || latestIsAccessKeyConfigInvalid) {
+            forceValidationRerender((value) => value + 1)
             return
         }
         console.info('[ExecuteWizardModal][debug][start-click-context]', {
@@ -921,7 +952,25 @@ export function ExecuteWizardModal({
         hasPatchedRunAfterSubmitRef.current = false
         setIsOptionsExpanded(false)
         executeRunSubjectRef.current.next()
-    }, [isAccessKeyConfigInvalid, isItemsPreflightReady, isScheduleConfigInvalid, useAccessKey, useConcurrentTx, useScheduledTx, validAfter, validBefore])
+    }, [
+        accessKeyExpiresAtInput,
+        accessKeyOnchainExpiry,
+        accessKeyPreparationError,
+        activeAccessKeyRecord,
+        forceValidationRerender,
+        getAccessKeyWindowError,
+        getScheduledWindowError,
+        isItemsPreflightReady,
+        isNewAccessKey,
+        isPreparingAccessKey,
+        scheduledValidAfterInput,
+        scheduledValidBeforeInput,
+        useAccessKey,
+        useConcurrentTx,
+        useScheduledTx,
+        validAfter,
+        validBefore,
+    ])
 
     const handleRetryExecuteRun = useCallback(() => {
         hasPatchedRunAfterSubmitRef.current = false
@@ -2664,11 +2713,11 @@ export function ExecuteWizardModal({
                                         const isFailed = status === ExecutionStepStatus.failed
                                         const resolvedFailedMessage = step.key === ExecutionStepKeys.ExecutingRun
                                             && isFailed
-                                            ? executeRunErrorMessage
-                                                ? `${step.failedMessage} ${executingRunFailureReason === 'wallet_mismatch'
-                                                    ? 'Connected wallet does not match run wallet'
-                                                    : executeRunErrorMessage}`
-                                                : step.failedMessage
+                                            ? executingRunFailureReason === 'wallet_mismatch'
+                                                ? `${step.failedMessage} Connected wallet does not match run wallet`
+                                                : executeRunErrorMessage
+                                                    ? `${step.failedMessage} ${executeRunErrorMessage}`
+                                                    : step.failedMessage
                                             : step.key === ExecutionStepKeys.ExecutingTransaction
                                                 && isFailed
                                                 && executingTransactionErrorMessage
