@@ -2619,7 +2619,7 @@ export function ExecuteWizardModal({
                                 ? isItemsPreflightLoading
                                     ? 'Preparing execution data...'
                                     : isItemsPreflightFailed
-                                        ? 'Failed to load execution items. Retry.'
+                                        ? 'Failed to load execution data.'
                                         : 'Complete each step to execute this run.'
                                 : 'Complete each step to execute this run.'}
                         </CardDescription>
@@ -2627,7 +2627,7 @@ export function ExecuteWizardModal({
                     <CardContent className="px-6 pt-6 tempo-t-border rounded-t-xl">
                         {phase === ExecuteWizardPhase.Config ? (
                             <div className="space-y-5">
-                                {renderExecutionOptions(false, true)}
+                                {renderExecutionOptions(isItemsPreflightLoading || isItemsPreflightFailed, true)}
                             </div>
                         ) : (
                             <div>
@@ -2795,7 +2795,13 @@ export function ExecuteWizardModal({
                         )}
                     </CardContent>
                     <CardFooter className="tempo-t-border rounded-t-xl px-6 pt-6">
-                        <div className="flex flex-row gap-2 w-full justify-end">
+                        <div className="flex w-full items-center justify-between gap-3">
+                            <div className="min-h-[16px] text-[11px] tempo-status-error tempo-mono">
+                                {phase === ExecuteWizardPhase.Config && isItemsPreflightFailed
+                                    ? 'Failed to load execution items.'
+                                    : null}
+                            </div>
+                            <div className="flex flex-row gap-2 justify-end">
                             {phase === ExecuteWizardPhase.Config && !isItemsPreflightFailed && (
                                 <Button
                                     onClick={handleStartExecution}
@@ -2843,6 +2849,7 @@ export function ExecuteWizardModal({
                             >
                                 Close
                             </Button>
+                            </div>
                         </div>
                     </CardFooter>
                 </Card>

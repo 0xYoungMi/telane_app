@@ -1999,7 +1999,7 @@ export function ExecuteResumeModal({
                                 ? isItemsPreflightLoading
                                     ? 'Preparing execution data...'
                                     : isItemsPreflightFailed
-                                        ? 'Failed to load execution items. Retry.'
+                                        ? 'Failed to load execution data.'
                                         : 'Review the current steps and continue only the sequences that are safe to resume.'
                                 : 'Review the current steps and continue only the sequences that are safe to resume.'}
                         </CardDescription>
@@ -2109,7 +2109,13 @@ export function ExecuteResumeModal({
                         </div>
                     </CardContent>
                     <CardFooter className="tempo-t-border rounded-t-xl px-6 pt-6">
-                        <div className="flex flex-row gap-2 w-full justify-end">
+                        <div className="flex w-full items-center justify-between gap-3">
+                            <div className="min-h-[16px] text-[11px] tempo-status-error tempo-mono">
+                                {phase === ResumePhase.Config && isItemsPreflightFailed
+                                    ? 'Failed to load execution items.'
+                                    : null}
+                            </div>
+                            <div className="flex flex-row gap-2 justify-end">
                             {phase === ResumePhase.Config && !isItemsPreflightFailed ? (
                                 <Button
                                     onClick={handleStartExecution}
@@ -2162,6 +2168,7 @@ export function ExecuteResumeModal({
                             >
                                 Close
                             </Button>
+                            </div>
                         </div>
                     </CardFooter>
                 </Card>
