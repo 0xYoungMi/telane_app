@@ -9,16 +9,22 @@ import {
 } from "@/components/ui/dialog"
 import { Card, CardContent, CardHeader, CardTitle, CardDescription, CardFooter } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
 import { Switch } from "@/components/ui/switch"
 import { ChevronDown, ChevronRight } from "lucide-react"
-import { Address, Hex, createPublicClient, encodeFunctionData, http, toHex } from "viem"
+import { Address, Hex, createPublicClient, encodeFunctionData, formatUnits, http, maxUint256, toHex } from "viem"
 import { prepareTransactionRequest } from "viem/actions"
-import { Abis, Account, Actions, WebCryptoP256 } from "viem/tempo"
+import { Abis, Account, Actions, WebCryptoP256} from "viem/tempo"
 import { useConnection, useSendTransactionSync, useWalletClient } from "wagmi"
 import { Item, recoverRun, submitScheduledTxRequests, submitTxs, type RunTransactionSnapshot } from "@/lib/api/runs"
 import type { Run } from "@/lib/api/runs"
 import { buildTransferWithMemoCall, getRunSequenceNonceKey, RESERVED_NONCE_KEYS_PER_RUN } from "@/lib/chain/tempo"
-import { getLatestAccessKeyByAccountAddress, type StoredAccessKeyPair } from "@/lib/access-key-storage"
+import {
+    deleteAccessKeyPairFromIndexedDb,
+    getLatestAccessKeyByAccountAddress,
+    saveAccessKeyPairToIndexedDb,
+    type StoredAccessKeyPair,
+} from "@/lib/access-key-storage"
 import { useSupportedTokensStore } from "@/stores/use-supported-tokens-store"
 import { useBillingStore } from "@/stores/use-billing-store"
 import { Subject, Subscription, from, of } from "rxjs"
@@ -139,6 +145,9 @@ type WizardContext = {
     feeTokenBufferRaw: bigint
     items: Item[]
     useAccessKey: boolean
+    isNewAccessKey: boolean
+    accessKeyExpiresAtInput: string
+    activeAccessKeyRecord: StoredAccessKeyPair | null
     scheduled: boolean
     validAfter?: number
     validBefore?: number
@@ -360,6 +369,14 @@ export function ExecuteResumeModal({
     const [isForceClosingAfterRecovery, setIsForceClosingAfterRecovery] = useState(false)
     const [isRecoverRetryOnlyMode, setIsRecoverRetryOnlyMode] = useState(false)
     const [pendingRecoverCount, setPendingRecoverCount] = useState(0)
+    const [accessKeyExpiresAtInput, setAccessKeyExpiresAtInput] = useState("")
+    const [isPreparingAccessKey, setIsPreparingAccessKey] = useState(false)
+    const [activeAccessKeyRecord, setActiveAccessKeyRecord] = useState<StoredAccessKeyPair | null>(null)
+    const [isNewAccessKey, setIsNewAccessKey] = useState(false)
+    const [accessKeyOnchainExpiry, setAccessKeyOnchainExpiry] = useState<bigint | null>(null)
+    const [accessKeyRemainingLimitRaw, setAccessKeyRemainingLimitRaw] = useState<bigint | null>(null)
+    const [accessKeyFeeTokenRemainingLimitRaw, setAccessKeyFeeTokenRemainingLimitRaw] = useState<bigint | null>(null)
+    const [accessKeyPreparationError, setAccessKeyPreparationError] = useState<string | null>(null)
     const broadcastedSequencesRef = useRef<Set<number>>(new Set())
     const failedSequencesRef = useRef<Set<number>>(new Set())
     const recoverPendingEntriesRef = useRef<Map<number, Hex>>(new Map())
@@ -378,16 +395,33 @@ export function ExecuteResumeModal({
     const formatTransactionStageErrorRef = useRef<(stage: TransactionExecutionStage, error: unknown) => string>(
         (_stage, error) => (error instanceof Error ? error.message : 'Please retry.'),
     )
+    const activeAccessKeyRecordRef = useRef<StoredAccessKeyPair | null>(null)
 
     const metadata = useMemo(() => (
         (runMetadata ?? {}) as {
             scheduled?: { enabled?: boolean; validAfter?: number; validBefore?: number }
             concurrent?: { enabled?: boolean }
-            accessKey?: { enabled?: boolean }
+            accessKey?: { enabled?: boolean; expiresAt?: number; validBefore?: number; expiry?: number }
         }
     ), [runMetadata])
+    const hasScheduledOption = useMemo(
+        () => Object.prototype.hasOwnProperty.call(runMetadata ?? {}, 'scheduled'),
+        [runMetadata],
+    )
+    const hasConcurrentOption = useMemo(
+        () => Object.prototype.hasOwnProperty.call(runMetadata ?? {}, 'concurrent'),
+        [runMetadata],
+    )
+    const hasAccessKeyOption = useMemo(
+        () => Object.prototype.hasOwnProperty.call(runMetadata ?? {}, 'accessKey'),
+        [runMetadata],
+    )
     const useConcurrentTx = metadata.concurrent?.enabled === true
     const useAccessKey = metadata.accessKey?.enabled === true
+    const accessKeyExpireAt = metadata.accessKey?.expiresAt
+        ?? metadata.accessKey?.validBefore
+        ?? metadata.accessKey?.expiry
+        ?? metadata.scheduled?.validBefore
     const useCustomFeeToken = effectiveFeeTokenAddress.toLowerCase() !== normalizedRunTokenAddress.toLowerCase()
     const canUseCustomMetadataCapability = Boolean(billingSnapshot?.capabilities?.["advanced:custom_metadata"])
     const systemSupportedTokens = useMemo(
@@ -407,9 +441,33 @@ export function ExecuteResumeModal({
         )
         return matched?.decimals ?? runTokenDecimals
     }, [effectiveFeeTokenAddress, runTokenDecimals, systemSupportedTokens])
+    const isFeeTokenSameAsRunToken = useMemo(
+        () => effectiveFeeTokenAddress.toLowerCase() === normalizedRunTokenAddress.toLowerCase(),
+        [effectiveFeeTokenAddress, normalizedRunTokenAddress],
+    )
+    const totalSequenceCount = useMemo(
+        () => new Set(executionItems.map((item) => item.txSequence)).size,
+        [executionItems],
+    )
+    const runTokenAmountRaw = useMemo(
+        () => executionItems.reduce((sum, item) => sum + BigInt(item.amount ?? "0"), BigInt(0)),
+        [executionItems],
+    )
     const perTxFeeTokenBufferRaw = useMemo(
         () => (BigInt(10) ** BigInt(selectedFeeTokenDecimals)) / BigInt(2),
         [selectedFeeTokenDecimals],
+    )
+    const totalFeeTokenBufferRaw = useMemo(
+        () => perTxFeeTokenBufferRaw * BigInt(totalSequenceCount),
+        [perTxFeeTokenBufferRaw, totalSequenceCount],
+    )
+    const accessKeyTokenAmountDisplayRaw = useMemo(
+        () => (isFeeTokenSameAsRunToken ? runTokenAmountRaw + totalFeeTokenBufferRaw : runTokenAmountRaw),
+        [isFeeTokenSameAsRunToken, runTokenAmountRaw, totalFeeTokenBufferRaw],
+    )
+    const accessKeyFeeTokenAmountDisplayRaw = useMemo(
+        () => (isFeeTokenSameAsRunToken ? null : totalFeeTokenBufferRaw),
+        [isFeeTokenSameAsRunToken, totalFeeTokenBufferRaw],
     )
     const feeTokenBufferRaw = useMemo(
         () => perTxFeeTokenBufferRaw,
@@ -418,6 +476,81 @@ export function ExecuteResumeModal({
     const isItemsPreflightLoading = itemsPreflightStatus === 'loading'
     const isItemsPreflightReady = itemsPreflightStatus === 'ready'
     const isItemsPreflightFailed = itemsPreflightStatus === 'failed'
+    const nowDateTimeLocalInput = (() => {
+        const now = new Date()
+        return new Date(now.getTime() - now.getTimezoneOffset() * 60000)
+            .toISOString()
+            .slice(0, 16)
+    })()
+    const formatDateTimeInputDisplay = useCallback((value: string) => {
+        if (!value) return "Not set"
+        return value.replace("T", " ").replace(/-/g, "/")
+    }, [])
+    const formatUnixSecondsForInput = useCallback((seconds: bigint) => {
+        const millis = Number(seconds) * 1000
+        if (!Number.isFinite(millis) || millis <= 0) {
+            return ""
+        }
+        const value = new Date(millis)
+        return new Date(value.getTime() - value.getTimezoneOffset() * 60000)
+            .toISOString()
+            .slice(0, 16)
+    }, [])
+    const getAccessKeyWindowError = useCallback(() => {
+        if (!useAccessKey) return null
+        const requiresExpiryInput = isNewAccessKey || accessKeyOnchainExpiry === null
+        if (!isNewAccessKey && accessKeyOnchainExpiry !== null) {
+            if (accessKeyOnchainExpiry <= BigInt(0)) {
+                return null
+            }
+            const nowSec = BigInt(Math.floor(Date.now() / 1000))
+            if (accessKeyOnchainExpiry <= nowSec) {
+                return "Current access key has expired. Please create a new one."
+            }
+            if (!metadata.scheduled?.enabled || typeof metadata.scheduled?.validBefore !== 'number') {
+                return null
+            }
+            return BigInt(metadata.scheduled.validBefore) <= accessKeyOnchainExpiry
+                ? null
+                : 'Current access key expires before scheduled expiry. Adjust Valid Before or create a new access key.'
+        }
+        if (requiresExpiryInput && !accessKeyExpiresAtInput) {
+            return "Access key expiry is required."
+        }
+        if (!accessKeyExpiresAtInput) return null
+        const accessKeyEndMs = new Date(accessKeyExpiresAtInput).getTime()
+        const nowMs = Date.now()
+        if (!Number.isFinite(accessKeyEndMs)) {
+            return "Invalid access key expiry."
+        }
+        if (accessKeyEndMs <= nowMs) {
+            return "Access key expiry must be later than current time."
+        }
+        if (!metadata.scheduled?.enabled || typeof metadata.scheduled?.validBefore !== 'number') return null
+        const scheduledEndMs = metadata.scheduled.validBefore * 1000
+        return accessKeyEndMs >= scheduledEndMs
+            ? null
+            : "Access key expiry must be at or after the scheduled expiry."
+    }, [
+        accessKeyExpiresAtInput,
+        accessKeyOnchainExpiry,
+        isNewAccessKey,
+        metadata.scheduled?.enabled,
+        metadata.scheduled?.validBefore,
+        useAccessKey,
+    ])
+    const accessKeyWindowError = getAccessKeyWindowError()
+    const requiresAccessKeyExpiryInput = useAccessKey && (
+        isNewAccessKey
+        || accessKeyOnchainExpiry === null
+    )
+    const isAccessKeyConfigInvalid = useAccessKey && (
+        isPreparingAccessKey
+        || Boolean(accessKeyPreparationError)
+        || !activeAccessKeyRecord
+        || (requiresAccessKeyExpiryInput && !accessKeyExpiresAtInput)
+        || Boolean(accessKeyWindowError)
+    )
 
     const loadExecutionItemsPreflight = useCallback(async () => {
         setItemsPreflightStatus('loading')
@@ -691,6 +824,162 @@ export function ExecuteResumeModal({
     }
 
     formatTransactionStageErrorRef.current = formatTransactionStageError
+    activeAccessKeyRecordRef.current = activeAccessKeyRecord
+
+    const createReplacementAccessKey = useCallback(async (accountAddress: Address) => {
+        const keyPair = await WebCryptoP256.createKeyPair()
+        const accessKey = Account.fromWebCryptoP256(keyPair, { access: accountAddress })
+        const record = await saveAccessKeyPairToIndexedDb(accountAddress, accessKey.accessKeyAddress, keyPair)
+        setActiveAccessKeyRecord(record)
+        setIsNewAccessKey(true)
+        setAccessKeyExpiresAtInput("")
+        setAccessKeyOnchainExpiry(null)
+        setAccessKeyRemainingLimitRaw(null)
+        setAccessKeyFeeTokenRemainingLimitRaw(null)
+        setAccessKeyPreparationError(null)
+        return record
+    }, [])
+
+    const loadAccessKeyState = useCallback(async (
+        accountAddress: Address,
+        forceCreateNew = false,
+        allowCreateNew = true,
+    ) => {
+        setIsPreparingAccessKey(true)
+        setAccessKeyPreparationError(null)
+        const publicClient = createPublicClient({
+            chain,
+            transport: http(),
+        })
+
+        try {
+            const record = forceCreateNew ? null : await getLatestAccessKeyByAccountAddress(accountAddress)
+
+            if (forceCreateNew && activeAccessKeyRecordRef.current) {
+                await deleteAccessKeyPairFromIndexedDb(activeAccessKeyRecordRef.current.id)
+            }
+
+            if (!record) {
+                if (!allowCreateNew) {
+                    setActiveAccessKeyRecord(null)
+                    setIsNewAccessKey(false)
+                    setAccessKeyOnchainExpiry(null)
+                    setAccessKeyRemainingLimitRaw(null)
+                    setAccessKeyFeeTokenRemainingLimitRaw(null)
+                    setAccessKeyPreparationError('Access key not found in IndexedDB')
+                    return
+                }
+                await createReplacementAccessKey(accountAddress)
+                return
+            }
+
+            setActiveAccessKeyRecord((current) => {
+                if (
+                    current?.id === record.id
+                    && current.accessKeyAddress.toLowerCase() === record.accessKeyAddress.toLowerCase()
+                ) {
+                    return current
+                }
+                return record
+            })
+
+            const [keyInfo, remaining, feeTokenRemaining] = await Promise.all([
+                publicClient.readContract({
+                    address: ACCOUNT_KEYCHAIN_PRECOMPILE,
+                    abi: Abis.accountKeychain,
+                    functionName: 'getKey',
+                    args: [accountAddress, record.accessKeyAddress as Address],
+                }),
+                publicClient.readContract({
+                    address: ACCOUNT_KEYCHAIN_PRECOMPILE,
+                    abi: Abis.accountKeychain,
+                    functionName: 'getRemainingLimit',
+                    args: [accountAddress, record.accessKeyAddress as Address, runTokenAddress as Address],
+                }),
+                isFeeTokenSameAsRunToken
+                    ? Promise.resolve(BigInt(0))
+                    : publicClient.readContract({
+                        address: ACCOUNT_KEYCHAIN_PRECOMPILE,
+                        abi: Abis.accountKeychain,
+                        functionName: 'getRemainingLimit',
+                        args: [accountAddress, record.accessKeyAddress as Address, effectiveFeeTokenAddress as Address],
+                    }),
+            ])
+
+            const parsed = keyInfo as {
+                keyId?: string
+                expiry?: bigint
+                enforceLimits?: boolean
+                isRevoked?: boolean
+            }
+
+            const normalizedStored = record.accessKeyAddress.toLowerCase()
+            const onchainKeyId = (parsed.keyId ?? '').toLowerCase()
+            const isZeroKey = /^0x0{40}$/.test(onchainKeyId)
+
+            if (!onchainKeyId || isZeroKey || onchainKeyId !== normalizedStored) {
+                setIsNewAccessKey(true)
+                setAccessKeyOnchainExpiry(null)
+                setAccessKeyRemainingLimitRaw(null)
+                setAccessKeyFeeTokenRemainingLimitRaw(null)
+                return
+            }
+
+            const expiry = typeof parsed.expiry === 'bigint' ? parsed.expiry : BigInt(String(parsed.expiry ?? 0))
+            const nowSec = BigInt(Math.floor(Date.now() / 1000))
+            if (Boolean(parsed.isRevoked) || (expiry > BigInt(0) && expiry <= nowSec)) {
+                if (!allowCreateNew) {
+                    await deleteAccessKeyPairFromIndexedDb(record.id)
+                    setActiveAccessKeyRecord(null)
+                    setIsNewAccessKey(false)
+                    setAccessKeyOnchainExpiry(null)
+                    setAccessKeyRemainingLimitRaw(null)
+                    setAccessKeyFeeTokenRemainingLimitRaw(null)
+                    setAccessKeyPreparationError('Current access key is no longer valid')
+                    return
+                }
+                await deleteAccessKeyPairFromIndexedDb(record.id)
+                await createReplacementAccessKey(accountAddress)
+                return
+            }
+
+            const remainingLimit = typeof remaining === 'bigint' ? remaining : BigInt(String(remaining))
+            const feeTokenRemainingLimit = typeof feeTokenRemaining === 'bigint'
+                ? feeTokenRemaining
+                : BigInt(String(feeTokenRemaining))
+            setIsNewAccessKey(false)
+            setAccessKeyOnchainExpiry(expiry)
+            setAccessKeyRemainingLimitRaw(parsed.enforceLimits ? remainingLimit : maxUint256)
+            setAccessKeyFeeTokenRemainingLimitRaw(
+                isFeeTokenSameAsRunToken
+                    ? null
+                    : (parsed.enforceLimits ? feeTokenRemainingLimit : maxUint256),
+            )
+            if (expiry > BigInt(0)) {
+                setAccessKeyExpiresAtInput(formatUnixSecondsForInput(expiry))
+            }
+        } catch (error) {
+            const message = error instanceof Error ? error.message : 'Failed to prepare access key'
+            const normalizedMessage = message.toLowerCase().includes('getremaininglimit')
+                ? 'Failed to check access key limits. Please refresh and try again.'
+                : message
+            setAccessKeyPreparationError(normalizedMessage)
+            setActiveAccessKeyRecord(null)
+            setIsNewAccessKey(false)
+            setAccessKeyOnchainExpiry(null)
+            setAccessKeyRemainingLimitRaw(null)
+            setAccessKeyFeeTokenRemainingLimitRaw(null)
+        } finally {
+            setIsPreparingAccessKey(false)
+        }
+    }, [
+        chain,
+        createReplacementAccessKey,
+        effectiveFeeTokenAddress,
+        formatUnixSecondsForInput,
+        isFeeTokenSameAsRunToken,
+        runTokenAddress,
+    ])
 
     useEffect(() => {
         if (runTransactionSnapshots) {
@@ -704,6 +993,12 @@ export function ExecuteResumeModal({
         }
 
         return new Date(value * 1000).toLocaleString()
+    }, [])
+
+    const formatAccessKeyDisplayAmount = useCallback((raw: bigint, decimals: number) => {
+        const value = formatUnits(raw, decimals)
+        if (!value.includes('.')) return value
+        return value.replace(/(\.\d*?[1-9])0+$/, '$1').replace(/\.0+$/, '')
     }, [])
 
     const clearFinalizingTimers = useCallback(() => {
@@ -859,6 +1154,9 @@ export function ExecuteResumeModal({
         feeTokenBufferRaw,
         items: executionItems,
         useAccessKey,
+        isNewAccessKey,
+        accessKeyExpiresAtInput,
+        activeAccessKeyRecord,
         scheduled: metadata.scheduled?.enabled === true,
         validAfter: metadata.scheduled?.validAfter,
         validBefore: metadata.scheduled?.validBefore,
@@ -928,6 +1226,14 @@ export function ExecuteResumeModal({
         recoverPendingEntriesRef.current = new Map()
         roundReadySequencesRef.current = null
         roundRunTransactionSnapshotsRef.current = null
+        setAccessKeyExpiresAtInput("")
+        setIsPreparingAccessKey(false)
+        setActiveAccessKeyRecord(null)
+        setIsNewAccessKey(false)
+        setAccessKeyOnchainExpiry(null)
+        setAccessKeyRemainingLimitRaw(null)
+        setAccessKeyFeeTokenRemainingLimitRaw(null)
+        setAccessKeyPreparationError(null)
         setPendingRecoverCount(0)
         setIsSubmittingPendingRecovery(false)
         setIsForceClosingAfterRecovery(false)
@@ -947,6 +1253,13 @@ export function ExecuteResumeModal({
         }
         void loadExecutionItemsPreflight()
     }, [itemsPreflightStatus, loadExecutionItemsPreflight, open, phase])
+
+    useEffect(() => {
+        if (!open || phase !== ResumePhase.Config || !useAccessKey || !address || !isConnected) {
+            return
+        }
+        void loadAccessKeyState(address as Address, false, true)
+    }, [address, isConnected, loadAccessKeyState, open, phase, useAccessKey])
 
     useEffect(() => {
         if (!open || !allSuccess || isForceClosingAfterRecovery) {
@@ -1148,7 +1461,8 @@ export function ExecuteResumeModal({
                         })
 
                         try {
-                            const resolvedAccessKeyRecord = await getLatestAccessKeyByAccountAddress(context.address)
+                            const resolvedAccessKeyRecord = context.activeAccessKeyRecord
+                                ?? await getLatestAccessKeyByAccountAddress(context.address)
                             if (!resolvedAccessKeyRecord?.keyPair || !resolvedAccessKeyRecord.accessKeyAddress) {
                                 throw new Error('access key not found in IndexedDB')
                             }
@@ -1245,7 +1559,54 @@ export function ExecuteResumeModal({
                                             feeToken: context.effectiveFeeTokenAddress,
                                         } as never)
                                     }
+                                    await new Promise((resolve) => setTimeout(resolve, 2000))
                                 }
+                            }
+
+                            if (context.isNewAccessKey) {
+                                if (!context.accessKeyExpiresAtInput) {
+                                    throw new Error('access key expiry is required')
+                                }
+                                currentStage = 'access-key-authorize'
+                                context.dispatchTransactionEvent({
+                                    type: 'stage',
+                                    stage: currentStage,
+                                    statusText: 'Authorizing access key...',
+                                })
+                                assertExecutionConnectionStillValid(
+                                    context.runWalletAddress,
+                                    context.chain.id,
+                                )
+                                const accessKeyExpiry = BigInt(
+                                    Math.floor(new Date(context.accessKeyExpiresAtInput).getTime() / 1000),
+                                )
+                                const authorizeKeyData = encodeFunctionData({
+                                    abi: Abis.accountKeychain,
+                                    functionName: 'authorizeKey',
+                                    args: [
+                                        resolvedAccessKeyRecord.accessKeyAddress as Address,
+                                        1,
+                                        accessKeyExpiry,
+                                        true,
+                                        [
+                                            {
+                                                token: context.runTokenAddress,
+                                                amount: readyAccessKeyTokenAmountRaw,
+                                            },
+                                            ...(readyAccessKeyFeeTokenAmountRaw > BigInt(0)
+                                                ? [{
+                                                    token: context.effectiveFeeTokenAddress,
+                                                    amount: readyAccessKeyFeeTokenAmountRaw,
+                                                }]
+                                                : []),
+                                        ],
+                                    ],
+                                })
+                                await sendTransactionSyncRef.current({
+                                    calls: [{ to: ACCOUNT_KEYCHAIN_PRECOMPILE, data: authorizeKeyData }],
+                                    feeToken: context.effectiveFeeTokenAddress,
+                                } as never)
+                                await new Promise((resolve) => setTimeout(resolve, 2000))
                             }
 
                             accessKeyRecord = resolvedAccessKeyRecord
@@ -1933,15 +2294,17 @@ export function ExecuteResumeModal({
                         Resume reuses the original setup and continues safe sequences only.
                     </div>
                     <div className="mt-4 pt-1 flex flex-col gap-2">
-                        <div className="flex items-center justify-between gap-4">
-                            <div className="text-[11px] tempo-muted uppercase tracking-wider">Scheduled Transactions</div>
-                            <Switch
-                                checked={metadata.scheduled?.enabled === true}
-                                disabled
-                                aria-label="Scheduled transactions setting"
-                            />
-                        </div>
-                        {metadata.scheduled?.enabled ? (
+                        {hasScheduledOption ? (
+                            <div className="flex items-center justify-between gap-4">
+                                <div className="text-[11px] tempo-muted uppercase tracking-wider">Scheduled Transactions</div>
+                                <Switch
+                                    checked={metadata.scheduled?.enabled === true}
+                                    disabled
+                                    aria-label="Scheduled transactions setting"
+                                />
+                            </div>
+                        ) : null}
+                        {hasScheduledOption && metadata.scheduled?.enabled ? (
                             <div className="flex flex-col items-end gap-1 mb-1">
                                 <div className="w-[320px] grid grid-cols-[84px_220px] items-center justify-end gap-x-3">
                                     <div className="text-[8px] text-right tempo-muted/80 uppercase tracking-[0.14em] tempo-mono whitespace-nowrap">Execute After</div>
@@ -1957,30 +2320,122 @@ export function ExecuteResumeModal({
                                 </div>
                             </div>
                         ) : null}
-                        <div className="flex items-center justify-between gap-4">
-                            <div className="text-[11px] tempo-muted uppercase tracking-wider">Concurrent Transactions</div>
-                            <Switch
-                                checked={useConcurrentTx}
-                                disabled
-                                aria-label="Concurrent transactions setting"
-                            />
-                        </div>
-                        <div className="flex items-center justify-between gap-4">
-                            <div className="text-[11px] tempo-muted uppercase tracking-wider">Use Access Key</div>
-                            <Switch
-                                checked={useAccessKey}
-                                disabled
-                                aria-label="Use access key setting"
-                            />
-                        </div>
-                        <div className="flex items-center justify-between gap-4">
-                            <div className="text-[11px] tempo-muted uppercase tracking-wider">Use Custom Fee Token</div>
-                            <Switch
-                                checked={useCustomFeeToken}
-                                disabled
-                                aria-label="Use custom fee token setting"
-                            />
-                        </div>
+                        {hasConcurrentOption ? (
+                            <div className="flex items-center justify-between gap-4">
+                                <div className="text-[11px] tempo-muted uppercase tracking-wider">Concurrent Transactions</div>
+                                <Switch
+                                    checked={useConcurrentTx}
+                                    disabled
+                                    aria-label="Concurrent transactions setting"
+                                />
+                            </div>
+                        ) : null}
+                        {hasAccessKeyOption ? (
+                            <div className="flex items-center justify-between gap-4">
+                                <div className="text-[11px] tempo-muted uppercase tracking-wider">Use Access Key</div>
+                                <Switch
+                                    checked={useAccessKey}
+                                    disabled
+                                    aria-label="Use access key setting"
+                                />
+                            </div>
+                        ) : null}
+                        {hasAccessKeyOption && useAccessKey ? (
+                            <div className="flex flex-col items-end gap-1 mb-1">
+                                {phase === ResumePhase.Config && !isNewAccessKey && activeAccessKeyRecord ? (
+                                    <div className="w-[420px] flex justify-end mb-1">
+                                        <Button
+                                            type="button"
+                                            variant="ghost"
+                                            size="sm"
+                                            className="h-7 px-2 text-[11px] tempo-mono tempo-muted hover:bg-muted/30 hover:!text-[var(--tempo-blue)] cursor-pointer"
+                                            disabled={isPreparingAccessKey || !address}
+                                            onClick={() => {
+                                                if (!address) return
+                                                void loadAccessKeyState(address as Address, true, true)
+                                            }}
+                                        >
+                                            Create New Access Key
+                                        </Button>
+                                    </div>
+                                ) : null}
+                                <div className="w-[420px] grid grid-cols-[184px_220px] items-center justify-end gap-x-3">
+                                    <div className="text-[8px] text-right tempo-muted/80 uppercase tracking-[0.14em] tempo-mono whitespace-nowrap">Expire At</div>
+                                    <div className="w-[220px] flex justify-end">
+                                        {isPreparingAccessKey ? (
+                                            <div className="w-[220px] text-[11px] tempo-muted tempo-mono whitespace-nowrap text-right">
+                                                Preparing access key...
+                                            </div>
+                                        ) : requiresAccessKeyExpiryInput ? (
+                                            <Input
+                                                type="datetime-local"
+                                                value={accessKeyExpiresAtInput}
+                                                onChange={(event) => setAccessKeyExpiresAtInput(event.target.value)}
+                                                className="tempo-datetime-compact w-[144px] h-6 !text-[11px] md:!text-[11px] tempo-mono shadow-none bg-transparent border-0 rounded-none px-0 text-right focus-visible:ring-0 focus-visible:outline-none"
+                                                min={nowDateTimeLocalInput}
+                                            />
+                                        ) : (
+                                            <div className="w-[220px] text-[11px] text-foreground tempo-mono whitespace-nowrap text-right">
+                                                {accessKeyOnchainExpiry !== null
+                                                    ? formatDateTimeInputDisplay(formatUnixSecondsForInput(accessKeyOnchainExpiry))
+                                                    : formatOptionalTimestamp(accessKeyExpireAt)}
+                                            </div>
+                                        )}
+                                    </div>
+                                </div>
+                                <div className="w-[420px] grid grid-cols-[184px_220px] items-center justify-end gap-x-3">
+                                    <div className="text-[8px] text-right tempo-muted/80 uppercase tracking-[0.14em] tempo-mono whitespace-nowrap">Token Amount  Spending Limits</div>
+                                    <div className="w-[220px] text-[11px] text-foreground tempo-mono whitespace-nowrap text-right">
+                                        {formatAccessKeyDisplayAmount(accessKeyTokenAmountDisplayRaw, runTokenDecimals)}
+                                        {isFeeTokenSameAsRunToken ? " (+0.5 fee/tx)" : ""}
+                                    </div>
+                                </div>
+                                {accessKeyFeeTokenAmountDisplayRaw !== null ? (
+                                    <div className="w-[420px] grid grid-cols-[184px_220px] items-center justify-end gap-x-3">
+                                        <div className="text-[8px] text-right tempo-muted/80 uppercase tracking-[0.14em] tempo-mono whitespace-nowrap">Fee Token Amount Spending Limits</div>
+                                        <div className="w-[220px] text-[11px] text-foreground tempo-mono whitespace-nowrap text-right">
+                                            {formatAccessKeyDisplayAmount(accessKeyFeeTokenAmountDisplayRaw, selectedFeeTokenDecimals)}
+                                        </div>
+                                    </div>
+                                ) : null}
+                                {!isNewAccessKey && accessKeyRemainingLimitRaw !== null ? (
+                                    <div className="w-[420px] grid grid-cols-[184px_220px] items-center justify-end gap-x-3">
+                                        <div className="text-[8px] text-right tempo-muted/80 uppercase tracking-[0.14em] tempo-mono whitespace-nowrap">Current Remaining Limit</div>
+                                        <div className="w-[220px] text-[11px] text-foreground tempo-mono whitespace-nowrap text-right">
+                                            {formatAccessKeyDisplayAmount(accessKeyRemainingLimitRaw, runTokenDecimals)}
+                                        </div>
+                                    </div>
+                                ) : null}
+                                {!isNewAccessKey && accessKeyFeeTokenAmountDisplayRaw !== null && accessKeyFeeTokenRemainingLimitRaw !== null ? (
+                                    <div className="w-[420px] grid grid-cols-[184px_220px] items-center justify-end gap-x-3">
+                                        <div className="text-[8px] text-right tempo-muted/80 uppercase tracking-[0.14em] tempo-mono whitespace-nowrap">Current Fee Token Remaining Limit</div>
+                                        <div className="w-[220px] text-[11px] text-foreground tempo-mono whitespace-nowrap text-right">
+                                            {formatAccessKeyDisplayAmount(accessKeyFeeTokenRemainingLimitRaw, selectedFeeTokenDecimals)}
+                                        </div>
+                                    </div>
+                                ) : null}
+                                {accessKeyWindowError ? (
+                                    <div className="w-full text-[10px] tempo-status-error text-right whitespace-nowrap">
+                                        {accessKeyWindowError}
+                                    </div>
+                                ) : null}
+                                {accessKeyPreparationError ? (
+                                    <div className="w-full text-[10px] tempo-status-error text-right whitespace-nowrap">
+                                        {accessKeyPreparationError}
+                                    </div>
+                                ) : null}
+                            </div>
+                        ) : null}
+                        {useCustomFeeToken ? (
+                            <div className="flex items-center justify-between gap-4">
+                                <div className="text-[11px] tempo-muted uppercase tracking-wider">Use Custom Fee Token</div>
+                                <Switch
+                                    checked
+                                    disabled
+                                    aria-label="Use custom fee token setting"
+                                />
+                            </div>
+                        ) : null}
                         {useCustomFeeToken ? (
                             <div className="flex flex-col items-end gap-1 mb-1">
                                 <div className="w-[320px] grid grid-cols-[84px_220px] items-center justify-end gap-x-3">
@@ -2151,7 +2606,10 @@ export function ExecuteResumeModal({
                                     : null}
                             </div>
                             <div className="flex flex-row gap-2 justify-end">
-                                {phase === ResumePhase.Config && !isItemsPreflightFailed ? (
+                                {phase === ResumePhase.Config
+                                    && !isItemsPreflightFailed
+                                    && !!resumeAnalysis
+                                    && resumeAnalysis.waitingCount === 0 ? (
                                     <Button
                                         onClick={handleStartExecution}
                                         disabled={
@@ -2162,6 +2620,7 @@ export function ExecuteResumeModal({
                                             || !resumeAnalysis
                                             || resumeAnalysis.readyCount === 0
                                             || resumeAnalysis.waitingCount > 0
+                                            || isAccessKeyConfigInvalid
                                         }
                                         size="sm"
                                         className="tempo-btn-primary cursor-pointer"
@@ -2182,7 +2641,10 @@ export function ExecuteResumeModal({
                                         Reload
                                     </Button>
                                 ) : null}
-                                {phase === ResumePhase.Config ? (
+                                {phase === ResumePhase.Config
+                                    && !isItemsPreflightFailed
+                                    && !!resumeAnalysis
+                                    && resumeAnalysis.waitingCount > 0 ? (
                                     <Button
                                         variant="outline"
                                         onClick={handleRefreshStatus}
