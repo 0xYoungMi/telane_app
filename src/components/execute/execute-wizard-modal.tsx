@@ -512,6 +512,10 @@ export function ExecuteWizardModal({
         const mm = String(abs % 60).padStart(2, "0")
         return `${tz} (UTC${sign}${hh}:${mm})`
     })()
+    const formatDateTimeInputDisplay = useCallback((value: string) => {
+        if (!value) return "Not set"
+        return value.replace("T", " ").replace(/-/g, "/")
+    }, [])
     const scheduled = useScheduledTx
     const validAfter = useScheduledTx && scheduledValidAfterInput
         ? Math.floor(new Date(scheduledValidAfterInput).getTime() / 1000)
@@ -700,7 +704,7 @@ export function ExecuteWizardModal({
 
         try {
             const record = forceCreateNew ? null : await getLatestAccessKeyByAccountAddress(accountAddress)
-
+            
             if (forceCreateNew && activeAccessKeyRecordRef.current) {
                 await deleteAccessKeyPairFromIndexedDb(activeAccessKeyRecordRef.current.id)
             }
@@ -2469,7 +2473,7 @@ export function ExecuteWizardModal({
                                         || !canToggleUseAccessKey
                                     ) ? (
                                         <div className="w-[220px] text-[11px] text-foreground tempo-mono whitespace-nowrap text-right">
-                                            {accessKeyExpiresAtInput || "Not set"}
+                                            {formatDateTimeInputDisplay(accessKeyExpiresAtInput)}
                                         </div>
                                     ) : (
                                         <Input
@@ -2658,8 +2662,11 @@ export function ExecuteWizardModal({
                                         const isFailed = status === ExecutionStepStatus.failed
                                         const resolvedFailedMessage = step.key === ExecutionStepKeys.ExecutingRun
                                             && isFailed
-                                            && executingRunFailureReason === 'wallet_mismatch'
-                                            ? 'Connected wallet does not match run wallet'
+                                            ? executeRunErrorMessage
+                                                ? `${step.failedMessage} ${executingRunFailureReason === 'wallet_mismatch'
+                                                    ? 'Connected wallet does not match run wallet'
+                                                    : executeRunErrorMessage}`
+                                                : step.failedMessage
                                             : step.key === ExecutionStepKeys.ExecutingTransaction
                                                 && isFailed
                                                 && executingTransactionErrorMessage
@@ -2737,11 +2744,6 @@ export function ExecuteWizardModal({
                                                     )}
                                                 {step.key === ExecutionStepKeys.ExecutingRun && isFailed && (
                                                     <div className="mt-3 space-y-3">
-                                                        {executeRunErrorMessage && (
-                                                            <div className="mb-2 text-[11px] tempo-status-error tempo-mono">
-                                                                {executeRunErrorMessage}
-                                                            </div>
-                                                        )}
                                                         <Button onClick={handleRetryExecuteRun} disabled={isRefreshing || isActive} size="sm" className="tempo-btn-secondary cursor-pointer">
                                                             {isActive ? step.activeMessage : 'Retry'}
                                                         </Button>
@@ -2802,53 +2804,53 @@ export function ExecuteWizardModal({
                                     : null}
                             </div>
                             <div className="flex flex-row gap-2 justify-end">
-                            {phase === ExecuteWizardPhase.Config && !isItemsPreflightFailed && (
-                                <Button
-                                    onClick={handleStartExecution}
-                                    disabled={
-                                        connection.status !== 'connected'
-                                        || !address
-                                        || isRefreshing
-                                        || !isItemsPreflightReady
-                                        || isScheduleConfigInvalid
-                                        || isAccessKeyConfigInvalid
-                                    }
-                                    size="sm"
-                                    className="tempo-btn-primary cursor-pointer"
-                                >
-                                    Start
-                                </Button>
-                            )}
-                            {phase === ExecuteWizardPhase.Config && isItemsPreflightFailed && (
+                                {phase === ExecuteWizardPhase.Config && !isItemsPreflightFailed && (
+                                    <Button
+                                        onClick={handleStartExecution}
+                                        disabled={
+                                            connection.status !== 'connected'
+                                            || !address
+                                            || isRefreshing
+                                            || !isItemsPreflightReady
+                                            || isScheduleConfigInvalid
+                                            || isAccessKeyConfigInvalid
+                                        }
+                                        size="sm"
+                                        className="tempo-btn-primary cursor-pointer"
+                                    >
+                                        Start
+                                    </Button>
+                                )}
+                                {phase === ExecuteWizardPhase.Config && isItemsPreflightFailed && (
+                                    <Button
+                                        variant="outline"
+                                        onClick={() => {
+                                            void loadExecutionItemsPreflight()
+                                        }}
+                                        disabled={isItemsPreflightLoading}
+                                        size="sm"
+                                        className="tempo-btn-secondary cursor-pointer"
+                                    >
+                                        Reload
+                                    </Button>
+                                )}
+                                {shouldShowRefreshStatus && (
+                                    <Button variant="outline" onClick={handleRefreshStatus} disabled={isRefreshing} size="sm" className="tempo-btn-secondary cursor-pointer">
+                                        {isRefreshing && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                                        {isRefreshing ? 'Refreshing…' : 'Refresh status'}
+                                    </Button>
+                                )}
                                 <Button
                                     variant="outline"
+                                    disabled={!canCloseModal}
                                     onClick={() => {
-                                        void loadExecutionItemsPreflight()
+                                        void handleSuccessfulClose()
                                     }}
-                                    disabled={isItemsPreflightLoading}
                                     size="sm"
                                     className="tempo-btn-secondary cursor-pointer"
                                 >
-                                    Reload
+                                    Close
                                 </Button>
-                            )}
-                            {shouldShowRefreshStatus && (
-                                <Button variant="outline" onClick={handleRefreshStatus} disabled={isRefreshing} size="sm" className="tempo-btn-secondary cursor-pointer">
-                                    {isRefreshing && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                                    {isRefreshing ? 'Refreshing…' : 'Refresh status'}
-                                </Button>
-                            )}
-                            <Button
-                                variant="outline"
-                                disabled={!canCloseModal}
-                                onClick={() => {
-                                    void handleSuccessfulClose()
-                                }}
-                                size="sm"
-                                className="tempo-btn-secondary cursor-pointer"
-                            >
-                                Close
-                            </Button>
                             </div>
                         </div>
                     </CardFooter>
