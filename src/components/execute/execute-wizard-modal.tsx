@@ -704,7 +704,7 @@ export function ExecuteWizardModal({
 
         try {
             const record = forceCreateNew ? null : await getLatestAccessKeyByAccountAddress(accountAddress)
-            
+
             if (forceCreateNew && activeAccessKeyRecordRef.current) {
                 await deleteAccessKeyPairFromIndexedDb(activeAccessKeyRecordRef.current.id)
             }
@@ -1617,7 +1617,9 @@ export function ExecuteWizardModal({
                                     context.dispatchTransactionEvent({
                                         type: 'stage',
                                         stage: currentStage,
-                                        statusText: 'Updating access key limit...',
+                                        statusText: limitUpdateCalls.length === 1
+                                            ? 'Signing 1 spending limit update...'
+                                            : `Signing ${limitUpdateCalls.length} spending limit updates...`,
                                     })
                                     assertExecutionConnectionStillValid(
                                         context.runWalletAddress,

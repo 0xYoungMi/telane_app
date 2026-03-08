@@ -1188,7 +1188,9 @@ export function ExecuteResumeModal({
                                     context.dispatchTransactionEvent({
                                         type: 'stage',
                                         stage: currentStage,
-                                        statusText: 'Updating access key limit...',
+                                        statusText: limitUpdateCalls.length === 1
+                                            ? 'Signing 1 spending limit update...'
+                                            : `Signing ${limitUpdateCalls.length} spending limit updates...`,
                                     })
                                     assertExecutionConnectionStillValid(
                                         context.runWalletAddress,
