@@ -10,12 +10,12 @@ import {
 import { Card, CardContent, CardHeader, CardTitle, CardDescription, CardFooter } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Switch } from "@/components/ui/switch"
-import { Loader2, ChevronDown, ChevronRight } from "lucide-react"
+import { ChevronDown, ChevronRight } from "lucide-react"
 import { Address, Hex, createPublicClient, encodeFunctionData, http, toHex } from "viem"
 import { prepareTransactionRequest } from "viem/actions"
 import { Abis, Account, Actions, WebCryptoP256 } from "viem/tempo"
 import { useConnection, useSendTransactionSync, useWalletClient } from "wagmi"
-import { Item, recoverRun, submitScheduledTxRequests, submitTxs } from "@/lib/api/runs"
+import { Item, recoverRun, submitScheduledTxRequests, submitTxs, type RunTransactionSnapshot } from "@/lib/api/runs"
 import type { Run } from "@/lib/api/runs"
 import { buildTransferWithMemoCall, getRunSequenceNonceKey, RESERVED_NONCE_KEYS_PER_RUN } from "@/lib/chain/tempo"
 import { getLatestAccessKeyByAccountAddress, type StoredAccessKeyPair } from "@/lib/access-key-storage"
@@ -366,7 +366,12 @@ export function ExecuteResumeModal({
     const processTransactionsSubjectRef = useRef(new Subject<void>())
     const processTransactionsSubscriptionRef = useRef<Subscription | null>(null)
     const wizardContextRef = useRef<WizardContext | null>(null)
-    const computeResumeAnalysisRef = useRef<() => ResumeAnalysis | null>(() => null)
+    const lastKnownRunTransactionSnapshotsRef = useRef<RunTransactionSnapshot[] | null>(
+        runTransactionSnapshots ? [...runTransactionSnapshots] : null,
+    )
+    const roundRunTransactionSnapshotsRef = useRef<RunTransactionSnapshot[] | null>(
+        runTransactionSnapshots ? [...runTransactionSnapshots] : null,
+    )
     const patchRunRef = useRef(patchRun)
     const hasPatchedRunAfterSubmitRef = useRef(false)
     const formatTransactionStageErrorRef = useRef<(stage: TransactionExecutionStage, error: unknown) => string>(
@@ -426,56 +431,59 @@ export function ExecuteResumeModal({
         }
     }, [fetchExecutionItems])
 
-    const computeResumeAnalysis = useCallback((): ResumeAnalysis | null => {
-        if (!runTransactionSnapshots) {
-            return null
-        }
-
-        const isScheduledRun = metadata.scheduled?.enabled === true
-        let confirmedCount = 0
-        let waitingCount = 0
-        let readyCount = 0
-        const actions = new Map<number, ResumeSequenceAction>()
-
-        for (const snapshot of runTransactionSnapshots) {
-            const { txSequence, status: chainStatus, latestScheduledTxRequestStatus: reqStatus } = snapshot
-            let action: ResumeSequenceAction = 'none'
-
-            if (chainStatus === 'confirmed') {
-                confirmedCount += 1
-            } else if (chainStatus === 'submitted') {
-                action = 'wait'
-                waitingCount += 1
-            } else if (chainStatus === 'failed') {
-                action = 'sign-and-broadcast-now'
-                readyCount += 1
-            } else if (isScheduledRun) {
-                if (reqStatus === 'failed' || reqStatus === null) {
-                    action = 'sign-and-broadcast-now'
-                    readyCount += 1
-                } else if (reqStatus === 'pending' || reqStatus === 'submitted') {
-                    action = 'wait'
-                    waitingCount += 1
-                } else {
-                    // Defensive fallback: any unexpected request state blocks resume.
-                    action = 'wait'
-                    waitingCount += 1
-                }
-            } else {
-                action = 'sign-and-broadcast-now'
-                readyCount += 1
+    const computeResumeAnalysis = useCallback(
+        (snapshotsInput?: RunTransactionSnapshot[] | null): ResumeAnalysis | null => {
+            const snapshots = snapshotsInput ?? runTransactionSnapshots
+            if (!snapshots) {
+                return null
             }
 
-            actions.set(txSequence, action)
-        }
+            const isScheduledRun = metadata.scheduled?.enabled === true
+            let confirmedCount = 0
+            let waitingCount = 0
+            let readyCount = 0
+            const actions = new Map<number, ResumeSequenceAction>()
 
-        return {
-            confirmedCount,
-            waitingCount,
-            readyCount,
-            actions,
-        }
-    }, [metadata.scheduled?.enabled, runTransactionSnapshots])
+            for (const snapshot of snapshots) {
+                const { txSequence, status: chainStatus, latestScheduledTxRequestStatus: reqStatus } = snapshot
+                let action: ResumeSequenceAction = 'none'
+
+                if (chainStatus === 'confirmed') {
+                    confirmedCount += 1
+                } else if (chainStatus === 'submitted') {
+                    action = 'wait'
+                    waitingCount += 1
+                } else if (chainStatus === 'failed') {
+                    action = 'sign-and-broadcast-now'
+                    readyCount += 1
+                } else if (isScheduledRun) {
+                    if (reqStatus === 'failed' || reqStatus === null) {
+                        action = 'sign-and-broadcast-now'
+                        readyCount += 1
+                    } else if (reqStatus === 'pending' || reqStatus === 'submitted') {
+                        action = 'wait'
+                        waitingCount += 1
+                    } else {
+                        action = 'wait'
+                        waitingCount += 1
+                    }
+                } else {
+                    action = 'sign-and-broadcast-now'
+                    readyCount += 1
+                }
+
+                actions.set(txSequence, action)
+            }
+
+            return {
+                confirmedCount,
+                waitingCount,
+                readyCount,
+                actions,
+            }
+        },
+        [metadata.scheduled?.enabled, runTransactionSnapshots],
+    )
 
     const resumeAnalysis = useMemo(
         () => computeResumeAnalysis(),
@@ -681,8 +689,13 @@ export function ExecuteResumeModal({
         }
     }
 
-    computeResumeAnalysisRef.current = computeResumeAnalysis
     formatTransactionStageErrorRef.current = formatTransactionStageError
+
+    useEffect(() => {
+        if (runTransactionSnapshots) {
+            lastKnownRunTransactionSnapshotsRef.current = [...runTransactionSnapshots]
+        }
+    }, [runTransactionSnapshots])
 
     const formatOptionalTimestamp = useCallback((value?: number) => {
         if (typeof value !== 'number' || value <= 0) {
@@ -859,12 +872,18 @@ export function ExecuteResumeModal({
         if (!isItemsPreflightReady) {
             return
         }
+        roundRunTransactionSnapshotsRef.current = lastKnownRunTransactionSnapshotsRef.current
+            ? [...lastKnownRunTransactionSnapshotsRef.current]
+            : null
         hasPatchedRunAfterSubmitRef.current = false
         setPhase(ResumePhase.Executing)
         processTransactionsSubjectRef.current.next()
     }, [isItemsPreflightReady])
 
     const handleRetryExecutingTransaction = useCallback(() => {
+        roundRunTransactionSnapshotsRef.current = lastKnownRunTransactionSnapshotsRef.current
+            ? [...lastKnownRunTransactionSnapshotsRef.current]
+            : null
         hasPatchedRunAfterSubmitRef.current = false
         failedSequencesRef.current = new Set()
         setTxView((current) => reduceTransactionExecutionViewState(current, {
@@ -973,7 +992,8 @@ export function ExecuteResumeModal({
                     else groupedItems.set(item.txSequence, [item])
                 }
 
-                const latestResumeAnalysis = computeResumeAnalysisRef.current()
+                const snapshotsForRound = roundRunTransactionSnapshotsRef.current
+                const latestResumeAnalysis = computeResumeAnalysis(snapshotsForRound)
                 const readySequences = Array.from(groupedItems.keys())
                     .sort((a, b) => a - b)
                     .filter((txSequence) => latestResumeAnalysis?.actions.get(txSequence) === 'sign-and-broadcast-now')
@@ -981,7 +1001,7 @@ export function ExecuteResumeModal({
                     readySequences.map((txSequence, index) => [txSequence, index + 1]),
                 )
                 const snapshotBySequence = new Map(
-                    (runTransactionSnapshots ?? []).map((snapshot) => [snapshot.txSequence, snapshot]),
+                    (snapshotsForRound ?? []).map((snapshot) => [snapshot.txSequence, snapshot]),
                 )
                 const shouldResumeViaScheduledSubmit =
                     !isRecoverMode
@@ -2104,58 +2124,57 @@ export function ExecuteResumeModal({
                                     : null}
                             </div>
                             <div className="flex flex-row gap-2 justify-end">
-                            {phase === ResumePhase.Config && !isItemsPreflightFailed ? (
-                                <Button
-                                    onClick={handleStartExecution}
-                                    disabled={
-                                        !isConnected
-                                        || !address
-                                        || isRefreshing
-                                        || !isItemsPreflightReady
-                                        || !resumeAnalysis
-                                        || resumeAnalysis.readyCount === 0
-                                        || resumeAnalysis.waitingCount > 0
-                                    }
-                                    size="sm"
-                                    className="tempo-btn-primary cursor-pointer"
-                                >
-                                    Continue
-                                </Button>
-                            ) : null}
-                            {phase === ResumePhase.Config && isItemsPreflightFailed ? (
+                                {phase === ResumePhase.Config && !isItemsPreflightFailed ? (
+                                    <Button
+                                        onClick={handleStartExecution}
+                                        disabled={
+                                            !isConnected
+                                            || !address
+                                            || isRefreshing
+                                            || !isItemsPreflightReady
+                                            || !resumeAnalysis
+                                            || resumeAnalysis.readyCount === 0
+                                            || resumeAnalysis.waitingCount > 0
+                                        }
+                                        size="sm"
+                                        className="tempo-btn-primary cursor-pointer"
+                                    >
+                                        Continue
+                                    </Button>
+                                ) : null}
+                                {phase === ResumePhase.Config && isItemsPreflightFailed ? (
+                                    <Button
+                                        variant="outline"
+                                        onClick={() => {
+                                            void loadExecutionItemsPreflight()
+                                        }}
+                                        disabled={isItemsPreflightLoading}
+                                        size="sm"
+                                        className="tempo-btn-secondary cursor-pointer"
+                                    >
+                                        Reload
+                                    </Button>
+                                ) : null}
                                 <Button
                                     variant="outline"
-                                    onClick={() => {
-                                        void loadExecutionItemsPreflight()
-                                    }}
-                                    disabled={isItemsPreflightLoading}
+                                    onClick={handleRefreshStatus}
+                                    disabled={isRefreshing || executingTransactionStatus === ExecutionStepStatus.active}
                                     size="sm"
                                     className="tempo-btn-secondary cursor-pointer"
                                 >
-                                    Reload
+                                    {isRefreshing ? 'Refreshing…' : 'Refresh'}
                                 </Button>
-                            ) : null}
-                            <Button
-                                variant="outline"
-                                onClick={handleRefreshStatus}
-                                disabled={isRefreshing || executingTransactionStatus === ExecutionStepStatus.active}
-                                size="sm"
-                                className="tempo-btn-secondary cursor-pointer"
-                            >
-                                {isRefreshing ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-                                {isRefreshing ? 'Refreshing…' : 'Refresh'}
-                            </Button>
-                            <Button
-                                variant="outline"
-                                disabled={!canCloseModal}
-                                onClick={() => {
-                                    void handleSuccessfulClose()
-                                }}
-                                size="sm"
-                                className="tempo-btn-secondary cursor-pointer"
-                            >
-                                Close
-                            </Button>
+                                <Button
+                                    variant="outline"
+                                    disabled={!canCloseModal}
+                                    onClick={() => {
+                                        void handleSuccessfulClose()
+                                    }}
+                                    size="sm"
+                                    className="tempo-btn-secondary cursor-pointer"
+                                >
+                                    Close
+                                </Button>
                             </div>
                         </div>
                     </CardFooter>
