@@ -16,7 +16,7 @@ import { Address, Hex, createPublicClient, encodeFunctionData, formatUnits, http
 import { prepareTransactionRequest } from "viem/actions"
 import { Abis, Account, Actions, WebCryptoP256 } from "viem/tempo"
 import { useConnection, useSendTransactionSync, useWalletClient } from "wagmi"
-import { Item, recoverRun, submitScheduledTxRequests, submitTxs, type RunTransactionSnapshot } from "@/lib/api/runs"
+import { Item, submitScheduledTxRequests, submitTxs, type RunTransactionSnapshot } from "@/lib/api/runs"
 import type { Run } from "@/lib/api/runs"
 import { buildTransferWithMemoCall, getRunSequenceNonceKey, RESERVED_NONCE_KEYS_PER_RUN } from "@/lib/chain/tempo"
 import {
@@ -228,12 +228,6 @@ const initialTransactionExecutionViewState: TransactionExecutionViewState = {
     sequenceStates: {},
 }
 
-function toSortedRecoverEntries(entryMap: Map<number, Hex>): { txSequence: number; txHash: string }[] {
-    return Array.from(entryMap.entries())
-        .sort(([left], [right]) => left - right)
-        .map(([txSequence, txHash]) => ({ txSequence, txHash }))
-}
-
 function reduceTransactionExecutionViewState(
     state: TransactionExecutionViewState,
     event: TransactionExecutionEvent,
@@ -302,7 +296,6 @@ export type ExecuteResumeModalProps = {
     onOpenChange: (open: boolean) => void
     runId: string
     runIndex: number
-    isRecoverMode: boolean
     runMetadata?: Record<string, unknown> | null
     runWalletAddress: Address
     runFeeTokenAddress?: Address | null
@@ -324,7 +317,6 @@ export function ExecuteResumeModal({
     onOpenChange,
     runId,
     runIndex,
-    isRecoverMode,
     runMetadata,
     runWalletAddress,
     runFeeTokenAddress,
@@ -365,10 +357,6 @@ export function ExecuteResumeModal({
     const autoCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
     const [isFinalizing, setIsFinalizing] = useState(false)
     const [isCloseEnabled, setIsCloseEnabled] = useState(false)
-    const [isSubmittingPendingRecovery, setIsSubmittingPendingRecovery] = useState(false)
-    const [isForceClosingAfterRecovery, setIsForceClosingAfterRecovery] = useState(false)
-    const [isRecoverRetryOnlyMode, setIsRecoverRetryOnlyMode] = useState(false)
-    const [pendingRecoverCount, setPendingRecoverCount] = useState(0)
     const [accessKeyExpiresAtInput, setAccessKeyExpiresAtInput] = useState("")
     const [isPreparingAccessKey, setIsPreparingAccessKey] = useState(false)
     const [activeAccessKeyRecord, setActiveAccessKeyRecord] = useState<StoredAccessKeyPair | null>(null)
@@ -379,7 +367,6 @@ export function ExecuteResumeModal({
     const [accessKeyPreparationError, setAccessKeyPreparationError] = useState<string | null>(null)
     const broadcastedSequencesRef = useRef<Set<number>>(new Set())
     const failedSequencesRef = useRef<Set<number>>(new Set())
-    const recoverPendingEntriesRef = useRef<Map<number, Hex>>(new Map())
     const processTransactionsSubjectRef = useRef(new Subject<void>())
     const processTransactionsSubscriptionRef = useRef<Subscription | null>(null)
     const wizardContextRef = useRef<WizardContext | null>(null)
@@ -794,15 +781,9 @@ export function ExecuteResumeModal({
             if (txView.status === ExecutionStepStatus.active || isRefreshing) {
                 return false
             }
-            if (isSubmittingPendingRecovery || isForceClosingAfterRecovery) {
-                return false
-            }
-            if (isRecoverMode && pendingRecoverCount > 0) {
-                return false
-            }
             return !isFinalizing || isCloseEnabled
         },
-        [isCloseEnabled, isFinalizing, isForceClosingAfterRecovery, isRecoverMode, isRefreshing, isSubmittingPendingRecovery, pendingRecoverCount, txView.status],
+        [isCloseEnabled, isFinalizing, isRefreshing, txView.status],
     )
     const allSuccess = txView.status === ExecutionStepStatus.success
     patchRunRef.current = patchRun
@@ -1016,70 +997,9 @@ export function ExecuteResumeModal({
         clearFinalizingTimers()
         setIsFinalizing(false)
         setIsCloseEnabled(false)
-        setIsSubmittingPendingRecovery(false)
-        setIsForceClosingAfterRecovery(false)
-        setIsRecoverRetryOnlyMode(false)
         void refreshRun()
         onOpenChange(false)
     }, [clearFinalizingTimers, onOpenChange, refreshRun])
-
-    const submitPendingRecoveryAndClose = useCallback(() => {
-        if (!isRecoverMode || isSubmittingPendingRecovery) {
-            return
-        }
-
-        const pendingRecoverEntries = toSortedRecoverEntries(recoverPendingEntriesRef.current)
-        if (pendingRecoverEntries.length === 0) {
-            void handleSuccessfulClose()
-            return
-        }
-
-        setIsRecoverRetryOnlyMode(true)
-        setIsSubmittingPendingRecovery(true)
-        setTxView((current) => ({
-            ...current,
-            status: ExecutionStepStatus.active,
-            stage: 'broadcast',
-            statusText: `Finalizing pending recovery (${pendingRecoverEntries.length} transactions)...`,
-            errorMessage: null,
-        }))
-
-        void recoverRun(runId, { entries: pendingRecoverEntries })
-            .then((nextRun) => {
-                patchRunRef.current(nextRun)
-                pendingRecoverEntries.forEach((entry) => {
-                    recoverPendingEntriesRef.current.delete(entry.txSequence)
-                })
-                setPendingRecoverCount(recoverPendingEntriesRef.current.size)
-                setIsSubmittingPendingRecovery(false)
-                setIsForceClosingAfterRecovery(true)
-                setTxView((current) => ({
-                    ...current,
-                    status: ExecutionStepStatus.success,
-                    statusText: 'Recovery submitted successfully. Closing in 3s...',
-                    errorMessage: null,
-                }))
-
-                if (autoCloseTimerRef.current) {
-                    clearTimeout(autoCloseTimerRef.current)
-                }
-                autoCloseTimerRef.current = setTimeout(() => {
-                    autoCloseTimerRef.current = null
-                    void handleSuccessfulClose()
-                }, 3000)
-            })
-            .catch(() => {
-                setIsSubmittingPendingRecovery(false)
-                setIsForceClosingAfterRecovery(false)
-                setTxView((current) => ({
-                    ...current,
-                    status: ExecutionStepStatus.failed,
-                    stage: 'broadcast',
-                    statusText: null,
-                    errorMessage: 'Failed while submitting recovery. Please retry.',
-                }))
-            })
-    }, [handleSuccessfulClose, isRecoverMode, isSubmittingPendingRecovery, runId])
 
     const beginFinalizingCloseWindow = useCallback(() => {
         clearFinalizingTimers()
@@ -1108,18 +1028,11 @@ export function ExecuteResumeModal({
             onOpenChange(true)
             return
         }
-        if (isRecoverMode && recoverPendingEntriesRef.current.size > 0) {
-            if (txView.status === ExecutionStepStatus.active || isSubmittingPendingRecovery) {
-                return
-            }
-            submitPendingRecoveryAndClose()
-            return
-        }
         if (!canCloseModal) {
             return
         }
         void handleSuccessfulClose()
-    }, [canCloseModal, handleSuccessfulClose, isRecoverMode, isSubmittingPendingRecovery, onOpenChange, submitPendingRecoveryAndClose, txView.status])
+    }, [canCloseModal, handleSuccessfulClose, onOpenChange])
 
     const submitBroadcastedTxsInBackground = useCallback((entries: { txSequence: number; txHash: string }[]) => {
         void (async () => {
@@ -1223,7 +1136,6 @@ export function ExecuteResumeModal({
         setExecutionItems([])
         broadcastedSequencesRef.current = new Set()
         failedSequencesRef.current = new Set()
-        recoverPendingEntriesRef.current = new Map()
         roundReadySequencesRef.current = null
         roundRunTransactionSnapshotsRef.current = null
         setAccessKeyExpiresAtInput("")
@@ -1234,10 +1146,6 @@ export function ExecuteResumeModal({
         setAccessKeyRemainingLimitRaw(null)
         setAccessKeyFeeTokenRemainingLimitRaw(null)
         setAccessKeyPreparationError(null)
-        setPendingRecoverCount(0)
-        setIsSubmittingPendingRecovery(false)
-        setIsForceClosingAfterRecovery(false)
-        setIsRecoverRetryOnlyMode(false)
         setTxView(initialTransactionExecutionViewState)
         clearFinalizingTimers()
         setIsFinalizing(false)
@@ -1262,7 +1170,7 @@ export function ExecuteResumeModal({
     }, [address, isConnected, loadAccessKeyState, open, phase, useAccessKey])
 
     useEffect(() => {
-        if (!open || !allSuccess || isForceClosingAfterRecovery) {
+        if (!open || !allSuccess) {
             clearFinalizingTimers()
             setIsFinalizing(false)
             setIsCloseEnabled(false)
@@ -1275,7 +1183,7 @@ export function ExecuteResumeModal({
             setIsFinalizing(false)
             setIsCloseEnabled(false)
         }
-    }, [allSuccess, beginFinalizingCloseWindow, clearFinalizingTimers, isForceClosingAfterRecovery, open])
+    }, [allSuccess, beginFinalizingCloseWindow, clearFinalizingTimers, open])
 
     useEffect(() => {
         return () => {
@@ -1313,9 +1221,13 @@ export function ExecuteResumeModal({
                 }
 
                 const snapshotsForRound = roundRunTransactionSnapshotsRef.current
-                const latestResumeAnalysis = computeResumeAnalysis(snapshotsForRound)
-                const latestReadySequences = Array.from(groupedItems.keys())
+                const allSequences = Array.from(groupedItems.keys())
                     .sort((a, b) => a - b)
+                const sequenceSlotByTxSequence = new Map<number, number>(
+                    allSequences.map((txSequence, index) => [txSequence, index + 1]),
+                )
+                const latestResumeAnalysis = computeResumeAnalysis(snapshotsForRound)
+                const latestReadySequences = allSequences
                     .filter((txSequence) => latestResumeAnalysis?.actions.get(txSequence) === 'sign-and-broadcast-now')
                 if (roundReadySequencesRef.current == null) {
                     roundReadySequencesRef.current = [...latestReadySequences]
@@ -1323,15 +1235,11 @@ export function ExecuteResumeModal({
                 const readySequences = (roundReadySequencesRef.current ?? latestReadySequences).filter((txSequence) =>
                     groupedItems.has(txSequence),
                 )
-                const sequenceSlotByTxSequence = new Map<number, number>(
-                    readySequences.map((txSequence, index) => [txSequence, index + 1]),
-                )
                 const snapshotBySequence = new Map(
                     (snapshotsForRound ?? []).map((snapshot) => [snapshot.txSequence, snapshot]),
                 )
                 const shouldResumeViaScheduledSubmit =
-                    !isRecoverMode
-                    && context.scheduled
+                    context.scheduled
                     && typeof context.validAfter === 'number'
                     && typeof context.validBefore === 'number'
                     && Math.floor(Date.now() / 1000) < context.validBefore
@@ -1357,6 +1265,34 @@ export function ExecuteResumeModal({
                     sequencesToProcess.map((txSequence, index) => [txSequence, index + 1]),
                 )
 
+                console.info('[ExecuteResumeModal][debug][slot-basis]', {
+                    runId: context.runId,
+                    runIndex: context.runIndex,
+                    allSequences,
+                    readySequences,
+                    sequencesToProcess,
+                })
+                console.info(
+                    '[ExecuteResumeModal][debug][slot-map]',
+                    sequencesToProcess.map((txSequence) => {
+                        const sequenceSlot = sequenceSlotByTxSequence.get(txSequence)
+                        let nonceKey: string | null = null
+                        try {
+                            nonceKey = sequenceSlot
+                                ? getRunSequenceNonceKey(context.runIndex, sequenceSlot).toString()
+                                : null
+                        } catch {
+                            nonceKey = null
+                        }
+                        return {
+                            txSequence,
+                            sequenceSlot: sequenceSlot ?? null,
+                            processSlot: processSlotByTxSequence.get(txSequence) ?? null,
+                            nonceKey,
+                        }
+                    }),
+                )
+
                 failedSequencesRef.current = new Set()
                 context.dispatchTransactionEvent({
                     type: 'reset',
@@ -1368,33 +1304,6 @@ export function ExecuteResumeModal({
                 })
 
                 if (sequencesToProcess.length === 0) {
-                    if (isRecoverMode) {
-                        const pendingRecoverEntries = toSortedRecoverEntries(recoverPendingEntriesRef.current)
-                        if (pendingRecoverEntries.length > 0) {
-                            context.dispatchTransactionEvent({
-                                type: 'stage',
-                                stage: 'broadcast',
-                                statusText: 'Submitting recovery...',
-                            })
-                            return from(
-                                recoverRun(context.runId, { entries: pendingRecoverEntries }).catch((error: unknown) => {
-                                    throw createTransactionStageFailure('broadcast', error)
-                                }),
-                            ).pipe(
-                                tap((nextRun) => {
-                                    patchRunRef.current(nextRun)
-                                    pendingRecoverEntries.forEach((entry) => {
-                                        recoverPendingEntriesRef.current.delete(entry.txSequence)
-                                    })
-                                    context.dispatchTransactionEvent({
-                                        type: 'success',
-                                        statusText: 'Finalizing...',
-                                    })
-                                }),
-                            )
-                        }
-                    }
-
                     context.dispatchTransactionEvent({
                         type: 'stage',
                         stage: shouldResumeViaScheduledSubmit ? 'scheduled-submit' : 'broadcast',
@@ -1933,12 +1842,7 @@ export function ExecuteResumeModal({
                                             type: 'broadcasted',
                                             count: roundBroadcastedCount,
                                         })
-                                        if (isRecoverMode) {
-                                            recoverPendingEntriesRef.current.set(submittedEntry.txSequence, submittedEntry.txHash)
-                                            setPendingRecoverCount(recoverPendingEntriesRef.current.size)
-                                        } else {
-                                            state.context.submitBroadcastedTxsInBackground([submittedEntry])
-                                        }
+                                        state.context.submitBroadcastedTxsInBackground([submittedEntry])
                                         state.context.dispatchTransactionEvent({
                                             type: 'sequence-complete',
                                             txSequence: state.txSequence,
@@ -1992,18 +1896,6 @@ export function ExecuteResumeModal({
                                     if (!Number.isFinite(prepareNonce) || !Number.isInteger(prepareNonce)) {
                                         throw new Error('invalid nonce value for transaction preparation')
                                     }
-                                    if (isRecoverMode && !state.context.useConcurrentTx) {
-                                        console.info('[ExecuteResumeModal][recover-direct-rootkey][send-start]', {
-                                            runId: state.context.runId,
-                                            txSequence: state.txSequence,
-                                            nonceKey: state.nonceKey.toString(),
-                                            nonce: prepareNonce,
-                                            payload: {
-                                                ...state.txPayloadBase,
-                                                nonce: prepareNonce,
-                                            },
-                                        })
-                                    }
                                     return sendTransactionSyncRef.current({
                                         ...state.txPayloadBase,
                                         nonce: prepareNonce,
@@ -2020,12 +1912,7 @@ export function ExecuteResumeModal({
                                         type: 'broadcasted',
                                         count: roundBroadcastedCount,
                                     })
-                                    if (isRecoverMode) {
-                                        recoverPendingEntriesRef.current.set(submittedEntry.txSequence, submittedEntry.txHash)
-                                        setPendingRecoverCount(recoverPendingEntriesRef.current.size)
-                                    } else {
-                                        state.context.submitBroadcastedTxsInBackground([submittedEntry])
-                                    }
+                                    state.context.submitBroadcastedTxsInBackground([submittedEntry])
                                     state.context.dispatchTransactionEvent({
                                         type: 'sequence-complete',
                                         txSequence: state.txSequence,
@@ -2125,30 +2012,7 @@ export function ExecuteResumeModal({
                                         type: 'broadcasted',
                                         count: roundBroadcastedCount,
                                     })
-                                    if (isRecoverMode) {
-                                        fulfilledEntries.forEach((entry) => {
-                                            recoverPendingEntriesRef.current.set(entry.txSequence, entry.txHash)
-                                        })
-                                        setPendingRecoverCount(recoverPendingEntriesRef.current.size)
-                                        const pendingRecoverEntries = toSortedRecoverEntries(recoverPendingEntriesRef.current)
-                                        state.context.dispatchTransactionEvent({
-                                            type: 'stage',
-                                            stage: 'broadcast',
-                                            statusText: 'Submitting recovery...',
-                                        })
-                                        const nextRun = await recoverRun(state.context.runId, {
-                                            entries: pendingRecoverEntries,
-                                        }).catch((error: unknown) => {
-                                            throw createTransactionStageFailure('broadcast', error)
-                                        })
-                                        patchRunRef.current(nextRun)
-                                        pendingRecoverEntries.forEach((entry) => {
-                                            recoverPendingEntriesRef.current.delete(entry.txSequence)
-                                        })
-                                        setPendingRecoverCount(recoverPendingEntriesRef.current.size)
-                                    } else {
-                                        state.context.submitBroadcastedTxsInBackground(fulfilledEntries)
-                                    }
+                                    state.context.submitBroadcastedTxsInBackground(fulfilledEntries)
                                 }
 
                                 failedSequencesRef.current = new Set(
@@ -2234,35 +2098,6 @@ export function ExecuteResumeModal({
                                         ),
                                     )),
                             )
-                        }
-
-                        if (isRecoverMode) {
-                            const pendingRecoverEntries = toSortedRecoverEntries(recoverPendingEntriesRef.current)
-                            if (pendingRecoverEntries.length > 0) {
-                                state.context.dispatchTransactionEvent({
-                                    type: 'stage',
-                                    stage: 'broadcast',
-                                    statusText: 'Submitting recovery...',
-                                })
-                                return from(
-                                    recoverRun(state.context.runId, { entries: pendingRecoverEntries }).catch((error: unknown) => {
-                                        throw createTransactionStageFailure('broadcast', error)
-                                    }),
-                                ).pipe(
-                                    tap((nextRun) => {
-                                        patchRunRef.current(nextRun)
-                                        pendingRecoverEntries.forEach((entry) => {
-                                            recoverPendingEntriesRef.current.delete(entry.txSequence)
-                                        })
-                                        setPendingRecoverCount(recoverPendingEntriesRef.current.size)
-                                        state.context.dispatchTransactionEvent({
-                                            type: 'success',
-                                            statusText: 'Finalizing...',
-                                        })
-                                    }),
-                                    map(() => results),
-                                )
-                            }
                         }
 
                         state.context.dispatchTransactionEvent({
@@ -2585,7 +2420,6 @@ export function ExecuteResumeModal({
                                             ) : null}
                                             {processingMode === 'direct'
                                                 && processingTotalCount > 0
-                                                && !isRecoverRetryOnlyMode
                                                 && !useConcurrentTx ? (
                                                 <div className="text-[11px] tempo-muted tempo-mono">
                                                     {processingBroadcastedCount} / {processingTotalCount} broadcasted
@@ -2595,7 +2429,6 @@ export function ExecuteResumeModal({
                                             ) : null}
                                             {processingMode === 'direct'
                                                 && processingTotalCount > 0
-                                                && !isRecoverRetryOnlyMode
                                                 && useConcurrentTx
                                                 && processingFailedCount > 0 ? (
                                                 <div className="text-[11px] tempo-muted tempo-mono">
@@ -2618,8 +2451,8 @@ export function ExecuteResumeModal({
                                     {executingTransactionStatus === ExecutionStepStatus.failed ? (
                                         <div className="mt-3 space-y-3">
                                             <Button
-                                                onClick={isRecoverRetryOnlyMode ? submitPendingRecoveryAndClose : handleRetryExecutingTransaction}
-                                                disabled={isRefreshing || isSubmittingPendingRecovery}
+                                                onClick={handleRetryExecutingTransaction}
+                                                disabled={isRefreshing}
                                                 size="sm"
                                                 className="tempo-btn-secondary cursor-pointer"
                                             >
