@@ -991,14 +991,14 @@ export default function RunDetailPage() {
 
                     {/* Timeline Skeleton */}
                     <div className="-mx-4 py-4 px-4 tempo-t-border rounded-t-xl">
-                        <Skeleton className="h-4 w-20 mb-8" />
-                        <div className="relative mx-4 mt-8">
+                        <Skeleton className="h-4 w-20" />
+                        <div className="relative mx-4 mt-8 min-h-[88px]">
                             <div className="flex justify-between">
-                                {[...Array(4)].map((_, i) => (
-                                    <div key={i} className="flex flex-col items-center w-[120px] gap-2">
+                                {[...Array(5)].map((_, i) => (
+                                    <div key={i} className="flex flex-col items-center w-[120px]">
                                         <Skeleton className="h-3 w-3 rounded-full" />
-                                        <Skeleton className="h-3 w-16" />
-                                        <Skeleton className="h-3 w-24" />
+                                        <Skeleton className="mt-3 h-4 w-16" />
+                                        <Skeleton className="mt-1 h-4 w-24" />
                                     </div>
                                 ))}
                             </div>
@@ -1468,13 +1468,13 @@ export default function RunDetailPage() {
                 <div className="-mx-4 py-4 px-4 tempo-t-border rounded-t-xl">
                     <h2 className="text-[13px] font-semibold text-foreground tempo-mono">Timeline</h2>
                     {isExecutionRefreshing ? (
-                        <div className="relative mx-4 mt-8">
+                        <div className="relative mx-4 mt-8 min-h-[88px]">
                             <div className="flex justify-between">
                                 {[...Array(5)].map((_, i) => (
-                                    <div key={i} className="flex flex-col items-center w-[120px] gap-2">
+                                    <div key={i} className="flex flex-col items-center w-[120px]">
                                         <Skeleton className="h-3 w-3 rounded-full" />
-                                        <Skeleton className="h-3 w-16" />
-                                        <Skeleton className="h-3 w-24" />
+                                        <Skeleton className="mt-3 h-4 w-16" />
+                                        <Skeleton className="mt-1 h-4 w-24" />
                                     </div>
                                 ))}
                             </div>
@@ -1563,7 +1563,7 @@ export default function RunDetailPage() {
                         const progressPercent = Math.max(0, Math.min((progressIndex / totalSegments) * 100, 100))
 
                         return (
-                            <div className="relative mx-4 mt-8">
+                            <div className="relative mx-4 mt-8 min-h-[88px]">
                                 {/* Lines */}
                                 <div className="absolute top-[5px] left-[60px] right-[60px] h-0.5 z-0" aria-hidden="true">
                                     <div className="absolute top-0 bottom-0 bg-muted w-full" />
