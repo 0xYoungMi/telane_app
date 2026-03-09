@@ -1038,7 +1038,43 @@ export default function RunDetailPage() {
                 <div className="flex flex-col mb-4">
                     <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
                         <div className="space-y-1">
-                            <h1 className="tempo-text-card-title">Run Detail</h1>
+                            <div className="flex items-center gap-1.5">
+                                <h1 className="tempo-text-card-title">Run Detail</h1>
+                                {run.status === PayrollRunStatus.DRAFT && canDraftRun && (
+                                    <div className="flex items-center gap-1">
+                                        <Button
+                                            variant="outline"
+                                            size="sm"
+                                            onClick={() => {
+                                                pushToast({
+                                                    tone: "info",
+                                                    title: "Update pending",
+                                                    description: "Update action is not wired yet.",
+                                                })
+                                            }}
+                                            title="Update (coming soon)"
+                                            className="h-6 px-2 text-[10px] font-medium leading-none cursor-pointer"
+                                        >
+                                            Update
+                                        </Button>
+                                        <Button
+                                            variant="outline"
+                                            size="sm"
+                                            onClick={() => {
+                                                pushToast({
+                                                    tone: "info",
+                                                    title: "Delete pending",
+                                                    description: "Delete action is not wired yet.",
+                                                })
+                                            }}
+                                            title="Delete (coming soon)"
+                                            className="h-6 px-2 text-[10px] font-medium leading-none border-destructive/40 text-destructive/80 hover:bg-destructive/5 hover:border-destructive/60 cursor-pointer"
+                                        >
+                                            Delete
+                                        </Button>
+                                    </div>
+                                )}
+                            </div>
                             <div className="flex items-center gap-2 text-[13px] text-muted-foreground font-mono">
                                 <span>{run.id}</span>
                                 <CopyButton
