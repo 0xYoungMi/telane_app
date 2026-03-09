@@ -27,7 +27,7 @@ import {
 } from "@/lib/access-key-storage"
 import { useSupportedTokensStore } from "@/stores/use-supported-tokens-store"
 import { useBillingStore } from "@/stores/use-billing-store"
-import { Subject, Subscription, from, of } from "rxjs"
+import { Subject, Subscription, defer, from, of } from "rxjs"
 import { bufferCount, catchError, concatMap, exhaustMap, map, mergeMap, tap } from "rxjs/operators"
 
 const ACCOUNT_KEYCHAIN_PRECOMPILE = "0xaaaaaaaa00000000000000000000000000000000" as const
@@ -1706,125 +1706,133 @@ export function ExecuteResumeModal({
                             statusText: `Processing tx ${state.sequenceSlot} of ${state.totalCount}`,
                         })
                     }),
-                    // 4) scheduled/concurrent 的签名链在分片消费点一次性完成：getNonce -> prepare。
-                    concatMap(async (state: SequenceFlowState): Promise<SequenceFlowState> => {
-                        if (!shouldResumeViaScheduledSubmit && !state.context.useConcurrentTx) {
-                            return state
-                        }
+                    // 4) scheduled/concurrent 的签名链在分片消费点一次性完成：getNonce -> prepare -> sign。
+                    concatMap((state: SequenceFlowState) =>
+                        defer(() =>
+                            from((async (): Promise<SequenceFlowState> => {
+                                if (!shouldResumeViaScheduledSubmit && !state.context.useConcurrentTx) {
+                                    return state
+                                }
 
-                        const nonceValue = await Actions.nonce.getNonce(state.publicClient, {
-                            account: state.context.address,
-                            nonceKey: state.nonceKey,
-                        }).catch((error: unknown) => {
-                            throw createTransactionStageFailure('sign', error, state.txSequence)
-                        })
-                        const nonce = BigInt(nonceValue)
-                        const prepareNonce = Number(nonce)
-                        if (!Number.isFinite(prepareNonce) || !Number.isInteger(prepareNonce)) {
-                            throw createTransactionStageFailure('sign', new Error('invalid nonce value for transaction preparation'), state.txSequence)
-                        }
+                                const nonceValue = await Actions.nonce.getNonce(state.publicClient, {
+                                    account: state.context.address,
+                                    nonceKey: state.nonceKey,
+                                }).catch((error: unknown) => {
+                                    throw createTransactionStageFailure('sign', error, state.txSequence)
+                                })
+                                const nonce = BigInt(nonceValue)
+                                const prepareNonce = Number(nonce)
+                                if (!Number.isFinite(prepareNonce) || !Number.isInteger(prepareNonce)) {
+                                    throw createTransactionStageFailure(
+                                        'sign',
+                                        new Error('invalid nonce value for transaction preparation'),
+                                        state.txSequence,
+                                    )
+                                }
 
-                        return prepareTransactionRequest(state.publicClient as never, {
-                            ...state.txPayloadBase,
-                            account: state.context.address,
-                            chain: state.context.chain,
-                            nonce: prepareNonce,
-                        }).then((preparedRequest) => {
-                            if (preparedRequest.gas == null || preparedRequest.maxFeePerGas == null) {
-                                throw new Error('prepared transaction missing gas or fee fields')
-                            }
-                            const preparedSigningRequest = {
-                                ...preparedRequest,
-                                gas: (preparedRequest.gas * BigInt(3) + BigInt(1)) / BigInt(2),
-                                maxFeePerGas: preparedRequest.maxFeePerGas * BigInt(3),
-                            }
-                            return {
-                                ...state,
-                                nonce,
-                                prepareNonce,
-                                preparedSigningRequest,
-                            } as SequenceFlowState
-                        }).catch((error: unknown) => {
-                            throw createTransactionStageFailure('sign', error, state.txSequence)
-                        })
-                    }),
-                    // 5) scheduled/concurrent 继续本地签名生成 serializedTransaction。
-                    concatMap(async (state: SequenceFlowState): Promise<SequenceFlowState> => {
-                        if (!shouldResumeViaScheduledSubmit && !state.context.useConcurrentTx) {
-                            return state
-                        }
+                                const preparedRequest = await prepareTransactionRequest(state.publicClient as never, {
+                                    ...state.txPayloadBase,
+                                    account: state.context.address,
+                                    chain: state.context.chain,
+                                    nonce: prepareNonce,
+                                }).catch((error: unknown) => {
+                                    throw createTransactionStageFailure('sign', error, state.txSequence)
+                                })
 
-                        state.context.dispatchTransactionEvent({
-                            type: 'sign-progress',
-                            current: state.processSlot,
-                            total: state.toProcessCount,
-                        })
-                        await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
+                                if (preparedRequest.gas == null || preparedRequest.maxFeePerGas == null) {
+                                    throw createTransactionStageFailure(
+                                        'sign',
+                                        new Error('prepared transaction missing gas or fee fields'),
+                                        state.txSequence,
+                                    )
+                                }
 
-                        if (state.context.useAccessKey) {
-                            const currentAccessKeyAccount = accessKeyAccount
-                            if (!currentAccessKeyAccount) {
-                                throw createTransactionStageFailure(
-                                    'sign',
-                                    new Error('access key account not available'),
-                                    state.txSequence,
-                                )
-                            }
-                            return currentAccessKeyAccount
-                                .signTransaction({
-                                    ...state.preparedSigningRequest!,
+                                const preparedSigningRequest = {
+                                    ...preparedRequest,
+                                    gas: (preparedRequest.gas * BigInt(3) + BigInt(1)) / BigInt(2),
+                                    maxFeePerGas: preparedRequest.maxFeePerGas * BigInt(3),
+                                }
+
+                                state.context.dispatchTransactionEvent({
+                                    type: 'sign-progress',
+                                    current: state.processSlot,
+                                    total: state.toProcessCount,
+                                })
+                                await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
+
+                                if (state.context.useAccessKey) {
+                                    const currentAccessKeyAccount = accessKeyAccount
+                                    if (!currentAccessKeyAccount) {
+                                        throw createTransactionStageFailure(
+                                            'sign',
+                                            new Error('access key account not available'),
+                                            state.txSequence,
+                                        )
+                                    }
+                                    const serializedTransaction = await currentAccessKeyAccount
+                                        .signTransaction({
+                                            ...preparedSigningRequest,
+                                            ...(typeof state.context.validAfter === 'number'
+                                                ? { validAfter: state.context.validAfter }
+                                                : {}),
+                                            ...(typeof state.context.validBefore === 'number'
+                                                ? { validBefore: state.context.validBefore }
+                                                : {}),
+                                        })
+                                        .catch((error: unknown) => {
+                                            throw createTransactionStageFailure('sign', error, state.txSequence)
+                                        })
+
+                                    return {
+                                        ...state,
+                                        nonce,
+                                        prepareNonce,
+                                        preparedSigningRequest,
+                                        serializedTransaction: serializedTransaction as Hex,
+                                        accessKeyRecord: accessKeyRecord ?? null,
+                                    }
+                                }
+
+                                try {
+                                    assertExecutionConnectionStillValid(
+                                        state.context.runWalletAddress,
+                                        state.context.chain.id,
+                                    )
+                                } catch (error) {
+                                    throw createTransactionStageFailure('sign', error, state.txSequence)
+                                }
+                                const client = walletClientRef.current
+                                if (!client) {
+                                    throw createTransactionStageFailure('sign', new Error('wallet client is not connected'), state.txSequence)
+                                }
+                                const serializedTransaction = await client.signTransaction({
+                                    ...state.txPayloadBase,
+                                    nonce: prepareNonce,
+                                    chain: state.context.chain,
+                                    gas: preparedSigningRequest.gas,
+                                    maxFeePerGas: preparedSigningRequest.maxFeePerGas,
+                                    maxPriorityFeePerGas: preparedSigningRequest.maxPriorityFeePerGas,
                                     ...(typeof state.context.validAfter === 'number'
                                         ? { validAfter: state.context.validAfter }
                                         : {}),
                                     ...(typeof state.context.validBefore === 'number'
                                         ? { validBefore: state.context.validBefore }
                                         : {}),
-                                })
-                                .then((serializedTransaction: Hex): SequenceFlowState => ({
-                                    ...state,
-                                    serializedTransaction: serializedTransaction as Hex,
-                                    accessKeyRecord: accessKeyRecord ?? null,
-                                }))
-                                .catch((error: unknown) => {
+                                }).catch((error: unknown) => {
                                     throw createTransactionStageFailure('sign', error, state.txSequence)
                                 })
-                        }
 
-                        try {
-                            assertExecutionConnectionStillValid(
-                                state.context.runWalletAddress,
-                                state.context.chain.id,
-                            )
-                        } catch (error) {
-                            throw createTransactionStageFailure('sign', error, state.txSequence)
-                        }
-                        const client = walletClientRef.current
-                        if (!client) {
-                            throw createTransactionStageFailure('sign', new Error('wallet client is not connected'), state.txSequence)
-                        }
-                        return client.signTransaction({
-                            ...state.txPayloadBase,
-                            nonce: state.prepareNonce!,
-                            chain: state.context.chain,
-                            gas: state.preparedSigningRequest!.gas,
-                            maxFeePerGas: state.preparedSigningRequest!.maxFeePerGas,
-                            maxPriorityFeePerGas: state.preparedSigningRequest!.maxPriorityFeePerGas,
-                            ...(typeof state.context.validAfter === 'number'
-                                ? { validAfter: state.context.validAfter }
-                                : {}),
-                            ...(typeof state.context.validBefore === 'number'
-                                ? { validBefore: state.context.validBefore }
-                                : {}),
-                        })
-                            .then((serializedTransaction: Hex): SequenceFlowState => ({
-                                ...state,
-                                serializedTransaction: serializedTransaction as Hex,
-                                accessKeyRecord: accessKeyRecord ?? null,
-                            }))
-                            .catch((error: unknown) => {
-                                throw createTransactionStageFailure('sign', error, state.txSequence)
-                            })
-                    }),
+                                return {
+                                    ...state,
+                                    nonce,
+                                    prepareNonce,
+                                    preparedSigningRequest,
+                                    serializedTransaction: serializedTransaction as Hex,
+                                    accessKeyRecord: accessKeyRecord ?? null,
+                                }
+                            })()),
+                        ),
+                    ),
                     // 6) scheduled / concurrent 缓存 signed tx；direct+access key 串行则本地签名后直接广播。
                     concatMap((state: SequenceFlowState) => {
                         if (shouldResumeViaScheduledSubmit) {
