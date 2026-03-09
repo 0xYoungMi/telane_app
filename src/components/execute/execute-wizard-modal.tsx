@@ -1371,6 +1371,7 @@ export function ExecuteWizardModal({
 
         const executeRunSubscription = executeRunSubjectRef.current.pipe(
             exhaustMap(() => defer(async () => {
+
                 const context = wizardContextRef.current
                 if (!context) {
                     return false
@@ -2703,11 +2704,16 @@ export function ExecuteWizardModal({
                                             <ChevronRight className="h-4 w-4 text-muted-foreground" />
                                         )}
                                     </button>
-                                    {isOptionsExpanded ? (
-                                        <div className="mt-4">
+                                    <div
+                                        className={`grid transition-[grid-template-rows,opacity,transform,margin] duration-300 ease-out ${isOptionsExpanded
+                                            ? 'grid-rows-[1fr] opacity-100 translate-y-0 mt-4'
+                                            : 'grid-rows-[0fr] opacity-0 -translate-y-1 mt-0'
+                                            }`}
+                                    >
+                                        <div className="min-h-0 overflow-hidden">
                                             {renderExecutionOptions(true, false)}
                                         </div>
-                                    ) : null}
+                                    </div>
                                 </div>
                                 <div className="-mx-6 px-6 pt-6 tempo-t-border">
                                     {executionSteps.map((step, index) => {

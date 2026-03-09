@@ -87,6 +87,11 @@ export interface CreateRunPayload {
     tokenAddress: string
 }
 
+export interface UpdateRunPayload {
+    period?: string
+    purpose?: PayrollRunPurpose
+}
+
 export interface ExecuteRunPayload {
     walletAddress: string
     feeTokenAddress: string
@@ -219,6 +224,10 @@ export async function cloneRun(runId: string): Promise<Run> {
 
 export async function deleteRun(runId: string): Promise<{ ok: true }> {
     return apiClient.post<{ ok: true }>(`/runs/${runId}/delete`)
+}
+
+export async function updateRun(runId: string, payload: UpdateRunPayload): Promise<Run> {
+    return apiClient.patch<Run>(`/runs/${runId}`, payload)
 }
 
 export async function submitTxs(runId: string, payload: SubmitTxsPayload): Promise<Run> {

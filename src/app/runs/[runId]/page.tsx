@@ -20,6 +20,7 @@ import {
     retryTimeout,
     cloneRun,
     deleteRun,
+    updateRun,
     cancelRunReady,
     clearDraftItems,
     PayrollRunStatus,
@@ -48,6 +49,7 @@ import { useConnection } from "wagmi"
 import { chainLabelById } from "@/constants/chains"
 import { ExportRunStatementModal } from "@/components/runs/export-run-statement-modal"
 import { DeleteRunModal } from "@/components/runs/delete-run-modal"
+import { UpdateRunModal } from "@/components/runs/update-run-modal"
 
 
 export default function RunDetailPage() {
@@ -84,6 +86,9 @@ export default function RunDetailPage() {
     const [isMarkingReady, setIsMarkingReady] = useState(false)
     const [isCancelingReady, setIsCancelingReady] = useState(false)
     const [isExportModalOpen, setIsExportModalOpen] = useState(false)
+    const [isUpdateRunModalOpen, setIsUpdateRunModalOpen] = useState(false)
+    const [isUpdatingRun, setIsUpdatingRun] = useState(false)
+    const [updateRunError, setUpdateRunError] = useState<string | null>(null)
     const [isDeleteRunModalOpen, setIsDeleteRunModalOpen] = useState(false)
     const [isDeletingRun, setIsDeletingRun] = useState(false)
     const [deleteRunError, setDeleteRunError] = useState<string | null>(null)
@@ -530,6 +535,26 @@ export default function RunDetailPage() {
             setIsDeletingRun(false)
         }
     }, [isDeletingRun, pushToast, router, runId])
+
+    const handleUpdateRun = useCallback(async (payload: { period?: string; purpose?: Run["purpose"] }) => {
+        if (isUpdatingRun) return
+        setUpdateRunError(null)
+        setIsUpdatingRun(true)
+        try {
+            const nextRun = await updateRun(runId, payload)
+            setRun(nextRun)
+            setIsUpdateRunModalOpen(false)
+            pushToast({
+                tone: "success",
+                title: "Run updated",
+                description: "Run updated.",
+            })
+        } catch (error) {
+            setUpdateRunError(error instanceof Error ? error.message : "Failed to update run. Please retry.")
+        } finally {
+            setIsUpdatingRun(false)
+        }
+    }, [isUpdatingRun, pushToast, runId])
 
     const handleViewModePageChange = useCallback(async (newPage: number) => {
         if (!runId) return
@@ -1071,13 +1096,10 @@ export default function RunDetailPage() {
                                             variant="outline"
                                             size="sm"
                                             onClick={() => {
-                                                pushToast({
-                                                    tone: "info",
-                                                    title: "Update pending",
-                                                    description: "Update action is not wired yet.",
-                                                })
+                                                setUpdateRunError(null)
+                                                setIsUpdateRunModalOpen(true)
                                             }}
-                                            title="Update (coming soon)"
+                                            title="Update period and purpose"
                                             className="h-6 px-2 text-[10px] font-medium leading-none cursor-pointer"
                                         >
                                             Update
@@ -1772,6 +1794,17 @@ export default function RunDetailPage() {
                     open={isExportModalOpen}
                     onOpenChange={setIsExportModalOpen}
                     runId={runId}
+                />
+                <UpdateRunModal
+                    open={isUpdateRunModalOpen}
+                    onOpenChange={setIsUpdateRunModalOpen}
+                    initialPeriod={run.period}
+                    initialPurpose={run.purpose}
+                    isSubmitting={isUpdatingRun}
+                    errorMessage={updateRunError}
+                    onConfirm={(payload) => {
+                        void handleUpdateRun(payload)
+                    }}
                 />
                 <DeleteRunModal
                     open={isDeleteRunModalOpen}
