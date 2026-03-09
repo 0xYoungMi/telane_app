@@ -14,7 +14,7 @@ import { Switch } from "@/components/ui/switch"
 import { ChevronDown, ChevronRight } from "lucide-react"
 import { Address, Hex, createPublicClient, encodeFunctionData, formatUnits, http, maxUint256, toHex } from "viem"
 import { prepareTransactionRequest } from "viem/actions"
-import { Abis, Account, Actions, WebCryptoP256} from "viem/tempo"
+import { Abis, Account, Actions, WebCryptoP256 } from "viem/tempo"
 import { useConnection, useSendTransactionSync, useWalletClient } from "wagmi"
 import { Item, recoverRun, submitScheduledTxRequests, submitTxs, type RunTransactionSnapshot } from "@/lib/api/runs"
 import type { Run } from "@/lib/api/runs"
@@ -1991,6 +1991,18 @@ export function ExecuteResumeModal({
                                     const prepareNonce = Number(BigInt(nonceValue))
                                     if (!Number.isFinite(prepareNonce) || !Number.isInteger(prepareNonce)) {
                                         throw new Error('invalid nonce value for transaction preparation')
+                                    }
+                                    if (isRecoverMode && !state.context.useConcurrentTx) {
+                                        console.info('[ExecuteResumeModal][recover-direct-rootkey][send-start]', {
+                                            runId: state.context.runId,
+                                            txSequence: state.txSequence,
+                                            nonceKey: state.nonceKey.toString(),
+                                            nonce: prepareNonce,
+                                            payload: {
+                                                ...state.txPayloadBase,
+                                                nonce: prepareNonce,
+                                            },
+                                        })
                                     }
                                     return sendTransactionSyncRef.current({
                                         ...state.txPayloadBase,
