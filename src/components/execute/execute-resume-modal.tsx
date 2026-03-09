@@ -1772,10 +1772,10 @@ export function ExecuteResumeModal({
                                     const serializedTransaction = await currentAccessKeyAccount
                                         .signTransaction({
                                             ...preparedSigningRequest,
-                                            ...(typeof state.context.validAfter === 'number'
+                                            ...(shouldResumeViaScheduledSubmit && typeof state.context.validAfter === 'number'
                                                 ? { validAfter: state.context.validAfter }
                                                 : {}),
-                                            ...(typeof state.context.validBefore === 'number'
+                                            ...(shouldResumeViaScheduledSubmit && typeof state.context.validBefore === 'number'
                                                 ? { validBefore: state.context.validBefore }
                                                 : {}),
                                         })
@@ -1812,10 +1812,10 @@ export function ExecuteResumeModal({
                                     gas: preparedSigningRequest.gas,
                                     maxFeePerGas: preparedSigningRequest.maxFeePerGas,
                                     maxPriorityFeePerGas: preparedSigningRequest.maxPriorityFeePerGas,
-                                    ...(typeof state.context.validAfter === 'number'
+                                    ...(shouldResumeViaScheduledSubmit && typeof state.context.validAfter === 'number'
                                         ? { validAfter: state.context.validAfter }
                                         : {}),
-                                    ...(typeof state.context.validBefore === 'number'
+                                    ...(shouldResumeViaScheduledSubmit && typeof state.context.validBefore === 'number'
                                         ? { validBefore: state.context.validBefore }
                                         : {}),
                                 }).catch((error: unknown) => {
@@ -2475,6 +2475,9 @@ export function ExecuteResumeModal({
             : executingTransactionStatus === ExecutionStepStatus.active
                 ? 'In progress'
                 : 'Pending'
+    const isScheduledWindowExpired = metadata.scheduled?.enabled === true
+        && typeof metadata.scheduled?.validBefore === 'number'
+        && Math.floor(Date.now() / 1000) >= metadata.scheduled.validBefore
     const statusLabelClass = executingTransactionStatus === ExecutionStepStatus.failed
         ? 'tempo-status-error'
         : executingTransactionStatus === ExecutionStepStatus.success
@@ -2531,6 +2534,11 @@ export function ExecuteResumeModal({
                                             <div className="text-[12px] tempo-muted mt-2">
                                                 Resume continues only the sequences that are safe to process.
                                             </div>
+                                            {isScheduledWindowExpired ? (
+                                                <div className="text-[11px] tempo-status-warning tempo-mono">
+                                                    Scheduled window expired. Scheduled submission is no longer available; execution will continue with direct signing and broadcasting.
+                                                </div>
+                                            ) : null}
                                             {phase === ResumePhase.Config ? (
                                                 <>
                                                     {isRefreshing ? (
