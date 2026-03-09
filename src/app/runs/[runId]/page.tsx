@@ -19,6 +19,7 @@ import {
     cancelExecute,
     retryTimeout,
     cloneRun,
+    deleteRun,
     cancelRunReady,
     clearDraftItems,
     PayrollRunStatus,
@@ -46,6 +47,7 @@ import { Address, formatUnits, getAddress } from "viem"
 import { useConnection } from "wagmi"
 import { chainLabelById } from "@/constants/chains"
 import { ExportRunStatementModal } from "@/components/runs/export-run-statement-modal"
+import { DeleteRunModal } from "@/components/runs/delete-run-modal"
 
 
 export default function RunDetailPage() {
@@ -82,6 +84,9 @@ export default function RunDetailPage() {
     const [isMarkingReady, setIsMarkingReady] = useState(false)
     const [isCancelingReady, setIsCancelingReady] = useState(false)
     const [isExportModalOpen, setIsExportModalOpen] = useState(false)
+    const [isDeleteRunModalOpen, setIsDeleteRunModalOpen] = useState(false)
+    const [isDeletingRun, setIsDeletingRun] = useState(false)
+    const [deleteRunError, setDeleteRunError] = useState<string | null>(null)
     const refreshCooldownRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
     const [isAddItemModalOpen, setIsAddItemModalOpen] = useState(false)
@@ -505,6 +510,26 @@ export default function RunDetailPage() {
         router,
         runId,
     ])
+
+    const handleDeleteRun = useCallback(async () => {
+        if (isDeletingRun) return
+        setDeleteRunError(null)
+        setIsDeletingRun(true)
+        try {
+            await deleteRun(runId)
+            setIsDeleteRunModalOpen(false)
+            pushToast({
+                tone: "success",
+                title: "Run deleted",
+                description: "Draft run removed successfully.",
+            })
+            router.push("/runs")
+        } catch (error) {
+            setDeleteRunError(error instanceof Error ? error.message : "Failed to delete run. Please retry.")
+        } finally {
+            setIsDeletingRun(false)
+        }
+    }, [isDeletingRun, pushToast, router, runId])
 
     const handleViewModePageChange = useCallback(async (newPage: number) => {
         if (!runId) return
@@ -1061,14 +1086,11 @@ export default function RunDetailPage() {
                                             variant="outline"
                                             size="sm"
                                             onClick={() => {
-                                                pushToast({
-                                                    tone: "info",
-                                                    title: "Delete pending",
-                                                    description: "Delete action is not wired yet.",
-                                                })
+                                                setDeleteRunError(null)
+                                                setIsDeleteRunModalOpen(true)
                                             }}
                                             title="Delete (coming soon)"
-                                            className="h-6 px-2 text-[10px] font-medium leading-none border-destructive/40 text-destructive/80 hover:bg-destructive/5 hover:border-destructive/60 cursor-pointer"
+                                            className="h-6 px-2 text-[10px] font-medium leading-none border-destructive/40 text-destructive/80 hover:text-destructive/90 hover:bg-destructive/5 hover:border-destructive/60 cursor-pointer"
                                         >
                                             Delete
                                         </Button>
@@ -1750,6 +1772,18 @@ export default function RunDetailPage() {
                     open={isExportModalOpen}
                     onOpenChange={setIsExportModalOpen}
                     runId={runId}
+                />
+                <DeleteRunModal
+                    open={isDeleteRunModalOpen}
+                    onOpenChange={setIsDeleteRunModalOpen}
+                    runId={run.id}
+                    period={run.period}
+                    purpose={run.purpose}
+                    isSubmitting={isDeletingRun}
+                    errorMessage={deleteRunError}
+                    onConfirm={() => {
+                        void handleDeleteRun()
+                    }}
                 />
             </div>
 
