@@ -1263,12 +1263,17 @@ export function ExecuteResumeModal({
 
     useEffect(() => {
         if (!open || !allSuccess || isForceClosingAfterRecovery) {
+            clearFinalizingTimers()
+            setIsFinalizing(false)
+            setIsCloseEnabled(false)
             return
         }
         beginFinalizingCloseWindow()
 
         return () => {
             clearFinalizingTimers()
+            setIsFinalizing(false)
+            setIsCloseEnabled(false)
         }
     }, [allSuccess, beginFinalizingCloseWindow, clearFinalizingTimers, isForceClosingAfterRecovery, open])
 
