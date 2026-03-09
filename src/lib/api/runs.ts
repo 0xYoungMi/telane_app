@@ -28,6 +28,7 @@ export interface Run {
     itemCount?: number
     totalAmount?: string
     lastTxSequence?: number | null
+    allTxCount?: number | null
     transactionSnapshots?: RunTransactionSnapshot[]
 
     createdAt: string
@@ -210,6 +211,10 @@ export async function cancelExecute(runId: string): Promise<Run> {
 
 export async function retryTimeout(runId: string): Promise<Run> {
     return apiClient.post<Run>(`/runs/${runId}/retry-timeout`)
+}
+
+export async function cloneRun(runId: string): Promise<Run> {
+    return apiClient.post<Run>(`/runs/${runId}/clone`)
 }
 
 export async function submitTxs(runId: string, payload: SubmitTxsPayload): Promise<Run> {

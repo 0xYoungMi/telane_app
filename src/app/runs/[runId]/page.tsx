@@ -18,6 +18,7 @@ import {
     deleteItem,
     cancelExecute,
     retryTimeout,
+    cloneRun,
     cancelRunReady,
     clearDraftItems,
     PayrollRunStatus,
@@ -74,6 +75,7 @@ export default function RunDetailPage() {
     const [isResumeModalOpen, setIsResumeModalOpen] = useState(false)
     const [isCancelingExecution, setIsCancelingExecution] = useState(false)
     const [isRestartingTimeout, setIsRestartingTimeout] = useState(false)
+    const [isCloningRun, setIsCloningRun] = useState(false)
     // const [pendingTxHash, setPendingTxHash] = useState<string | null>(null)
     const [isRefreshing, setIsRefreshing] = useState(false)
     const [isExecutionRefreshing, setIsExecutionRefreshing] = useState(false)
@@ -149,28 +151,20 @@ export default function RunDetailPage() {
             return false
         }
 
-        const explicitLastTxSequence = typeof run.lastTxSequence === "number" ? run.lastTxSequence : null
-        const maxSequenceFromSnapshots = snapshots.reduce((max, snapshot) => (
-            snapshot.txSequence > max ? snapshot.txSequence : max
-        ), 0)
-        const maxSequence = explicitLastTxSequence && explicitLastTxSequence > 0
-            ? explicitLastTxSequence
-            : maxSequenceFromSnapshots
-        if (maxSequence <= 0) {
-            return false
-        }
-
         const latestStatusBySequence = new Map<number, typeof snapshots[number]["status"]>()
         for (const snapshot of snapshots) {
             latestStatusBySequence.set(snapshot.txSequence, snapshot.status)
         }
 
-        if (latestStatusBySequence.size !== maxSequence) {
+        const expectedAllTxCount = typeof run.allTxCount === "number" && run.allTxCount > 0
+            ? run.allTxCount
+            : null
+        if (expectedAllTxCount !== null && latestStatusBySequence.size !== expectedAllTxCount) {
             return false
         }
 
-        for (let txSequence = 1; txSequence <= maxSequence; txSequence += 1) {
-            if (latestStatusBySequence.get(txSequence) !== "failed") {
+        for (const status of latestStatusBySequence.values()) {
+            if (status !== "failed") {
                 return false
             }
         }
@@ -250,8 +244,10 @@ export default function RunDetailPage() {
         run?.status === PayrollRunStatus.EXECUTING
         || run?.status === PayrollRunStatus.SUBMITTED
         || run?.status === PayrollRunStatus.PARTIAL_FAILED
-        || (run?.status === PayrollRunStatus.FAILED && canResumeRecoverableFailed)
     ) && canExecuteRun
+    const canClone = run?.status === PayrollRunStatus.FAILED
+        && canResumeRecoverableFailed
+        && canExecuteRun
     const canRestart = run?.status === PayrollRunStatus.FAILED
         && runFailureReason === 'executing_timeout'
         && !hasAnyChainTx
@@ -472,6 +468,43 @@ export default function RunDetailPage() {
         if (!canResume) return
         setIsResumeModalOpen(true)
     }
+
+    const handleCloneRun = useCallback(async () => {
+        if (!canClone || isRunsQuotaReached || !canDraftRun) return
+        if (isCloningRun) return
+        setIsCloningRun(true)
+        try {
+            const nextRun = await cloneRun(runId)
+            if (!nextRun?.id) {
+                throw new Error("Clone API returned an invalid run id")
+            }
+            pushToast({
+                tone: "success",
+                title: "Run cloned",
+                description: `Created draft run ${nextRun.id.slice(0, 8)}...`,
+            })
+            router.push(`/runs/${nextRun.id}`)
+        } catch (error) {
+            const description = error instanceof Error && error.message.trim()
+                ? error.message
+                : "Please retry."
+            pushToast({
+                tone: "error",
+                title: "Failed to clone run",
+                description,
+            })
+        } finally {
+            setIsCloningRun(false)
+        }
+    }, [
+        canClone,
+        canDraftRun,
+        isCloningRun,
+        isRunsQuotaReached,
+        pushToast,
+        router,
+        runId,
+    ])
 
     const handleViewModePageChange = useCallback(async (newPage: number) => {
         if (!runId) return
@@ -1157,6 +1190,23 @@ export default function RunDetailPage() {
                                         )}
                                     </Button>
                                 )}
+                                {canClone && (
+                                    <Button
+                                        variant="default"
+                                        onClick={handleCloneRun}
+                                        disabled={isCloningRun || isRunsQuotaReached || !canDraftRun}
+                                        title={
+                                            isRunsQuotaReached
+                                                ? runsQuotaHint
+                                                : !canDraftRun
+                                                    ? "You do not have permission to clone this run"
+                                                    : "Clone this failed run"
+                                        }
+                                        className="tempo-btn-primary cursor-pointer"
+                                    >
+                                        {isCloningRun ? "Cloning..." : "Clone"}
+                                    </Button>
+                                )}
                             </div>
                         </div>
                     </div>
@@ -1698,7 +1748,6 @@ export default function RunDetailPage() {
                 }}
                 runId={runId}
                 runIndex={run?.runIndex ?? 0}
-                isRecoverMode={canResumeRecoverableFailed}
                 runMetadata={run?.metadata}
                 runWalletAddress={executionWalletAddress as Address}
                 runFeeTokenAddress={(run?.feeTokenAddress as Address | null | undefined) ?? null}
