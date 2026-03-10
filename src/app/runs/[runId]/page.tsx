@@ -1456,6 +1456,7 @@ export default function RunDetailPage() {
                             if (run.status === PayrollRunStatus.PARTIAL_FAILED) {
                                 return (
                                     <span className="inline-flex items-center rounded-full border border-destructive/40 px-2 py-0.5 text-[11px] font-medium text-destructive tempo-mono">
+                                        <span className="mr-1.5 h-1.5 w-1.5 rounded-full bg-destructive" aria-hidden="true" />
                                         Partial Failed
                                     </span>
                                 )
@@ -1464,6 +1465,7 @@ export default function RunDetailPage() {
                                 const isTimeoutFailure = runFailureReason === 'executing_timeout'
                                 return (
                                     <span className="inline-flex items-center rounded-full border border-destructive/40 px-2 py-0.5 text-[11px] font-medium text-destructive tempo-mono">
+                                        <span className="mr-1.5 h-1.5 w-1.5 rounded-full bg-destructive" aria-hidden="true" />
                                         {isTimeoutFailure ? 'Timeout' : 'Failed'}
                                     </span>
                                 )
@@ -1577,10 +1579,14 @@ export default function RunDetailPage() {
                                 </div>
 
                                 {/* Steps */}
-                                <div className="relative z-10 flex justify-between">
+                                <div className="relative z-10 flex justify-between" role="list" aria-label="Run lifecycle timeline">
                                     {steps.map((step, index) => {
                                         const isReached = index <= progressIndex
                                         const isCurrent = index === progressIndex
+                                        const isFailureRun = (
+                                            run.status === PayrollRunStatus.FAILED || run.status === PayrollRunStatus.PARTIAL_FAILED
+                                        )
+                                        const isCurrentFailureAnchor = isCurrent && isFailureRun
 
                                         // Determine node state colors
                                         let nodeColorClass = 'border-muted-foreground/30 bg-background'
@@ -1590,19 +1596,25 @@ export default function RunDetailPage() {
                                             nodeColorClass = 'border-primary bg-primary'
                                             if (isCurrent) ringClass = 'ring-4 ring-primary/20'
                                         }
+                                        if (isCurrentFailureAnchor) {
+                                            nodeColorClass = 'border-destructive bg-destructive'
+                                            ringClass = 'ring-4 ring-destructive/20'
+                                        }
 
                                         const time = getTime(step)
 
                                         return (
-                                            <div key={step} className="flex flex-col items-center w-[120px] relative group">
+                                            <div key={step} className="flex flex-col items-center w-[120px] relative group" role="listitem">
                                                 {/* Node */}
                                                 <div
                                                     className={`w-3 h-3 rounded-full border-2 z-20 transition-all duration-300 ${nodeColorClass} ${ringClass}`}
+                                                    aria-current={isCurrent ? 'step' : undefined}
                                                 />
 
                                                 {/* Label */}
                                                 <div className={`mt-3 text-[13px] font-medium tempo-mono transition-colors duration-300 ${isReached ? 'text-foreground' : 'text-muted-foreground'}`}>
                                                     {labels[step]}
+                                                    {isCurrent ? <span className="sr-only"> current stage</span> : null}
                                                 </div>
 
                                                 {/* Time */}
