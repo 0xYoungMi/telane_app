@@ -37,6 +37,27 @@ export interface Run {
     updatedAt: string
 }
 
+export interface ListRun {
+    id: string
+    runIndex: number
+    orgId: string
+    period: string
+    purpose: PayrollRunPurpose
+
+
+
+    tokenSymbol: string
+    tokenAddress: string
+    tokenDecimals: number
+
+    status: PayrollRunStatus
+    itemCount: number
+    totalAmount: string
+
+    createdAt: string
+    updatedAt: string
+}
+
 export interface RunTransactionSnapshot {
     txSequence: number
     txHash: string | null
@@ -143,12 +164,11 @@ export interface SubmitTxsPayload {
 }
 
 export interface ListRunsResponse {
-    runs: Run[]
+    runs: ListRun[]
     limit: number
-    offset?: number
+    offset: number
     hasMore: boolean
-    cursorCreatedAt?: string
-    cursorId?: string
+    total: number
 }
 
 export enum PayrollRunPurpose {
@@ -176,12 +196,23 @@ export enum PayrollRunStatus {
 //     })
 // }
 
-export async function listRuns(orgId: string): Promise<ListRunsResponse> {
+export async function listRuns(
+    orgId: string,
+    params: {
+        limit?: number
+        offset?: number
+    } = {},
+): Promise<ListRunsResponse> {
+    const { limit, offset } = params
     return requestOnce(
-        `listRuns:${orgId}`,
+        `listRuns:${orgId}:${limit ?? 50}:${offset ?? 0}`,
         () =>
             apiClient.get<ListRunsResponse>('/runs', {
-                params: { orgId }
+                params: {
+                    orgId,
+                    limit,
+                    offset,
+                }
             }),
     )
 }

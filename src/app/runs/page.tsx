@@ -6,29 +6,39 @@ import { Layout } from "@/components/layout/layout"
 import { Button } from "@/components/ui/button"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Skeleton } from "@/components/ui/skeleton"
-import { listRuns, Run, ListRunsResponse } from "@/lib/api/runs"
+import { PaginationSimple } from "@/components/ui/pagination-simple"
+import { listRuns, Run, ListRunsResponse, ListRun } from "@/lib/api/runs"
 import { useAuth } from "@/components/auth/auth-provider"
 import { useOrgStore } from "@/stores/use-org-store"
 import dayjs from "dayjs"
 import { formatUnits } from "viem"
 import { CreateRunModal } from "@/components/runs/create-run-modal"
 
+const RUNS_PER_PAGE = 10
+
 export default function RunsPage() {
     const router = useRouter()
     const { user } = useAuth()
     const userId = user?.id ?? null
     const { currentOrgId, organizations } = useOrgStore()
-    const [runs, setRuns] = useState<Run[]>([])
+    const [runs, setRuns] = useState<ListRun[]>([])
     const [loading, setLoading] = useState(true)
     const [isCreateDialogOpen, setIsCreateDialogOpen] = useState(false)
+    const [currentPage, setCurrentPage] = useState(1)
+    const [totalRuns, setTotalRuns] = useState(0)
     const currentOrgRole = (organizations ?? []).find((org) => org.id === currentOrgId)?.role
     const canDraftRun = currentOrgRole === "owner" || currentOrgRole === "member"
-    const sortRunsByIndexDesc = (rows: Run[]) => [...rows].sort((a, b) => b.runIndex - a.runIndex)
+    const sortRunsByIndexDesc = (rows: ListRun[]) => [...rows].sort((a, b) => b.runIndex - a.runIndex)
+
+    useEffect(() => {
+        setCurrentPage(1)
+    }, [currentOrgId])
 
     // Effect B: Only handle data loading based on currentOrgId
     useEffect(() => {
         if (!userId || !currentOrgId) {
             setRuns([])
+            setTotalRuns(0)
             setLoading(false)
             return
         }
@@ -38,16 +48,28 @@ export default function RunsPage() {
 
         const loadRuns = async () => {
             try {
-                const runsData: ListRunsResponse = await listRuns(currentOrgId)
+                const offset = (currentPage - 1) * RUNS_PER_PAGE
+                const runsData: ListRunsResponse = await listRuns(currentOrgId, {
+                    limit: RUNS_PER_PAGE,
+                    offset,
+                })
                 if (cancelled) return
+                const totalPages = Math.max(1, Math.ceil((runsData.total || 0) / RUNS_PER_PAGE))
+                if (runsData.total > 0 && currentPage > totalPages) {
+                    setCurrentPage(totalPages)
+                    return
+                }
                 const sorted = sortRunsByIndexDesc(runsData.runs)
                 console.debug("[RunsPage][debug][sorted-runs]", sorted.map((run) => ({
                     id: run.id,
                     runIndex: run.runIndex,
                 })))
                 setRuns(sorted)
+                setTotalRuns(runsData.total)
             } catch (error) {
                 console.error('Failed to load runs:', error)
+                setRuns([])
+                setTotalRuns(0)
             } finally {
                 if (cancelled) return
                 setLoading(false)
@@ -59,22 +81,31 @@ export default function RunsPage() {
         return () => {
             cancelled = true
         }
-    }, [currentOrgId, userId])
+    }, [currentOrgId, currentPage, userId])
 
     const handleRunCreated = async () => {
         if (!currentOrgId) return
         try {
-            const runsData: ListRunsResponse = await listRuns(currentOrgId)
+            const targetPage = 1
+            const runsData: ListRunsResponse = await listRuns(currentOrgId, {
+                limit: RUNS_PER_PAGE,
+                offset: 0,
+            })
             const sorted = sortRunsByIndexDesc(runsData.runs)
             console.debug("[RunsPage][debug][sorted-runs]", sorted.map((run) => ({
                 id: run.id,
                 runIndex: run.runIndex,
             })))
             setRuns(sorted)
+            setTotalRuns(runsData.total)
+            setCurrentPage(targetPage)
         } catch (error) {
             console.error('Failed to reload runs:', error)
         }
     }
+
+    const totalPages = Math.max(1, Math.ceil(totalRuns / RUNS_PER_PAGE))
+    const shouldShowPagination = Boolean(currentOrgId) && totalPages > 1
 
     return (
         <Layout>
@@ -120,7 +151,7 @@ export default function RunsPage() {
                             </TableHeader>
                             <TableBody className="[&_tr]:border-none">
                                 {loading ? (
-                                    Array.from({ length: 5 }).map((_, index) => {
+                                    Array.from({ length: 10 }).map((_, index) => {
                                         const isFirstRow = index === 0
                                         const skeletonBorderClass = isFirstRow ? "border-t border-[var(--tempo-border)]" : ""
                                         return (
@@ -148,7 +179,7 @@ export default function RunsPage() {
                                                         <Skeleton className="h-4 w-[64%] max-w-full ml-auto" />
                                                     </TableCell>
                                                 </TableRow>
-                                                {index < 4 && (
+                                                {index < 9 && (
                                                     <tr>
                                                         <td colSpan={7} className="p-0">
                                                             <div className="tempo-divider-dashed" />
@@ -258,6 +289,24 @@ export default function RunsPage() {
                                 )}
                             </TableBody>
                         </Table>
+                        {shouldShowPagination ? (
+                            <div className="px-4">
+                                <PaginationSimple
+                                    currentPage={currentPage}
+                                    totalPages={totalPages}
+                                    hasNext={currentPage < totalPages}
+                                    hasPrev={currentPage > 1}
+                                    onPageChange={setCurrentPage}
+                                    isLoading={loading}
+                                    rightContent={
+                                        <>
+                                            <span className="text-foreground/90">{totalRuns.toLocaleString()}</span>
+                                            <span className="tempo-muted ml-1">runs</span>
+                                        </>
+                                    }
+                                />
+                            </div>
+                        ) : null}
                     </div>
                 )}
 

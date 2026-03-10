@@ -68,7 +68,7 @@ export default function HomePage() {
             try {
                 const runsData = await listRuns(currentOrgId)
                 console.log('Runs loaded:', runsData)
-                setRunsSafely(runsData.runs)
+                setRunsSafely(runsData.items)
             } catch (error) {
                 console.error('Failed to load runs:', error)
                 setRunsSafely([])
