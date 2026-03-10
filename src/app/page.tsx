@@ -9,8 +9,8 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { CopyButton } from "@/components/common/copy-button"
 
 import { listRuns, ListRun, RunsListSort } from "@/lib/api/runs"
+import { getOrgHistoricalStats, type OrgHistoricalStatsResponse } from "@/lib/api/org"
 import { useOrgStore } from "@/stores/use-org-store"
-import { useBillingStore } from "@/stores/use-billing-store"
 import { formatUnits } from "viem"
 import dayjs from "dayjs"
 
@@ -18,16 +18,17 @@ export default function HomePage() {
     const router = useRouter()
     const [recentRuns, setRecentRuns] = useState<ListRun[]>([])
     const [runsLoading, setRunsLoading] = useState(true)
+    const [historicalStats, setHistoricalStats] = useState<OrgHistoricalStatsResponse>({
+        totalRuns: 0,
+        totalItems: 0,
+        totalAmount: '0',
+        lastActivity: null,
+    })
     const {
         currentOrgId,
         setCurrentOrgId,
         organizations,
     } = useOrgStore()
-    const { billingSnapshot } = useBillingStore()
-
-    useEffect(() => {
-        console.log('billingSnapshot', billingSnapshot)
-    }, [billingSnapshot])
 
 
     // Effect B: Only initialize currentOrgId
@@ -45,41 +46,52 @@ export default function HomePage() {
 
     // Effect C: Load recent runs based on currentOrgId
     useEffect(() => {
-        console.log('Loading runs for org:', currentOrgId)
         let isActive = true
 
-        const setRunsSafely = (runs: ListRun[]) => {
-            setTimeout(() => {
-                if (isActive) {
-                    setRecentRuns(runs)
-                    setRunsLoading(false)
-                }
-            }, 0)
-        }
-
         if (!currentOrgId) {
-            setRunsSafely([])
+            setRecentRuns([])
+            setHistoricalStats({
+                totalRuns: 0,
+                totalItems: 0,
+                totalAmount: '0',
+                lastActivity: null,
+            })
+            setRunsLoading(false)
             return () => {
                 isActive = false
             }
         }
 
-        const loadRuns = async () => {
+        const loadDashboardData = async () => {
             setRunsLoading(true)
             try {
-                const runsData = await listRuns(currentOrgId, {
-                    limit: 5,
-                    sort: RunsListSort.UPDATED_AT_DESC,
-                })
-                console.log('Runs loaded:', runsData)
-                setRunsSafely(runsData.runs)
+                const [runsData, statsData] = await Promise.all([
+                    listRuns(currentOrgId, {
+                        limit: 5,
+                        sort: RunsListSort.UPDATED_AT_DESC,
+                    }),
+                    getOrgHistoricalStats(currentOrgId),
+                ])
+                if (!isActive) return
+                setRecentRuns(runsData.runs)
+                setHistoricalStats(statsData)
             } catch (error) {
                 console.error('Failed to load runs:', error)
-                setRunsSafely([])
+                if (!isActive) return
+                setRecentRuns([])
+                setHistoricalStats({
+                    totalRuns: 0,
+                    totalItems: 0,
+                    totalAmount: '0',
+                    lastActivity: null,
+                })
+            } finally {
+                if (!isActive) return
+                setRunsLoading(false)
             }
         }
 
-        loadRuns()
+        loadDashboardData()
 
         return () => {
             isActive = false
@@ -87,6 +99,16 @@ export default function HomePage() {
     }, [currentOrgId])
 
     const isEntryLoading = runsLoading
+    const totalAmountDisplay = (() => {
+        const parsed = Number(historicalStats.totalAmount)
+        if (Number.isFinite(parsed)) {
+            return `$${parsed.toLocaleString(undefined, { maximumFractionDigits: 2 })}`
+        }
+        return `$${historicalStats.totalAmount}`
+    })()
+    const lastActivityDisplay = historicalStats.lastActivity
+        ? dayjs(historicalStats.lastActivity).format('YYYY/MM/DD HH:mm')
+        : 'Never'
 
     if (isEntryLoading) {
         return (
@@ -106,11 +128,11 @@ export default function HomePage() {
                     </div>
 
                     {/* Summary Metrics Skeleton */}
-                    <div className="h-10 grid grid-cols-4 gap-10 px-4 bg-background tempo-t-border items-center rounded-t-xl">
+                    <div className="min-h-[72px] grid grid-cols-4 gap-6 px-4 bg-background tempo-t-border rounded-t-xl py-3">
                         {[...Array(4)].map((_, i) => (
-                            <div key={i} className="bg-background flex items-center justify-between">
+                            <div key={i} className="bg-background flex flex-col justify-between">
                                 <Skeleton className="h-3 w-20" />
-                                <Skeleton className="h-3 w-10" />
+                                <Skeleton className={i === 0 || i === 2 ? "h-6 w-16" : "h-4 w-14"} />
                             </div>
                         ))}
                     </div>
@@ -212,22 +234,26 @@ export default function HomePage() {
 
 
                 {/* Summary Metrics */}
-                <div className="h-10 grid grid-cols-4 gap-6 px-4 bg-background tempo-t-border items-center rounded-t-xl">
-                    <div className="bg-background flex items-center justify-between">
+                <div className="min-h-[72px] grid grid-cols-4 gap-6 px-4 bg-background tempo-t-border rounded-t-xl py-3">
+                    <div className="bg-background flex flex-col justify-between">
                         <div className="tempo-text-field-label">Total Runs</div>
-                        <div className="text-[13px] font-medium tempo-numeric">0</div>
+                        <div className="text-[22px] leading-none font-medium tempo-numeric">
+                            {historicalStats.totalRuns.toLocaleString()}
+                        </div>
                     </div>
-                    <div className="bg-background flex items-center justify-between">
+                    <div className="bg-background flex flex-col justify-between">
                         <div className="tempo-text-field-label">Total Items</div>
-                        <div className="text-[13px] font-medium tempo-numeric">0</div>
+                        <div className="text-[15px] leading-none font-medium tempo-numeric tempo-muted">
+                            {historicalStats.totalItems.toLocaleString()}
+                        </div>
                     </div>
-                    <div className="bg-background flex items-center justify-between">
+                    <div className="bg-background flex flex-col justify-between">
                         <div className="tempo-text-field-label">Total Amount</div>
-                        <div className="text-[13px] font-medium tempo-numeric">$0</div>
+                        <div className="text-[22px] leading-none font-medium tempo-numeric">{totalAmountDisplay}</div>
                     </div>
-                    <div className="bg-background flex items-center justify-between">
+                    <div className="bg-background flex flex-col justify-between">
                         <div className="tempo-text-field-label">Last Activity</div>
-                        <div className="text-[13px] font-medium tempo-numeric tempo-muted">Never</div>
+                        <div className="text-[15px] leading-none font-medium tempo-numeric tempo-muted">{lastActivityDisplay}</div>
                     </div>
                 </div>
 

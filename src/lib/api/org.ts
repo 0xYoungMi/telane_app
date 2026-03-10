@@ -87,7 +87,7 @@ export async function createOrganization(payload: CreateOrganizationPayload): Pr
 }
 
 export async function submitJoinRequest(orgId: string, payload: SubmitJoinRequestPayload): Promise<{ id: string }> {
-    return apiClient.post<{ id: string }>(`/orgs/${orgId}/join-requests`, payload)
+    return apiClient.post<{ id: string }>(`/organizations/${orgId}/join-requests`, payload)
 }
 
 export async function listMyJoinRequests(params?: {
@@ -107,7 +107,7 @@ export async function listMyJoinRequests(params?: {
 }
 
 export async function listOrgJoinRequests(orgId: string): Promise<JoinRequestsPaginatedResponse> {
-    return apiClient.get<JoinRequestsPaginatedResponse>(`/orgs/${orgId}/join-requests`)
+    return apiClient.get<JoinRequestsPaginatedResponse>(`/organizations/${orgId}/join-requests`)
 }
 
 export async function cancelJoinRequest(id: string): Promise<void> {
@@ -176,7 +176,21 @@ export async function hasBoundWallet(
 export async function fetchOrgBillingSnapshot(orgId: string): Promise<BillingSnapshot> {
     return requestOnce(
         `fetchOrgBillingSnapshot:${orgId}`,
-        () => apiClient.get<BillingSnapshot>(`/orgs/${orgId}/billing`)
+        () => apiClient.get<BillingSnapshot>(`/organizations/${orgId}/billing`)
+    )
+}
+
+export interface OrgHistoricalStatsResponse {
+    totalRuns: number
+    totalItems: number
+    totalAmount: string
+    lastActivity: string | null
+}
+
+export async function getOrgHistoricalStats(orgId: string): Promise<OrgHistoricalStatsResponse> {
+    return requestOnce(
+        `getOrgHistoricalStats:${orgId}`,
+        () => apiClient.get<OrgHistoricalStatsResponse>(`/organizations/${orgId}/stats/historical`),
     )
 }
 
