@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Skeleton } from "@/components/ui/skeleton"
 import { PaginationSimple } from "@/components/ui/pagination-simple"
-import { listRuns, Run, ListRunsResponse, ListRun } from "@/lib/api/runs"
+import { listRuns, ListRunsResponse, ListRun } from "@/lib/api/runs"
 import { useAuth } from "@/components/auth/auth-provider"
 import { useOrgStore } from "@/stores/use-org-store"
 import dayjs from "dayjs"
@@ -105,7 +105,7 @@ export default function RunsPage() {
     }
 
     const totalPages = Math.max(1, Math.ceil(totalRuns / RUNS_PER_PAGE))
-    const shouldShowPagination = Boolean(currentOrgId) && totalPages > 1
+    const shouldShowPagination = Boolean(currentOrgId)
 
     return (
         <Layout>
