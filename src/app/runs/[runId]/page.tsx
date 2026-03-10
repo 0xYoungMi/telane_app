@@ -133,7 +133,7 @@ export default function RunDetailPage() {
     }
 
     // Pagination State
-    const ITEMS_PER_PAGE = 50
+    const ITEMS_PER_PAGE = 25
     const [viewModePage, setViewModePage] = useState(1)
     const [viewModeHasMore, setViewModeHasMore] = useState(false)
 
@@ -1002,9 +1002,7 @@ export default function RunDetailPage() {
                             <Table className="border-separate border-spacing-0">
                                 <TableHeader className="[&_tr]:border-none">
                                     <TableRow className="hover:bg-transparent border-none">
-                                        <TableHead className="w-[72px] h-10 tracking-wider text-[13px] tempo-muted tempo-mono whitespace-nowrap bg-background pl-4 border-t border-b border-[var(--tempo-border)] first:rounded-tl-xl">#</TableHead>
-                                        <TableHead className="w-[64px] h-10 tracking-wider text-[13px] tempo-muted tempo-mono whitespace-nowrap bg-background border-t border-b border-[var(--tempo-border)]">Seq</TableHead>
-                                        <TableHead className="w-[1%] h-10 tracking-wider text-[13px] tempo-muted tempo-mono whitespace-nowrap bg-background border-t border-b border-[var(--tempo-border)]">Recipient Address</TableHead>
+                                        <TableHead className="w-[1%] h-10 tracking-wider text-[13px] tempo-muted tempo-mono whitespace-nowrap bg-background pl-4 border-t border-b border-[var(--tempo-border)] first:rounded-tl-xl">Recipient Address</TableHead>
                                         <TableHead className="w-[112px] h-10 tracking-wider text-right text-[13px] tempo-muted tempo-mono whitespace-nowrap bg-background border-t border-b border-[var(--tempo-border)]">Amount</TableHead>
                                         <TableHead className="w-[180px] h-10 tracking-wider text-[13px] tempo-muted tempo-mono whitespace-nowrap bg-background border-t border-b border-[var(--tempo-border)]">Reference</TableHead>
                                         <TableHead className="h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-b border-[var(--tempo-border)]">Note</TableHead>
@@ -1014,13 +1012,7 @@ export default function RunDetailPage() {
                                 <TableBody>
                                     {[...Array(5)].map((_, i) => (
                                         <TableRow key={i} className="h-12 hover:bg-transparent">
-                                            <TableCell className="w-[72px] pl-4 border-b border-[var(--tempo-border)]">
-                                                <Skeleton className="h-3 w-4" />
-                                            </TableCell>
-                                            <TableCell className="w-[64px] border-b border-[var(--tempo-border)]">
-                                                <Skeleton className="h-3 w-4" />
-                                            </TableCell>
-                                            <TableCell className="w-[1%] border-b border-[var(--tempo-border)]">
+                                            <TableCell className="w-[1%] pl-4 border-b border-[var(--tempo-border)]">
                                                 <Skeleton className="h-3 w-[320px]" />
                                             </TableCell>
                                             <TableCell className="w-[112px] border-b border-[var(--tempo-border)] tempo-divider-dashed">
@@ -1683,10 +1675,8 @@ export default function RunDetailPage() {
                     <div className="-mx-4">
                         <Table className="border-separate border-spacing-0">
                             <TableHeader className="[&_tr]:border-none">
-                                <TableRow className="hover:bg-transparent border-none">
-                                    <TableHead className="w-[72px] h-10 tracking-wider text-[13px] tempo-muted tempo-mono whitespace-nowrap bg-background pl-4 border-t border-[var(--tempo-border)] first:rounded-tl-xl">#</TableHead>
-                                    <TableHead className="w-[64px] h-10 tracking-wider text-[13px] tempo-muted tempo-mono whitespace-nowrap bg-background border-t border-[var(--tempo-border)]">Seq</TableHead>
-                                    <TableHead className="w-[1%] h-10 tracking-wider text-[13px] tempo-muted tempo-mono whitespace-nowrap bg-background border-t border-[var(--tempo-border)]">Recipient Address</TableHead>
+                                    <TableRow className="hover:bg-transparent border-none">
+                                    <TableHead className="w-[1%] h-10 tracking-wider text-[13px] tempo-muted tempo-mono whitespace-nowrap bg-background pl-4 border-t border-[var(--tempo-border)] first:rounded-tl-xl">Recipient Address</TableHead>
                                     <TableHead className="w-[112px] h-10 tracking-wider text-right text-[13px] tempo-muted tempo-mono whitespace-nowrap bg-background border-t border-[var(--tempo-border)]">Amount</TableHead>
                                     <TableHead className="w-[180px] h-10 tracking-wider text-[13px] tempo-muted tempo-mono whitespace-nowrap bg-background border-t border-[var(--tempo-border)]">Reference</TableHead>
                                     <TableHead className="h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)]">Note</TableHead>
@@ -1697,7 +1687,7 @@ export default function RunDetailPage() {
                                 {/* Empty State Row */}
                                 {items.length === 0 && (
                                     <TableRow className="h-12 hover:bg-transparent ">
-                                        <TableCell colSpan={7} className="text-[13px] pl-4 text-muted-foreground border-t border-[var(--tempo-border)] first:rounded-tl-xl last:rounded-tr-xl">
+                                        <TableCell colSpan={5} className="text-[13px] pl-4 text-muted-foreground border-t border-[var(--tempo-border)] first:rounded-tl-xl last:rounded-tr-xl">
                                             No recipients yet. Import a CSV or add recipients manually.
                                         </TableCell>
                                     </TableRow>
@@ -1706,13 +1696,7 @@ export default function RunDetailPage() {
                                 {/* Existing items */}
                                 {items.map((item, index) => (
                                     <TableRow key={item.id} className="h-12 hover:bg-muted/50">
-                                        <TableCell className={`w-[72px] font-mono text-muted-foreground text-[13px] pl-4 ${index === 0 ? "border-t border-b first:rounded-tl-xl" : "border-b"} border-[var(--tempo-border)] tempo-divider-dashed`}>
-                                            <span className="inline-block whitespace-nowrap">{item.itemIndex}</span>
-                                        </TableCell>
-                                        <TableCell className={`w-[64px] font-mono text-muted-foreground text-[13px] ${index === 0 ? "border-t border-b" : "border-b"} border-[var(--tempo-border)] tempo-divider-dashed`}>
-                                            <span className="inline-block whitespace-nowrap">{item.txSequence}</span>
-                                        </TableCell>
-                                        <TableCell className={`w-[1%] whitespace-nowrap ${index === 0 ? "border-t border-b" : "border-b"} border-[var(--tempo-border)] tempo-divider-dashed`}>
+                                        <TableCell className={`w-[1%] whitespace-nowrap pl-4 ${index === 0 ? "border-t border-b first:rounded-tl-xl" : "border-b"} border-[var(--tempo-border)] tempo-divider-dashed`}>
                                             <div className="inline-flex items-center gap-2 text-[13px] font-mono text-foreground/80">
                                                 <span className="whitespace-nowrap">
                                                     {formatAddressFull(item.payeeAddress)}
@@ -1724,6 +1708,18 @@ export default function RunDetailPage() {
                                                     title="Copy recipient address"
                                                     ariaLabel="Copy recipient address"
                                                 />
+                                                <span className="ml-2 inline-flex items-center gap-1">
+                                                    <span className="inline-flex items-center rounded-full border border-[var(--tempo-border)] px-1 py-[1px] text-[9px] leading-none tracking-wide tempo-mono text-muted-foreground/80 uppercase">
+                                                        Seq {item.txSequence}
+                                                    </span>
+                                                    <span className={`inline-flex items-center rounded-full border px-1 py-[1px] text-[9px] leading-none tracking-wide tempo-mono uppercase ${
+                                                        item.status === 'settled'
+                                                            ? 'border-[var(--tempo-green)]/30 text-[var(--tempo-green)]/80'
+                                                            : 'border-[var(--tempo-border)] text-muted-foreground/80'
+                                                    }`}>
+                                                        {item.status}
+                                                    </span>
+                                                </span>
                                             </div>
                                         </TableCell>
                                         <TableCell className={`font-mono w-[112px] whitespace-nowrap text-right tempo-numeric text-[13px] text-foreground ${index === 0 ? "border-t border-b" : "border-b"} border-[var(--tempo-border)] tempo-divider-dashed`}>

@@ -95,7 +95,7 @@ export interface Item {
     reference: string
     memo?: string
     note?: string
-    status: string
+    status: 'draft' | 'settled'
     createdAt: string
     updatedAt: string
 }
