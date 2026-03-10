@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Skeleton } from "@/components/ui/skeleton"
 import { PaginationSimple } from "@/components/ui/pagination-simple"
-import { listRuns, ListRunsResponse, ListRun } from "@/lib/api/runs"
+import { listRuns, ListRunsResponse, ListRun, RunsListSort } from "@/lib/api/runs"
 import { useAuth } from "@/components/auth/auth-provider"
 import { useOrgStore } from "@/stores/use-org-store"
 import dayjs from "dayjs"
@@ -28,8 +28,6 @@ export default function RunsPage() {
     const [totalRuns, setTotalRuns] = useState(0)
     const currentOrgRole = (organizations ?? []).find((org) => org.id === currentOrgId)?.role
     const canDraftRun = currentOrgRole === "owner" || currentOrgRole === "member"
-    const sortRunsByIndexDesc = (rows: ListRun[]) => [...rows].sort((a, b) => b.runIndex - a.runIndex)
-
     useEffect(() => {
         setCurrentPage(1)
     }, [currentOrgId])
@@ -52,6 +50,7 @@ export default function RunsPage() {
                 const runsData: ListRunsResponse = await listRuns(currentOrgId, {
                     limit: RUNS_PER_PAGE,
                     offset,
+                    sort: RunsListSort.RUN_INDEX_DESC,
                 })
                 if (cancelled) return
                 const totalPages = Math.max(1, Math.ceil((runsData.total || 0) / RUNS_PER_PAGE))
@@ -59,12 +58,8 @@ export default function RunsPage() {
                     setCurrentPage(totalPages)
                     return
                 }
-                const sorted = sortRunsByIndexDesc(runsData.runs)
-                console.debug("[RunsPage][debug][sorted-runs]", sorted.map((run) => ({
-                    id: run.id,
-                    runIndex: run.runIndex,
-                })))
-                setRuns(sorted)
+
+                setRuns(runsData.runs)
                 setTotalRuns(runsData.total)
             } catch (error) {
                 console.error('Failed to load runs:', error)
@@ -90,13 +85,9 @@ export default function RunsPage() {
             const runsData: ListRunsResponse = await listRuns(currentOrgId, {
                 limit: RUNS_PER_PAGE,
                 offset: 0,
+                sort: RunsListSort.RUN_INDEX_DESC,
             })
-            const sorted = sortRunsByIndexDesc(runsData.runs)
-            console.debug("[RunsPage][debug][sorted-runs]", sorted.map((run) => ({
-                id: run.id,
-                runIndex: run.runIndex,
-            })))
-            setRuns(sorted)
+            setRuns(runsData.runs)
             setTotalRuns(runsData.total)
             setCurrentPage(targetPage)
         } catch (error) {
@@ -268,7 +259,7 @@ export default function RunsPage() {
                                                     </TableCell>
                                                     <TableCell className={`w-[14%] px-4 text-[13px] tempo-numeric tempo-muted text-right ${borderClass}`}>
                                                         {`${formatUnits(BigInt(run.totalAmount ?? 0), run.tokenDecimals)}`}
-                                                    </TableCell> 
+                                                    </TableCell>
                                                     <TableCell className={`w-[10%] px-4 text-[13px] tempo-numeric tempo-muted text-right ${borderClass} whitespace-nowrap`}>
                                                         {run.itemCount ?? 0}
                                                     </TableCell>

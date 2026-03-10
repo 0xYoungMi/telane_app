@@ -171,6 +171,11 @@ export interface ListRunsResponse {
     total: number
 }
 
+export enum RunsListSort {
+    RUN_INDEX_DESC = 'run_index_desc',
+    UPDATED_AT_DESC = 'updated_at_desc',
+}
+
 export enum PayrollRunPurpose {
     SALARY = 'salary',
     BONUS = 'bonus',
@@ -201,17 +206,19 @@ export async function listRuns(
     params: {
         limit?: number
         offset?: number
+        sort?: RunsListSort
     } = {},
 ): Promise<ListRunsResponse> {
-    const { limit, offset } = params
+    const { limit, offset, sort } = params
     return requestOnce(
-        `listRuns:${orgId}:${limit ?? 50}:${offset ?? 0}`,
+        `listRuns:${orgId}:${limit ?? 50}:${offset ?? 0}:${sort ?? ''}`,
         () =>
             apiClient.get<ListRunsResponse>('/runs', {
                 params: {
                     orgId,
                     limit,
                     offset,
+                    sort,
                 }
             }),
     )

@@ -8,14 +8,15 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { CopyButton } from "@/components/common/copy-button"
 
-import { listRuns, Run, PayrollRunStatus } from "@/lib/api/runs"
+import { listRuns, ListRun, RunsListSort } from "@/lib/api/runs"
 import { useOrgStore } from "@/stores/use-org-store"
 import { useBillingStore } from "@/stores/use-billing-store"
 import { formatUnits } from "viem"
+import dayjs from "dayjs"
 
 export default function HomePage() {
     const router = useRouter()
-    const [recentRuns, setRecentRuns] = useState<Run[]>([])
+    const [recentRuns, setRecentRuns] = useState<ListRun[]>([])
     const [runsLoading, setRunsLoading] = useState(true)
     const {
         currentOrgId,
@@ -47,7 +48,7 @@ export default function HomePage() {
         console.log('Loading runs for org:', currentOrgId)
         let isActive = true
 
-        const setRunsSafely = (runs: Run[]) => {
+        const setRunsSafely = (runs: ListRun[]) => {
             setTimeout(() => {
                 if (isActive) {
                     setRecentRuns(runs)
@@ -66,9 +67,12 @@ export default function HomePage() {
         const loadRuns = async () => {
             setRunsLoading(true)
             try {
-                const runsData = await listRuns(currentOrgId)
+                const runsData = await listRuns(currentOrgId, {
+                    limit: 5,
+                    sort: RunsListSort.UPDATED_AT_DESC,
+                })
                 console.log('Runs loaded:', runsData)
-                setRunsSafely(runsData.items)
+                setRunsSafely(runsData.runs)
             } catch (error) {
                 console.error('Failed to load runs:', error)
                 setRunsSafely([])
@@ -119,38 +123,38 @@ export default function HomePage() {
                         </div>
 
                         {/* Table Block */}
-                        <Table className="border-separate border-spacing-0 text-sm">
+                        <Table className="table-fixed border-separate border-spacing-0 text-sm">
                             <TableHeader className="[&_tr]:border-none">
                                 <TableRow className="hover:bg-transparent border-none rounded-t-xl">
-                                    <TableHead className="px-4 h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)] first:rounded-tl-xl last:rounded-tr-xl">Period</TableHead>
-                                    <TableHead className="px-4 h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)]">Status</TableHead>
-                                    <TableHead className="px-4 h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)]">Total Items</TableHead>
-                                    <TableHead className="px-4 h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)]">Total Amount</TableHead>
-                                    <TableHead className="px-4 h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)] first:rounded-tl-xl last:rounded-tr-xl">Last Updated</TableHead>
+                                    <TableHead className="w-[24%] px-4 h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)] first:rounded-tl-xl whitespace-nowrap">Period</TableHead>
+                                    <TableHead className="w-[18%] px-4 h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)] whitespace-nowrap">Status</TableHead>
+                                    <TableHead className="w-[20%] px-4 h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)] whitespace-nowrap text-right">Amount</TableHead>
+                                    <TableHead className="w-[14%] px-4 h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)] whitespace-nowrap text-right">Recipients</TableHead>
+                                    <TableHead className="w-[24%] px-4 h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)] last:rounded-tr-xl whitespace-nowrap text-right">Last Updated</TableHead>
                                 </TableRow>
                             </TableHeader>
                             <TableBody className="[&_tr]:border-none">
                                 {[...Array(5)].map((_, i) => {
                                     const isFirstRow = i === 0
-                                    const borderClass = isFirstRow ? "border-t border-[var(--tempo-border)]" : ""
+                                    const skeletonBorderClass = isFirstRow ? "border-t border-[var(--tempo-border)]" : ""
 
                                     return (
                                         <React.Fragment key={i}>
                                             <TableRow className={`h-12 hover:bg-transparent border-none ${isFirstRow ? "rounded-t-xl" : ""}`}>
-                                                <TableCell className={`px-4 ${borderClass} ${isFirstRow ? "first:rounded-tl-xl last:rounded-tr-xl" : ""}`}>
-                                                    <Skeleton className="h-4 w-24" />
+                                                <TableCell className={`w-[24%] px-4 ${skeletonBorderClass} ${isFirstRow ? "first:rounded-tl-xl" : ""}`}>
+                                                    <Skeleton className="h-4 w-[70%] max-w-full" />
                                                 </TableCell>
-                                                <TableCell className={`px-4 ${borderClass}`}>
-                                                    <Skeleton className="h-4 w-20" />
+                                                <TableCell className={`w-[18%] px-4 ${skeletonBorderClass}`}>
+                                                    <Skeleton className="h-4 w-[56%] max-w-full" />
                                                 </TableCell>
-                                                <TableCell className={`px-4 ${borderClass}`}>
-                                                    <Skeleton className="h-4 w-8" />
+                                                <TableCell className={`w-[20%] px-4 ${skeletonBorderClass}`}>
+                                                    <Skeleton className="h-4 w-[60%] max-w-full ml-auto" />
                                                 </TableCell>
-                                                <TableCell className={`px-4 ${borderClass}`}>
-                                                    <Skeleton className="h-4 w-16" />
+                                                <TableCell className={`w-[14%] px-4 ${skeletonBorderClass}`}>
+                                                    <Skeleton className="h-4 w-[48%] max-w-full ml-auto" />
                                                 </TableCell>
-                                                <TableCell className={`px-4 ${borderClass} ${isFirstRow ? "first:rounded-tl-xl last:rounded-tr-xl" : ""}`}>
-                                                    <Skeleton className="h-4 w-32" />
+                                                <TableCell className={`w-[24%] px-4 ${skeletonBorderClass} ${isFirstRow ? "last:rounded-tr-xl" : ""}`}>
+                                                    <Skeleton className="h-4 w-[64%] max-w-full ml-auto" />
                                                 </TableCell>
                                             </TableRow>
                                             {i < 4 && (
@@ -235,14 +239,14 @@ export default function HomePage() {
                     </div>
 
                     {/* Table Block */}
-                    <Table className="border-separate border-spacing-0 text-sm">
+                    <Table className="table-fixed border-separate border-spacing-0 text-sm">
                         <TableHeader className="[&_tr]:border-none">
                             <TableRow className="hover:bg-transparent border-none rounded-t-xl">
-                                <TableHead className="px-4 h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)] first:rounded-tl-xl last:rounded-tr-xl">Period</TableHead>
-                                <TableHead className="px-4 h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)]">Status</TableHead>
-                                <TableHead className="px-4 h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)]">Total Items</TableHead>
-                                <TableHead className="px-4 h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)]">Total Amount</TableHead>
-                                <TableHead className="px-4 h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)] first:rounded-tl-xl last:rounded-tr-xl">Last Updated</TableHead>
+                                <TableHead className="w-[24%] px-4 h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)] first:rounded-tl-xl whitespace-nowrap">Period</TableHead>
+                                <TableHead className="w-[18%] px-4 h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)] whitespace-nowrap">Status</TableHead>
+                                <TableHead className="w-[20%] px-4 h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)] whitespace-nowrap text-right">Amount</TableHead>
+                                <TableHead className="w-[14%] px-4 h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)] whitespace-nowrap text-right">Recipients</TableHead>
+                                <TableHead className="w-[24%] px-4 h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)] last:rounded-tr-xl whitespace-nowrap text-right">Last Updated</TableHead>
                             </TableRow>
                         </TableHeader>
                         <TableBody className="[&_tr]:border-none">
@@ -261,6 +265,23 @@ export default function HomePage() {
                                 recentRuns.map((run, index) => {
                                     const isFirstRow = index === 0
                                     const borderClass = isFirstRow ? "border-t border-[var(--tempo-border)]" : ""
+                                    const statusClassName = (() => {
+                                        switch (run.status) {
+                                            case 'executing':
+                                            case 'submitted':
+                                            case 'partial_failed':
+                                                return 'tempo-status-warning'
+                                            case 'settled':
+                                                return 'tempo-status-success'
+                                            case 'failed':
+                                                return 'tempo-status-error'
+                                            case 'ready':
+                                            case 'draft':
+                                            default:
+                                                return 'tempo-status-neutral'
+                                        }
+                                    })()
+                                    const statusLabel = run.status.split('_').join(' ')
 
                                     return (
                                         <React.Fragment key={run.id}>
@@ -268,26 +289,24 @@ export default function HomePage() {
                                                 className={`h-12 hover:bg-muted/80 border-none group cursor-pointer ${isFirstRow ? "rounded-t-xl" : ""}`}
                                                 onClick={() => router.push(`/runs/${run.id}`)}
                                             >
-                                                <TableCell className={`px-4 text-[13px] font-medium tempo-numeric ${borderClass} ${isFirstRow ? "first:rounded-tl-xl last:rounded-tr-xl" : ""}`}>
-                                                    {run.period}
-                                                </TableCell>
-                                                <TableCell className={`px-4 ${borderClass}`}>
-                                                    <span className={`inline-flex items-center text-[10px] font-medium uppercase tracking-wide ${run.status === PayrollRunStatus.SETTLED ? 'tempo-status-success' :
-                                                        run.status === PayrollRunStatus.FAILED ? 'tempo-status-error' :
-                                                            (run.status === PayrollRunStatus.EXECUTING || run.status === PayrollRunStatus.SUBMITTED) ? 'tempo-status-warning' :
-                                                                'tempo-status-neutral'
-                                                        }`}>
-                                                        {run.status}
+                                                <TableCell className={`w-[24%] px-4 text-[13px] font-medium tempo-numeric ${borderClass} ${isFirstRow ? "first:rounded-tl-xl" : ""}`}>
+                                                    <span className="block truncate whitespace-nowrap" title={run.period}>
+                                                        {run.period}
                                                     </span>
                                                 </TableCell>
-                                                <TableCell className={`px-4 tempo-numeric tempo-muted ${borderClass}`}>
-                                                    {run.itemCount ?? 0}
+                                                <TableCell className={`w-[18%] px-4 ${borderClass}`}>
+                                                    <span className={`inline-flex items-center text-[10px] font-medium uppercase tracking-wide whitespace-nowrap ${statusClassName}`}>
+                                                        {statusLabel}
+                                                    </span>
                                                 </TableCell>
-                                                <TableCell className={`px-4 tempo-numeric tempo-muted ${borderClass}`}>
+                                                <TableCell className={`w-[20%] px-4 tempo-numeric tempo-muted text-right ${borderClass}`}>
                                                     {`${formatUnits(BigInt(run.totalAmount ?? 0), run.tokenDecimals)} ${run.tokenSymbol}`}
                                                 </TableCell>
-                                                <TableCell className={`px-4 tempo-numeric text-foreground text-[13px] font-medium ${borderClass} ${isFirstRow ? "first:rounded-tl-xl last:rounded-tr-xl" : ""}`}>
-                                                    {new Date(run.updatedAt).toLocaleDateString()}
+                                                <TableCell className={`w-[14%] px-4 tempo-numeric tempo-muted text-right ${borderClass}`}>
+                                                    {run.itemCount ?? 0}
+                                                </TableCell>
+                                                <TableCell className={`w-[24%] px-4 tempo-numeric text-foreground text-[13px] font-medium text-right whitespace-nowrap ${borderClass} ${isFirstRow ? "last:rounded-tr-xl" : ""}`}>
+                                                    {dayjs(run.updatedAt).format('YYYY/MM/DD HH:mm')}
                                                 </TableCell>
                                             </TableRow>
                                             {index < recentRuns.length - 1 && (
