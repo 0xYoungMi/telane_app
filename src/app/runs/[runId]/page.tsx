@@ -1450,7 +1450,27 @@ export default function RunDetailPage() {
 
                 {/* Timeline */}
                 <div className="-mx-4 py-4 px-4 tempo-t-border rounded-t-xl">
-                    <h2 className="text-[13px] font-semibold text-foreground tempo-mono">Timeline</h2>
+                    <div className="flex items-center justify-between gap-3">
+                        <h2 className="text-[13px] font-semibold text-foreground tempo-mono">Timeline</h2>
+                        {(() => {
+                            if (run.status === PayrollRunStatus.PARTIAL_FAILED) {
+                                return (
+                                    <span className="inline-flex items-center rounded-full border border-destructive/40 px-2 py-0.5 text-[11px] font-medium text-destructive tempo-mono">
+                                        Partial Failed
+                                    </span>
+                                )
+                            }
+                            if (run.status === PayrollRunStatus.FAILED) {
+                                const isTimeoutFailure = runFailureReason === 'executing_timeout'
+                                return (
+                                    <span className="inline-flex items-center rounded-full border border-destructive/40 px-2 py-0.5 text-[11px] font-medium text-destructive tempo-mono">
+                                        {isTimeoutFailure ? 'Timeout' : 'Failed'}
+                                    </span>
+                                )
+                            }
+                            return null
+                        })()}
+                    </div>
                     {isExecutionRefreshing ? (
                         <div className="relative mx-4 mt-8 min-h-[88px]">
                             <div className="flex justify-between">
@@ -1492,21 +1512,23 @@ export default function RunDetailPage() {
                             }
                         })
 
-                        const failedNode = [...orderedTimelineNodes]
-                            .reverse()
-                            .find((node) => (
-                                node.status === PayrollRunStatus.FAILED || node.toStatus === PayrollRunStatus.FAILED
-                            ))
-                        const failedFromStatus = failedNode?.fromStatus ?? null
-                        const failedFromIndex = failedFromStatus ? steps.indexOf(failedFromStatus) : -1
-
-                        const targetStatus = run.status === PayrollRunStatus.FAILED
-                            ? (failedFromStatus ?? PayrollRunStatus.EXECUTING)
-                            : run.status
+                        const timelineAnchorStatus: PayrollRunStatus = (() => {
+                            if (run.status === PayrollRunStatus.SETTLED) return PayrollRunStatus.SETTLED
+                            if (run.status === PayrollRunStatus.SUBMITTED) return PayrollRunStatus.SUBMITTED
+                            if (run.status === PayrollRunStatus.PARTIAL_FAILED) return PayrollRunStatus.SUBMITTED
+                            if (run.status === PayrollRunStatus.FAILED) {
+                                return runFailureReason === 'executing_timeout'
+                                    ? PayrollRunStatus.EXECUTING
+                                    : PayrollRunStatus.SUBMITTED
+                            }
+                            if (run.status === PayrollRunStatus.EXECUTING) return PayrollRunStatus.EXECUTING
+                            if (run.status === PayrollRunStatus.READY) return PayrollRunStatus.READY
+                            return PayrollRunStatus.DRAFT
+                        })()
 
                         const targetEventIndex = (() => {
                             for (let i = statusEvents.length - 1; i >= 0; i -= 1) {
-                                if (statusEvents[i]?.status === targetStatus) {
+                                if (statusEvents[i]?.status === timelineAnchorStatus) {
                                     return i
                                 }
                             }
@@ -1535,11 +1557,7 @@ export default function RunDetailPage() {
 
                         const getTime = (status: PayrollRunStatus) => stepTimes[status]
 
-                        const currentIndex = steps.indexOf(run.status)
-
-                        const progressIndex = run.status === PayrollRunStatus.FAILED
-                            ? (failedFromIndex !== -1 ? failedFromIndex : steps.indexOf(PayrollRunStatus.EXECUTING))
-                            : currentIndex
+                        const progressIndex = steps.indexOf(timelineAnchorStatus)
 
                         // Calculate progress percentage for the line width
                         const totalSegments = steps.length - 1
@@ -1551,7 +1569,7 @@ export default function RunDetailPage() {
                                 <div className="absolute top-[5px] left-[60px] right-[60px] h-0.5 z-0" aria-hidden="true">
                                     <div className="absolute top-0 bottom-0 bg-muted w-full" />
                                     <div
-                                        className={`absolute top-0 bottom-0 transition-all duration-500 ${run.status === PayrollRunStatus.FAILED ? 'bg-destructive/50' : 'bg-primary'}`}
+                                        className="absolute top-0 bottom-0 transition-all duration-500 bg-primary"
                                         style={{
                                             width: `${progressPercent}%`
                                         }}
@@ -1563,18 +1581,12 @@ export default function RunDetailPage() {
                                     {steps.map((step, index) => {
                                         const isReached = index <= progressIndex
                                         const isCurrent = index === progressIndex
-                                        const isFailedExecution = run.status === PayrollRunStatus.FAILED
-                                            && failedFromStatus === PayrollRunStatus.EXECUTING
-                                            && step === PayrollRunStatus.EXECUTING
 
                                         // Determine node state colors
                                         let nodeColorClass = 'border-muted-foreground/30 bg-background'
                                         let ringClass = ''
 
-                                        if (isFailedExecution) {
-                                            nodeColorClass = 'border-destructive bg-destructive'
-                                            if (isCurrent) ringClass = 'ring-4 ring-destructive/20'
-                                        } else if (isReached) {
+                                        if (isReached) {
                                             nodeColorClass = 'border-primary bg-primary'
                                             if (isCurrent) ringClass = 'ring-4 ring-primary/20'
                                         }
@@ -1589,7 +1601,7 @@ export default function RunDetailPage() {
                                                 />
 
                                                 {/* Label */}
-                                                <div className={`mt-3 text-[13px] font-medium tempo-mono transition-colors duration-300 ${isReached ? (isFailedExecution ? 'text-destructive' : 'text-foreground') : 'text-muted-foreground'}`}>
+                                                <div className={`mt-3 text-[13px] font-medium tempo-mono transition-colors duration-300 ${isReached ? 'text-foreground' : 'text-muted-foreground'}`}>
                                                     {labels[step]}
                                                 </div>
 
