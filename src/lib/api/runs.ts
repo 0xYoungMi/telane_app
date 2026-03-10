@@ -18,18 +18,20 @@ export interface Run {
     metadata: Record<string, unknown>
 
     chainId: number
-    walletAddress?: string | null
-    feeTokenAddress?: string | null
+    walletAddress: string | null
+    feeTokenAddress: string | null
     tokenSymbol: string
     tokenAddress: string
     tokenDecimals: number
 
     status: PayrollRunStatus
-    itemCount?: number
-    totalAmount?: string
-    lastTxSequence?: number | null
-    allTxCount?: number | null
-    transactionSnapshots?: RunTransactionSnapshot[]
+    itemCount: number
+    totalAmount: string
+    lastTxSequence: number | null
+    allTxCount: number
+    hasTimeoutRetry: boolean
+    transactionSnapshots: RunTransactionSnapshot[]
+    timelineNodes: RunTimelineNode[]
 
     createdAt: string
     updatedAt: string
@@ -40,6 +42,14 @@ export interface RunTransactionSnapshot {
     txHash: string | null
     status: 'submitted' | 'confirmed' | 'failed' | null
     latestScheduledTxRequestStatus: 'pending' | 'submitted' | 'failed' | null
+}
+
+export interface RunTimelineNode {
+    status: PayrollRunStatus
+    at: string
+    fromStatus: PayrollRunStatus | null
+    toStatus: PayrollRunStatus | null
+    failureReason: string | null
 }
 
 export interface SupportedToken {
@@ -141,24 +151,6 @@ export interface ListRunsResponse {
     cursorId?: string
 }
 
-export interface RunTimelineLog {
-    at: string
-    type: string
-    fromStatus?: PayrollRunStatus
-    toStatus?: PayrollRunStatus
-    actorType: 'system' | 'user'
-    actorId?: string
-    metadata?: Record<string, unknown>
-}
-
-export interface TimelinePaginatedResponse {
-    logs: RunTimelineLog[]
-    limit: number
-    hasMore: boolean
-    nextCursorCreatedAt?: string
-    nextCursorId?: string
-}
-
 export enum PayrollRunPurpose {
     SALARY = 'salary',
     BONUS = 'bonus',
@@ -253,13 +245,6 @@ export async function getRun(runId: string): Promise<Run> {
     return requestOnce(
         `getRun:${runId}`,
         () => apiClient.get<Run>(`/runs/${runId}`),
-    )
-}
-
-export async function getRunTimeline(runId: string): Promise<TimelinePaginatedResponse> {
-    return requestOnce(
-        `getRunTimeline:${runId}`,
-        () => apiClient.get<TimelinePaginatedResponse>(`/runs/${runId}/timeline`),
     )
 }
 

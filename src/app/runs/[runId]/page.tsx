@@ -10,7 +10,6 @@ import { ExecuteResumeModal } from "@/components/execute/execute-resume-modal"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import {
     getRun,
-    getRunTimeline,
     listItems,
     fetchAllItems,
     createItem,
@@ -29,7 +28,7 @@ import {
 import type {
     Run,
     Item,
-    RunTimelineLog,
+    RunTimelineNode,
 } from "@/lib/api/runs"
 import { useAuth } from "@/components/auth/auth-provider"
 import { useOrgStore } from "@/stores/use-org-store"
@@ -66,7 +65,6 @@ export default function RunDetailPage() {
     useAuth()
     const [run, setRun] = useState<Run | null>(null)
     const [items, setItems] = useState<Item[]>([])
-    const [timelineLogs, setTimelineLogs] = useState<RunTimelineLog[]>([])
     const [loading, setLoading] = useState(true)
     const [isItemsLoading, setIsItemsLoading] = useState(false)
 
@@ -147,7 +145,10 @@ export default function RunDetailPage() {
         || run?.status === PayrollRunStatus.SUBMITTED
         || run?.status === PayrollRunStatus.PARTIAL_FAILED
         || run?.status === PayrollRunStatus.FAILED
-    const hasEverSubmitted = timelineLogs.some((log) => log.toStatus === PayrollRunStatus.SUBMITTED)
+    const timelineNodes = run?.timelineNodes ?? []
+    const hasEverSubmitted = timelineNodes.some((node) => (
+        node.status === PayrollRunStatus.SUBMITTED || node.toStatus === PayrollRunStatus.SUBMITTED
+    ))
     const hasAnyChainTx = (run?.transactionSnapshots ?? []).some((snapshot) => (
         snapshot.txHash !== null || snapshot.status !== null
     ))
@@ -181,26 +182,18 @@ export default function RunDetailPage() {
 
         return true
     })()
-    const hasTimeoutRetryLog = timelineLogs.some((log) => {
-        if (typeof log.type === 'string' && log.type.toLowerCase() === 'timeout_retry') {
-            return true
-        }
-        const source = (log.metadata as Record<string, unknown> | undefined)?.source
-        return typeof source === 'string' && source.toLowerCase() === 'timeout_retry'
-    })
+    const hasTimeoutRetryLog = run?.hasTimeoutRetry === true
     const runFailureReason = (() => {
         const metadata = (run?.metadata ?? {}) as Record<string, unknown>
-        const failedLog = [...timelineLogs]
+        const failedNode = [...timelineNodes]
             .reverse()
-            .find((log) => log.toStatus === PayrollRunStatus.FAILED)
-        const failedLogMetadata = (failedLog?.metadata ?? {}) as Record<string, unknown>
+            .find((node) => node.status === PayrollRunStatus.FAILED || node.toStatus === PayrollRunStatus.FAILED)
         const candidates: unknown[] = [
             (run as (Run & { failureReason?: unknown }) | null)?.failureReason,
             metadata.failureReason,
             metadata.executionFailureReason,
             metadata.executeFailureReason,
-            failedLogMetadata.failureReason,
-            failedLogMetadata.reason,
+            failedNode?.failureReason,
         ]
         const matched = candidates.find((value) => typeof value === 'string' && value.length > 0)
         return typeof matched === 'string' ? matched : null
@@ -420,21 +413,18 @@ export default function RunDetailPage() {
 
         const loadData = async () => {
             try {
-                const [runData, itemsData, timelineData] = await Promise.all([
+                const [runData, itemsData] = await Promise.all([
                     getRun(runId),
                     listItems(runId, { limit: ITEMS_PER_PAGE, offset: 0 }),
-                    getRunTimeline(runId)
                 ])
 
                 setRun(runData)
                 setItems(itemsData.items)
                 setViewModeHasMore(itemsData.hasMore)
-                setTimelineLogs(timelineData.logs)
             } catch (error) {
                 console.error('Failed to load run detail:', error)
                 setRun(null)
                 setItems([])
-                setTimelineLogs([])
             } finally {
                 setLoading(false)
             }
@@ -614,15 +604,13 @@ export default function RunDetailPage() {
         try {
             // Refresh run info and items (keeping current page)
             const offset = (viewModePage - 1) * ITEMS_PER_PAGE
-            const [runData, itemsData, timelineData] = await Promise.all([
+            const [runData, itemsData] = await Promise.all([
                 getRun(runId),
                 listItems(runId, { limit: ITEMS_PER_PAGE, offset }),
-                getRunTimeline(runId)
             ])
             setRun(runData)
             setItems(itemsData.items)
             setViewModeHasMore(itemsData.hasMore)
-            setTimelineLogs(timelineData.logs)
         } catch (error) {
             console.error('Failed to refresh run data:', error)
         }
@@ -633,12 +621,8 @@ export default function RunDetailPage() {
 
         setIsExecutionRefreshing(true)
         try {
-            const [runData, timelineData] = await Promise.all([
-                getRun(runId),
-                getRunTimeline(runId),
-            ])
+            const runData = await getRun(runId)
             setRun(runData)
-            setTimelineLogs(timelineData.logs)
         } catch (error) {
             console.error('Failed to refresh execution data:', error)
         } finally {
@@ -1495,26 +1479,25 @@ export default function RunDetailPage() {
                             [PayrollRunStatus.SETTLED]: 'Settled',
                         }
 
-                        const orderedLogs = [...timelineLogs]
-                            .filter((log) => Boolean(log.at))
+                        const orderedTimelineNodes = [...(run.timelineNodes ?? [])]
+                            .filter((node) => Boolean(node.at))
                             .sort((a, b) => new Date(a.at).getTime() - new Date(b.at).getTime())
 
                         const statusSet = new Set(steps)
                         const statusEvents: Array<{ status: PayrollRunStatus; at: string }> = []
 
-                        orderedLogs.forEach((log) => {
-                            if (log.type === 'run_created') {
-                                statusEvents.push({ status: PayrollRunStatus.DRAFT, at: log.at })
-                            }
-                            if (log.toStatus && statusSet.has(log.toStatus)) {
-                                statusEvents.push({ status: log.toStatus, at: log.at })
+                        orderedTimelineNodes.forEach((node: RunTimelineNode) => {
+                            if (statusSet.has(node.status)) {
+                                statusEvents.push({ status: node.status, at: node.at })
                             }
                         })
 
-                        const failedLog = [...orderedLogs]
+                        const failedNode = [...orderedTimelineNodes]
                             .reverse()
-                            .find((log) => log.toStatus === PayrollRunStatus.FAILED)
-                        const failedFromStatus = failedLog?.fromStatus
+                            .find((node) => (
+                                node.status === PayrollRunStatus.FAILED || node.toStatus === PayrollRunStatus.FAILED
+                            ))
+                        const failedFromStatus = failedNode?.fromStatus ?? null
                         const failedFromIndex = failedFromStatus ? steps.indexOf(failedFromStatus) : -1
 
                         const targetStatus = run.status === PayrollRunStatus.FAILED
