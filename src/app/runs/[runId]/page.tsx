@@ -140,11 +140,10 @@ export default function RunDetailPage() {
     // const isPageLocked = isExecuting || isCancelingExecution || executionActionPending
     const isItemsLocked = run?.status !== PayrollRunStatus.DRAFT
     const shouldShowRefresh = run?.status !== PayrollRunStatus.SETTLED
-    const shouldUseExecutionRefresh = run?.status === PayrollRunStatus.READY
-        || run?.status === PayrollRunStatus.EXECUTING
-        || run?.status === PayrollRunStatus.SUBMITTED
+    const shouldUseRunAndItemsRefresh = run?.status === PayrollRunStatus.SUBMITTED
         || run?.status === PayrollRunStatus.PARTIAL_FAILED
         || run?.status === PayrollRunStatus.FAILED
+        || run?.status === PayrollRunStatus.SETTLED
     const timelineNodes = run?.timelineNodes ?? []
     const hasEverSubmitted = timelineNodes.some((node) => (
         node.status === PayrollRunStatus.SUBMITTED || node.toStatus === PayrollRunStatus.SUBMITTED
@@ -653,7 +652,6 @@ export default function RunDetailPage() {
         try {
             const updatedRun = await markRunReady(runId)
             setRun(updatedRun)
-            await refreshRunData()
         } catch (error) {
             console.error('Failed to mark run ready:', error)
         } finally {
@@ -668,7 +666,6 @@ export default function RunDetailPage() {
         try {
             const updatedRun = await cancelRunReady(runId)
             setRun(updatedRun)
-            await refreshRunData()
         } catch (error) {
             console.error('Failed to cancel ready:', error)
             pushToast({
@@ -686,10 +683,10 @@ export default function RunDetailPage() {
 
         setIsRefreshing(true)
         try {
-            if (shouldUseExecutionRefresh) {
-                await refreshRunExecutionData()
-            } else {
+            if (shouldUseRunAndItemsRefresh) {
                 await refreshRunData()
+            } else {
+                await refreshRunExecutionData()
             }
         } finally {
             if (refreshCooldownRef.current) {
@@ -699,7 +696,7 @@ export default function RunDetailPage() {
                 setIsRefreshing(false)
             }, 1200)
         }
-    }, [isRefreshing, refreshRunData, refreshRunExecutionData, shouldUseExecutionRefresh])
+    }, [isRefreshing, refreshRunData, refreshRunExecutionData, shouldUseRunAndItemsRefresh])
 
     useEffect(() => {
         return () => {
@@ -873,7 +870,6 @@ export default function RunDetailPage() {
         try {
             const updatedRun = await cancelExecute(runId)
             setRun(updatedRun)
-            await refreshRunData()
         } catch (error) {
             console.error('Failed to cancel execution:', error)
         } finally {
@@ -888,7 +884,6 @@ export default function RunDetailPage() {
         try {
             const updatedRun = await retryTimeout(runId)
             setRun(updatedRun)
-            await refreshRunExecutionData()
             pushToast({
                 tone: "success",
                 title: "Run restarted",
