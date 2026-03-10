@@ -132,6 +132,15 @@
   }
 }
 
+/* Page-wide fix: prevent horizontal layout shift when Radix Dialog locks body scroll. */
+html body.with-scroll-bars-hidden,
+html body[data-scroll-locked],
+html body.with-scroll-bars-hidden[data-scroll-locked] {
+  margin-right: 0 !important;
+  padding-right: 0 !important;
+  --removed-body-scroll-bar-size: 0px !important;
+}
+
 /* Compact datetime-local styling for run execution sub-options (WebKit/Blink). */
 .tempo-datetime-compact::-webkit-datetime-edit,
 .tempo-datetime-compact::-webkit-date-and-time-value,
