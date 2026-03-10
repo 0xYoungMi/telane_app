@@ -13,6 +13,7 @@ import {
     listItems,
     fetchAllItems,
     createItem,
+    patchItems,
     updateItem,
     deleteItem,
     cancelExecute,
@@ -37,11 +38,12 @@ import { useToastStore } from "@/stores/toast-store"
 import { useSupportedTokensStore } from "@/stores/use-supported-tokens-store"
 import { ImportModal } from "@/components/items/import-modal"
 import { ClearItemsModal } from "@/components/items/clear-items-modal"
+import { RemoveSelectedItemsModal } from "@/components/items/remove-selected-items-modal"
 import { AddRunItemModal, type NewRunItemInput } from "@/components/items/add-run-item-modal"
 import { EditRunItemModal, type EditRunItemInput } from "@/components/items/edit-run-item-modal"
 import { RemoveRunItemModal } from "@/components/items/remove-run-item-modal"
 import { PaginationSimple } from "@/components/ui/pagination-simple"
-import { RefreshCw, Download } from "lucide-react"
+import { RefreshCw, Download, ChevronsUpDown } from "lucide-react"
 import { CopyButton } from "@/components/common/copy-button"
 import { Address, formatUnits, getAddress } from "viem"
 import { useConnection } from "wagmi"
@@ -49,8 +51,12 @@ import { chainLabelById } from "@/constants/chains"
 import { ExportRunStatementModal } from "@/components/runs/export-run-statement-modal"
 import { DeleteRunModal } from "@/components/runs/delete-run-modal"
 import { UpdateRunModal } from "@/components/runs/update-run-modal"
-
-
+import {
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuItem,
+    DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 export default function RunDetailPage() {
     const router = useRouter()
     const params = useParams()
@@ -72,7 +78,11 @@ export default function RunDetailPage() {
     // Import modal state
     const [isImportModalOpen, setIsImportModalOpen] = useState(false)
     const [isClearItemsDialogOpen, setIsClearItemsDialogOpen] = useState(false)
+    const [isRemoveSelectedDialogOpen, setIsRemoveSelectedDialogOpen] = useState(false)
     const [isClearingItems, setIsClearingItems] = useState(false)
+    const [isClearingSelected, setIsClearingSelected] = useState(false)
+    const [isSelectMode, setIsSelectMode] = useState(false)
+    const [selectedItemIds, setSelectedItemIds] = useState<Set<string>>(new Set())
     const [isExecuteWizardOpen, setIsExecuteWizardOpen] = useState(false)
     const [isResumeModalOpen, setIsResumeModalOpen] = useState(false)
     const [isCancelingExecution, setIsCancelingExecution] = useState(false)
@@ -198,7 +208,7 @@ export default function RunDetailPage() {
         return typeof matched === 'string' ? matched : null
     })()
     const isExecutionInProgress = isExecuteWizardOpen || isResumeModalOpen
-    const isItemMutating = isSubmittingAdd || isSubmittingEdit || removingItemId !== null
+    const isItemMutating = isSubmittingAdd || isSubmittingEdit || removingItemId !== null || isClearingSelected
     const executionWalletAddress = ((run?.walletAddress as Address | null) ?? (isConnected && address ? (address as Address) : null))
 
     const canOpenWizard = (run?.itemCount ?? items.length) > 0
@@ -862,6 +872,35 @@ export default function RunDetailPage() {
         }
     }
 
+    const handleClearSelected = async () => {
+        if (!canDraftRun || isItemsLocked || !runId) return
+        const ids = Array.from(selectedItemIds)
+        if (ids.length === 0) return
+
+        setIsClearingSelected(true)
+        try {
+            await patchItems(runId, { delete: ids })
+            setSelectedItemIds(new Set())
+            setIsSelectMode(false)
+            setIsRemoveSelectedDialogOpen(false)
+            await refreshRunAndItemsByPage(viewModePage)
+            pushToast({
+                tone: "success",
+                title: "Items removed",
+                description: `${ids.length} selected item${ids.length > 1 ? "s" : ""} removed.`,
+            })
+        } catch (error) {
+            console.error("Failed to remove selected items:", error)
+            pushToast({
+                tone: "error",
+                title: "Failed to remove selected items",
+                description: getItemMutationErrorMessage(error, "Please retry."),
+            })
+        } finally {
+            setIsClearingSelected(false)
+        }
+    }
+
     const handleCancelExecution = async () => {
         if (!runId) return
         if (!canExecuteRun) return
@@ -876,6 +915,27 @@ export default function RunDetailPage() {
             setIsCancelingExecution(false)
         }
     }
+
+    useEffect(() => {
+        if (!canDraftRun || isItemsLocked) {
+            setIsSelectMode(false)
+            setSelectedItemIds(new Set())
+        }
+    }, [canDraftRun, isItemsLocked])
+
+    useEffect(() => {
+        if (!isSelectMode) return
+        const validIds = new Set(items.map((item) => item.id))
+        setSelectedItemIds((previous) => {
+            const next = new Set<string>()
+            previous.forEach((id) => {
+                if (validIds.has(id)) {
+                    next.add(id)
+                }
+            })
+            return next
+        })
+    }, [isSelectMode, items])
 
     const handleRestartTimeout = async () => {
         if (!runId || !canRestart || isRestartingTimeout) return
@@ -1627,14 +1687,14 @@ export default function RunDetailPage() {
                     <div className="pb-4 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
                         <div>
                             <h2 className="text-[13px] font-semibold text-foreground tempo-mono">Items</h2>
-                            <p className="text-[13px] tempo-muted">
+                            <p className="text-[13px] tempo-muted sm:whitespace-nowrap">
                                 Manage recipient addresses and amounts for this run.
                             </p>
-                            <p className="text-[13px] tempo-muted">
+                            <p className="text-[13px] tempo-muted sm:whitespace-nowrap">
                                 Plan limit: up to {maxItemsPerRunText} items per run.
                             </p>
                         </div>
-                        <div className="flex items-center gap-2">
+                        <div className="w-full flex items-center justify-end gap-2">
                             {canDraftRun && !isItemsLocked && items.length > 0 && (
                                 <ClearItemsModal
                                     isOpen={isClearItemsDialogOpen}
@@ -1642,31 +1702,107 @@ export default function RunDetailPage() {
                                     onConfirm={handleClearItems}
                                     isClearing={isClearingItems}
                                     isExecutionInProgress={isExecutionInProgress}
+                                    showTrigger={false}
+                                />
+                            )}
+                            {canDraftRun && !isItemsLocked && items.length > 0 && (
+                                <RemoveSelectedItemsModal
+                                    isOpen={isRemoveSelectedDialogOpen}
+                                    onOpenChange={setIsRemoveSelectedDialogOpen}
+                                    onConfirm={() => { void handleClearSelected() }}
+                                    isRemoving={isClearingSelected}
+                                    selectedCount={selectedItemIds.size}
+                                    showTrigger={false}
                                 />
                             )}
 
                             {canDraftRun && !isItemsLocked && (
                                 <>
-                                    <Button
-                                        onClick={handleOpenAddItemModal}
-                                        disabled={isExecutionInProgress || isItemMutating || isAddItemModalOpen || isEditItemModalOpen || isRemoveItemModalOpen}
-                                        variant="default"
-                                        size="sm"
-                                        className="tempo-btn-primary cursor-pointer"
-                                    >
-                                        Add Item
-                                    </Button>
-                                    <Button
-                                        onClick={() => setIsImportModalOpen(true)}
-                                        disabled={isFreePlan || isExecutionInProgress || isItemMutating || isAddItemModalOpen || isEditItemModalOpen || isRemoveItemModalOpen}
-                                        title={isFreePlan ? "Import CSV is available on Pro / Unlimited" : undefined}
-                                        variant="outline"
-                                        size="sm"
-                                        className="tempo-btn-secondary cursor-pointer"
-                                    >
+                                    {!isSelectMode && (
+                                        <DropdownMenu>
+                                            <DropdownMenuTrigger asChild>
+                                                <Button
+                                                    variant="ghost"
+                                                    size="sm"
+                                                    className="h-8 px-2 flex items-center gap-2 rounded-sm hover:bg-transparent group cursor-pointer"
+                                                    disabled={isExecutionInProgress || isItemMutating || isAddItemModalOpen || isEditItemModalOpen || isRemoveItemModalOpen}
+                                                >
+                                                    <span className="tempo-text-action">Add</span>
+                                                    <ChevronsUpDown className="h-3 w-3 opacity-30 group-hover:opacity-100 transition-opacity" />
+                                                </Button>
+                                            </DropdownMenuTrigger>
+                                            <DropdownMenuContent align="end" className="w-40 tempo-popover shadow-none rounded-lg p-1">
+                                                <DropdownMenuItem
+                                                    onSelect={(event) => {
+                                                        event.preventDefault()
+                                                        handleOpenAddItemModal()
+                                                    }}
+                                                    disabled={isExecutionInProgress || isItemMutating || isAddItemModalOpen || isEditItemModalOpen || isRemoveItemModalOpen}
+                                                >
+                                                    Add Item
+                                                </DropdownMenuItem>
+                                                <DropdownMenuItem
+                                                    onSelect={(event) => {
+                                                        event.preventDefault()
+                                                        setIsImportModalOpen(true)
+                                                    }}
+                                                    disabled={isFreePlan || isExecutionInProgress || isItemMutating || isAddItemModalOpen || isEditItemModalOpen || isRemoveItemModalOpen}
+                                                    title={isFreePlan ? "Import CSV is available on Pro / Unlimited" : undefined}
+                                                >
+                                                    Import CSV
+                                                </DropdownMenuItem>
+                                            </DropdownMenuContent>
+                                        </DropdownMenu>
+                                    )}
 
-                                        Import CSV
-                                    </Button>
+                                    {items.length > 0 && (
+                                        <Button
+                                            variant="ghost"
+                                            size="sm"
+                                            className="h-8 px-2 rounded-sm hover:bg-transparent cursor-pointer"
+                                            disabled={isExecutionInProgress || isItemMutating || isAddItemModalOpen || isEditItemModalOpen || isRemoveItemModalOpen || isClearingSelected}
+                                            onClick={() => {
+                                                if (isSelectMode) {
+                                                    setIsSelectMode(false)
+                                                    setSelectedItemIds(new Set())
+                                                    return
+                                                }
+                                                setIsSelectMode(true)
+                                                setSelectedItemIds(new Set())
+                                            }}
+                                        >
+                                            <span className="tempo-text-action">
+                                                {isSelectMode ? "Cancel" : "Select"}
+                                            </span>
+                                        </Button>
+                                    )}
+
+                                    {items.length > 0 && (
+                                        <Button
+                                            variant="ghost"
+                                            size="sm"
+                                            className="h-8 pl-2 pr-0 rounded-sm hover:bg-transparent cursor-pointer"
+                                            disabled={
+                                                isExecutionInProgress
+                                                || isItemMutating
+                                                || isAddItemModalOpen
+                                                || isEditItemModalOpen
+                                                || isRemoveItemModalOpen
+                                                || (isSelectMode ? (selectedItemIds.size === 0 || isClearingSelected) : isClearingItems)
+                                            }
+                                            onClick={() => {
+                                                if (isSelectMode) {
+                                                    setIsRemoveSelectedDialogOpen(true)
+                                                    return
+                                                }
+                                                setIsClearItemsDialogOpen(true)
+                                            }}
+                                        >
+                                            <span className="tempo-text-action">
+                                                {isSelectMode ? `Remove (${selectedItemIds.size})` : "Clear"}
+                                            </span>
+                                        </Button>
+                                    )}
                                 </>
                             )}
                         </div>
@@ -1695,7 +1831,7 @@ export default function RunDetailPage() {
 
                                 {/* Existing items */}
                                 {items.map((item, index) => (
-                                    <TableRow key={item.id} className="h-12 hover:bg-muted/50">
+                                    <TableRow key={item.id} className="h-12 hover:bg-muted/50 [&>td]:h-12 [&>td]:py-0 [&>td]:align-middle">
                                         <TableCell className={`w-[1%] whitespace-nowrap pl-4 ${index === 0 ? "border-t border-b first:rounded-tl-xl" : "border-b"} border-[var(--tempo-border)] tempo-divider-dashed`}>
                                             <div className="inline-flex items-center gap-2 text-[13px] font-mono text-foreground/80">
                                                 <span className="whitespace-nowrap">
@@ -1734,8 +1870,30 @@ export default function RunDetailPage() {
                                         <TableCell className={`w-[130px] text-right pr-4 ${index === 0 ? "border-t border-b last:rounded-tr-xl" : "border-b"} border-[var(--tempo-border)]`}>
                                             {!canDraftRun || isItemsLocked ? (
                                                 <span className="text-[12px] tempo-muted">-</span>
+                                            ) : isSelectMode ? (
+                                                <label className="flex h-full items-center justify-end w-full cursor-pointer">
+                                                    <input
+                                                        type="checkbox"
+                                                        className="m-0 h-3.5 w-3.5 rounded-sm border border-[var(--tempo-border)] bg-background text-foreground accent-foreground cursor-pointer"
+                                                        checked={selectedItemIds.has(item.id)}
+                                                        onChange={(event) => {
+                                                            const checked = event.target.checked
+                                                            setSelectedItemIds((previous) => {
+                                                                const next = new Set(previous)
+                                                                if (checked) {
+                                                                    next.add(item.id)
+                                                                } else {
+                                                                    next.delete(item.id)
+                                                                }
+                                                                return next
+                                                            })
+                                                        }}
+                                                        disabled={isClearingSelected}
+                                                        aria-label={`Select item ${item.id}`}
+                                                    />
+                                                </label>
                                             ) : (
-                                                <div className="flex justify-end items-center gap-4">
+                                                <div className="flex h-full justify-end items-center gap-4">
                                                     <Button
                                                         variant="ghost"
                                                         size="sm"

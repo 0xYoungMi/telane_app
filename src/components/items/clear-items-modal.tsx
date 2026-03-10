@@ -17,6 +17,7 @@ interface ClearItemsModalProps {
     onConfirm: () => void
     isClearing: boolean
     isExecutionInProgress: boolean
+    showTrigger?: boolean
 }
 
 export function ClearItemsModal({
@@ -25,22 +26,25 @@ export function ClearItemsModal({
     onConfirm,
     isClearing,
     isExecutionInProgress,
+    showTrigger = true,
 }: ClearItemsModalProps) {
     return (
         <Dialog
             open={isOpen}
             onOpenChange={onOpenChange}
         >
-            <Button
-                onClick={() => onOpenChange(true)}
-                variant="ghost"
-                size="sm"
-                disabled={isClearing || isExecutionInProgress}
-                className="text-muted-foreground hover:text-destructive cursor-pointer"
-            >
-                <Eraser className="w-4 h-4 mr-2" />
-                Clear Items
-            </Button>
+            {showTrigger && (
+                <Button
+                    onClick={() => onOpenChange(true)}
+                    variant="ghost"
+                    size="sm"
+                    disabled={isClearing || isExecutionInProgress}
+                    className="text-muted-foreground hover:text-destructive cursor-pointer"
+                >
+                    <Eraser className="w-4 h-4 mr-2" />
+                    Clear Items
+                </Button>
+            )}
             <DialogContent showCloseButton={false}>
                 <DialogHeader>
                     <DialogTitle>Clear all items</DialogTitle>
