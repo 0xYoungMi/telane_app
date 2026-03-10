@@ -16,7 +16,6 @@ import { TransferOwnershipModal } from "@/components/orgs/transfer-ownership-mod
 import dayjs from "dayjs"
 import { Check, Minus } from "lucide-react"
 import { useToastStore } from "@/stores/toast-store"
-import { useConnection, useSendTransactionSync } from "wagmi"
 import {
     fetchOrganizationMembers,
     deleteOrganization,
@@ -27,10 +26,6 @@ import {
     updateOrgPolicyToggles,
     updateOrgSpendingLimit,
 } from "@/lib/api/org"
-import { createPublicClient, encodeFunctionData, http } from "viem"
-import { tempoModerato } from "viem/chains"
-import { Abis, Account, Addresses, WebCryptoP256 } from "viem/tempo"
-import { getLatestAccessKeyByAccountAddress, saveAccessKeyPairToIndexedDb } from "@/lib/access-key-storage"
 
 function formatDateTime(value?: string | Date | null): string {
     if (!value) return "—"
@@ -65,8 +60,6 @@ const PLAN_CAPABILITY_BASELINE: Record<string, { free: PlanCapabilityValue; pro:
     "policy:asset_allowlist": { free: false, pro: false, unlimited: true },
     "policy:address_allowlist": { free: false, pro: false, unlimited: true },
 }
-
-const ACCOUNT_KEYCHAIN_PRECOMPILE = "0xaaaaaaaa00000000000000000000000000000000" as const
 
 const HIDDEN_CAPABILITY_KEYS = new Set([
     "integration:api_access",
@@ -105,8 +98,6 @@ export default function SettingsPage() {
     const router = useRouter()
     const { currentOrgId, organizations, refreshOrganizations } = useOrgStore()
     const { billingSnapshot, billingLoaded } = useBillingStore()
-    const { address, isConnected } = useConnection()
-    const sendTransactionSync = useSendTransactionSync()
     const pushToast = useToastStore((state) => state.pushToast)
 
     const currentOrg = organizations.find((org) => org.id === currentOrgId)
@@ -123,14 +114,6 @@ export default function SettingsPage() {
     const [updatingAddressToggle, setUpdatingAddressToggle] = useState(false)
     const [savingRunLimit, setSavingRunLimit] = useState(false)
     const [savingItemLimit, setSavingItemLimit] = useState(false)
-    const [creatingAccessKey, setCreatingAccessKey] = useState(false)
-    const [loadingAccessKey, setLoadingAccessKey] = useState(false)
-    const [storedAccessKeyAddress, setStoredAccessKeyAddress] = useState<string | null>(null)
-    const [loadingAccessKeyLimit, setLoadingAccessKeyLimit] = useState(false)
-    const [accessKeyLimitDisplay, setAccessKeyLimitDisplay] = useState<string | null>(null)
-    const [accessKeyLimitInput, setAccessKeyLimitInput] = useState("0")
-    const [approvingAccessKeyLimit, setApprovingAccessKeyLimit] = useState(false)
-    const [accessKeyReloadNonce, setAccessKeyReloadNonce] = useState(0)
     const [transferModalOpen, setTransferModalOpen] = useState(false)
     const [transferCandidates, setTransferCandidates] = useState<OrgMember[]>([])
     const [loadingTransferMembers, setLoadingTransferMembers] = useState(false)
@@ -241,131 +224,6 @@ export default function SettingsPage() {
             })
     }, [currentOrgId, pushToast])
 
-    useEffect(() => {
-        if (!address || !isConnected) {
-            setStoredAccessKeyAddress(null)
-            setLoadingAccessKey(false)
-            return
-        }
-
-        let active = true
-        setLoadingAccessKey(true)
-
-        getLatestAccessKeyByAccountAddress(address)
-            .then((record) => {
-                if (!active) return
-                setStoredAccessKeyAddress(record?.accessKeyAddress ?? null)
-            })
-            .catch(() => {
-                if (!active) return
-                setStoredAccessKeyAddress(null)
-            })
-            .finally(() => {
-                if (active) setLoadingAccessKey(false)
-            })
-
-        return () => {
-            active = false
-        }
-    }, [address, isConnected])
-
-    useEffect(() => {
-        if (!address || !isConnected || !storedAccessKeyAddress) {
-            setAccessKeyLimitDisplay(null)
-            setLoadingAccessKeyLimit(false)
-            return
-        }
-
-        let active = true
-        setLoadingAccessKeyLimit(true)
-
-        const client = createPublicClient({ chain: tempoModerato, transport: http() })
-
-        Promise.all([
-            client.readContract({
-                address: ACCOUNT_KEYCHAIN_PRECOMPILE,
-                abi: Abis.accountKeychain,
-                functionName: 'getKey',
-                args: [address as `0x${string}`, storedAccessKeyAddress as `0x${string}`],
-            }),
-            client.readContract({
-                address: ACCOUNT_KEYCHAIN_PRECOMPILE,
-                abi: Abis.accountKeychain,
-                functionName: 'getRemainingLimit',
-                args: [
-                    address as `0x${string}`,
-                    storedAccessKeyAddress as `0x${string}`,
-                    Addresses.pathUsd,
-                ],
-            }),
-        ])
-            .then(([keyInfo, remaining]) => {
-
-                console.log('keyInfo', keyInfo)
-                console.log('remaining', remaining)
-
-                if (!active) return
-
-                const normalizedStored = storedAccessKeyAddress.toLowerCase()
-                const parsed = Array.isArray(keyInfo)
-                    ? {
-                        keyId: String(keyInfo[1] ?? ''),
-                        expiry: BigInt(String(keyInfo[2] ?? 0)),
-                        enforceLimits: Boolean(keyInfo[3]),
-                        isRevoked: Boolean(keyInfo[4]),
-                    }
-                    : (keyInfo as {
-                        keyId?: string
-                        expiry?: bigint
-                        enforceLimits?: boolean
-                        isRevoked?: boolean
-                    })
-
-                const onchainKeyId = (parsed.keyId ?? '').toLowerCase()
-                const isZeroKey = /^0x0{40}$/.test(onchainKeyId)
-                if (!onchainKeyId || isZeroKey || onchainKeyId !== normalizedStored) {
-                    setAccessKeyLimitDisplay('Not Authorized')
-                    setAccessKeyLimitInput('0')
-                    return
-                }
-
-                if (parsed?.isRevoked) {
-                    setAccessKeyLimitDisplay('Revoked')
-                    setAccessKeyLimitInput('0')
-                    return
-                }
-
-                const expiry = typeof parsed.expiry === 'bigint' ? parsed.expiry : BigInt(String(parsed.expiry ?? 0))
-                const nowSec = BigInt(Math.floor(Date.now() / 1000))
-                if (expiry > BigInt(0) && expiry <= nowSec) {
-                    setAccessKeyLimitDisplay('Expired')
-                    return
-                }
-
-                if (!parsed?.enforceLimits) {
-                    setAccessKeyLimitDisplay('Unlimited')
-                    setAccessKeyLimitInput('0')
-                    return
-                }
-
-                const raw = typeof remaining === 'bigint' ? remaining : BigInt(String(remaining))
-                setAccessKeyLimitDisplay(new Intl.NumberFormat('en-US').format(raw) + ' (PathUSD base unit)')
-                setAccessKeyLimitInput(raw.toString())
-            })
-            .catch((error) => {
-                if (!active) return
-                console.error('failed to load access key limit', error)
-                setAccessKeyLimitDisplay('—')
-            })
-            .finally(() => {
-                if (active) setLoadingAccessKeyLimit(false)
-            })
-
-        return () => {
-            active = false
-        }
-    }, [address, isConnected, storedAccessKeyAddress, accessKeyReloadNonce])
-
     const normalizeLimitInput = (value: string): string => {
         const trimmed = value.trim()
         if (trimmed.length === 0) return "0"
@@ -373,92 +231,6 @@ export default function SettingsPage() {
             throw new Error("Limit must be a non-negative integer in minimal unit")
         }
         return trimmed
-    }
-
-    const handleCreateAccessKey = async () => {
-        if (!address || !isConnected || !isOwner || creatingAccessKey || settingsLoading) return
-
-        setCreatingAccessKey(true)
-        try {
-            const keyPair = await WebCryptoP256.createKeyPair()
-            const accessKey = Account.fromWebCryptoP256(keyPair, { access: address })
-            const result = await saveAccessKeyPairToIndexedDb(address, accessKey.accessKeyAddress, keyPair)
-            setStoredAccessKeyAddress(result.accessKeyAddress)
-            pushToast({
-                tone: "success",
-                title: "Access key created",
-                description: `Saved to IndexedDB`,
-            })
-        } catch (error) {
-            pushToast({
-                tone: "error",
-                title: "Failed to create access key",
-                description: error instanceof Error ? error.message : "Please try again.",
-            })
-        } finally {
-            setCreatingAccessKey(false)
-        }
-    }
-
-
-    const handleApproveAccessKeyLimit = async () => {
-        if (!address || !isConnected || !storedAccessKeyAddress || !isOwner || settingsLoading || approvingAccessKeyLimit) return
-        if (!/^[0-9]+$/.test(accessKeyLimitInput.trim())) {
-            pushToast({
-                tone: "error",
-                title: "Invalid limit",
-                description: "Limit must be a non-negative integer in base unit.",
-            })
-            return
-        }
-
-        const normalizedLimit = accessKeyLimitInput.trim()
-        const limitAmount = BigInt(normalizedLimit)
-        const isAuthorize = accessKeyLimitDisplay === 'Not Authorized'
-
-        const expirySeconds = BigInt(Math.floor(Date.now() / 1000) + 30 * 24 * 60 * 60)
-
-        const data = encodeFunctionData({
-            abi: Abis.accountKeychain,
-            functionName: isAuthorize ? 'authorizeKey' : 'updateSpendingLimit',
-            args: isAuthorize
-                ? [
-                    storedAccessKeyAddress as `0x${string}`,
-                    1,
-                    expirySeconds,
-                    true,
-                    [{ token: Addresses.pathUsd, amount: limitAmount }],
-                ]
-                : [
-                    storedAccessKeyAddress as `0x${string}`,
-                    Addresses.pathUsd,
-                    limitAmount,
-                ],
-        })
-
-        setApprovingAccessKeyLimit(true)
-        try {
-            await sendTransactionSync.mutateAsync({
-                calls: [{
-                    to: ACCOUNT_KEYCHAIN_PRECOMPILE,
-                    data,
-                }],
-            })
-            pushToast({
-                tone: "success",
-                title: isAuthorize ? "Access key authorized" : "Spending limit updated",
-                description: "Onchain transaction submitted.",
-            })
-            setAccessKeyReloadNonce((v) => v + 1)
-        } catch (error) {
-            pushToast({
-                tone: "error",
-                title: isAuthorize ? "Authorize failed" : "Update limit failed",
-                description: error instanceof Error ? error.message : "Please try again.",
-            })
-        } finally {
-            setApprovingAccessKeyLimit(false)
-        }
     }
 
     const handleToggleSpendingLimit = async () => {
@@ -953,72 +725,6 @@ export default function SettingsPage() {
                                 <TableCell className="px-4 border-t border-dashed border-[var(--tempo-border)]">
                                     <div className="flex items-center justify-between gap-4">
                                         <div className="min-w-0">
-                                            <p className="text-[14px] leading-[20px]">Access Key</p>
-                                            <p className="text-[12px] leading-[18px] tempo-muted">Create and store a local access key pair in IndexedDB.</p>
-                                        </div>
-                                        {loadingAccessKey ? (
-                                            <span className="text-[12px] leading-[18px] tempo-muted tempo-mono">Loading...</span>
-                                        ) : storedAccessKeyAddress ? (
-                                            <div className="flex items-center gap-2">
-                                                <span className="text-[12px] leading-[18px] tempo-mono">{storedAccessKeyAddress}</span>
-                                                <CopyButton value={storedAccessKeyAddress} />
-                                            </div>
-                                        ) : (
-                                            <Button
-                                                variant="ghost"
-                                                className="h-8 px-2 text-[12px] tempo-mono tempo-muted hover:bg-muted/30 hover:!text-[var(--tempo-blue)] cursor-pointer shrink-0"
-                                                disabled={!isOwner || !address || !isConnected || settingsLoading || creatingAccessKey}
-                                                onClick={() => void handleCreateAccessKey()}
-                                            >
-                                                {creatingAccessKey ? "Creating..." : "Create Key"}
-                                            </Button>
-                                        )}
-                                    </div>
-                                </TableCell>
-                            </TableRow>
-
-                            {storedAccessKeyAddress ? (
-                                <TableRow className="h-16 border-none hover:bg-transparent">
-                                    <TableCell className="px-4 border-t border-dashed border-[var(--tempo-border)]">
-                                        <div className="flex items-center justify-between gap-4">
-                                            <div className="min-w-0">
-                                                <p className="text-[13px] leading-[18px] tempo-mono tempo-muted pl-4">Limit</p>
-                                                <p className="text-[12px] leading-[18px] tempo-muted pl-4">Set spending limit for this access key (PathUSD base unit).</p>
-                                            </div>
-                                            <div className="inline-flex items-center gap-2 shrink-0 ml-auto">
-                                                <span className="text-[12px] leading-[18px] tempo-mono tempo-muted">
-                                                    {loadingAccessKeyLimit ? 'Loading...' : (accessKeyLimitDisplay ?? '—')}
-                                                </span>
-                                                <Input
-                                                    value={accessKeyLimitInput}
-                                                    onChange={(e) => {
-                                                        const next = e.target.value.trim()
-                                                        if (/^[0-9]*$/.test(next)) {
-                                                            setAccessKeyLimitInput(next)
-                                                        }
-                                                    }}
-                                                    className="w-[180px] h-9 tempo-input tempo-mono tabular-nums"
-                                                    placeholder="0"
-                                                    disabled={!isOwner || !address || !isConnected || settingsLoading || loadingAccessKeyLimit || approvingAccessKeyLimit || accessKeyLimitDisplay === 'Revoked' || accessKeyLimitDisplay === 'Expired'}
-                                                />
-                                                <Button
-                                                    variant="ghost"
-                                                    className="h-8 px-2 text-[12px] tempo-mono tempo-muted hover:bg-muted/30 hover:!text-[var(--tempo-blue)] cursor-pointer shrink-0"
-                                                    disabled={!isOwner || !address || !isConnected || settingsLoading || loadingAccessKeyLimit || approvingAccessKeyLimit || accessKeyLimitDisplay === 'Revoked' || accessKeyLimitDisplay === 'Expired'}
-                                                    onClick={() => void handleApproveAccessKeyLimit()}
-                                                >
-                                                    {approvingAccessKeyLimit ? 'Approving...' : 'Approve'}
-                                                </Button>
-                                            </div>
-                                        </div>
-                                    </TableCell>
-                                </TableRow>
-                            ) : null}
-
-                            <TableRow className="h-16 border-none hover:bg-transparent">
-                                <TableCell className="px-4 border-t border-dashed border-[var(--tempo-border)]">
-                                    <div className="flex items-center justify-between gap-4">
-                                        <div className="min-w-0">
                                             <p className="text-[14px] leading-[20px]">Asset Allowlist</p>
                                             <p className="text-[12px] leading-[18px] tempo-muted">
                                                 Restrict runs to approved tokens.
@@ -1098,7 +804,7 @@ export default function SettingsPage() {
                                         </div>
                                         <Button
                                             variant="outline"
-                                            className="tempo-btn cursor-pointer shrink-0"
+                                            className="tempo-btn-secondary cursor-pointer shrink-0"
                                             disabled={!isOwner || !currentOrgId || !canUseOwnershipTransfer}
                                             onClick={openTransferModal}
                                         >
@@ -1117,7 +823,7 @@ export default function SettingsPage() {
                                         </div>
                                         <Button
                                             variant="outline"
-                                            className="tempo-btn cursor-pointer shrink-0 border-red-200 text-red-600 hover:bg-red-50 hover:text-red-700"
+                                            className="tempo-btn-secondary cursor-pointer shrink-0 border-red-200 text-red-600 hover:bg-red-50 hover:text-red-700"
                                             disabled={!isOwner || !currentOrgId || deletingOrganization}
                                             onClick={openDeleteModal}
                                         >

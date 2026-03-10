@@ -158,7 +158,7 @@ export default function AssetAllowlistPage() {
                     <div className="inline-flex items-center gap-2">
                         <Button
                             variant="outline"
-                            className="tempo-btn h-9 px-3 cursor-pointer"
+                            className="tempo-btn-secondary h-9 px-3 cursor-pointer"
                             onClick={() => router.push("/settings")}
                         >
                             Back

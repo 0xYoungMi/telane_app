@@ -205,14 +205,23 @@ export function AddAllowlistTokenModal({
                                     disabled
                                 />
                             </div>
-                            <div className="text-[12px] tempo-muted">
+                            <div
+                                className="text-[12px] tempo-muted"
+                                role="status"
+                                aria-live="polite"
+                                aria-atomic="true"
+                            >
                                 {tokenStatus === "validating" ? "Validating token..." : tokenError}
                             </div>
                             {submitAttempted && validationError ? (
-                                <div className="text-[12px] text-destructive">{validationError}</div>
+                                <div className="text-[12px] text-destructive" role="alert" aria-live="assertive">
+                                    {validationError}
+                                </div>
                             ) : null}
                             {submitError ? (
-                                <div className="text-[12px] text-destructive">{submitError}</div>
+                                <div className="text-[12px] text-destructive" role="alert" aria-live="assertive">
+                                    {submitError}
+                                </div>
                             ) : null}
                         </div>
                     </CardContent>
