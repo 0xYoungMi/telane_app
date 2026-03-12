@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation"
 import { Layout } from "@/components/layout/layout"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { Table, TableBody, TableCell, TableRow } from "@/components/ui/table"
 import { useOrgStore } from "@/stores/use-org-store"
 import { useBillingStore } from "@/stores/use-billing-store"
 import { CopyButton } from "@/components/common/copy-button"
@@ -14,7 +14,6 @@ import { Switch } from "@/components/ui/switch"
 import { DeleteOrganizationModal } from "@/components/orgs/delete-organization-modal"
 import { TransferOwnershipModal } from "@/components/orgs/transfer-ownership-modal"
 import dayjs from "dayjs"
-import { Check, Minus } from "lucide-react"
 import { useToastStore } from "@/stores/toast-store"
 import {
     fetchOrganizationMembers,
@@ -33,66 +32,6 @@ function formatDateTime(value?: string | Date | null): string {
 }
 
 type PlanKey = "free" | "pro" | "unlimited"
-type PlanCapabilityValue = boolean | number
-
-const PLAN_CAPABILITY_BASELINE: Record<string, { free: PlanCapabilityValue; pro: PlanCapabilityValue; unlimited: PlanCapabilityValue }> = {
-    "item:bulk_import": { free: false, pro: true, unlimited: true },
-    "asset:custom_token": { free: false, pro: true, unlimited: true },
-    "quota:max_items_per_run": { free: 32, pro: 256, unlimited: 1024 },
-    "quota:max_runs_per_month": { free: 3, pro: 30, unlimited: -1 },
-    "quota:max_transaction_amount": { free: 1000, pro: 10000, unlimited: -1 },
-    "quota:max_run_amount": { free: 5000, pro: 50000, unlimited: -1 },
-    "advanced:batch_call": { free: true, pro: true, unlimited: true },
-    "advanced:custom_metadata": { free: false, pro: true, unlimited: true },
-    "advanced:scheduled_tx": { free: false, pro: true, unlimited: true },
-    "advanced:fee_token": { free: false, pro: false, unlimited: true },
-    "advanced:fee_sponsorship": { free: false, pro: false, unlimited: true },
-    "advanced:access_keys": { free: false, pro: false, unlimited: true },
-    "advanced:concurrent_tx": { free: false, pro: false, unlimited: true },
-    "advanced:tip1004_permit": { free: false, pro: false, unlimited: true },
-    "org:member_management": { free: false, pro: true, unlimited: true },
-    "workflow:maker_checker": { free: false, pro: true, unlimited: true },
-    "integration:api_access": { free: false, pro: false, unlimited: true },
-    "audit:export_csv": { free: true, pro: true, unlimited: true },
-    "audit:immutable_logs": { free: false, pro: true, unlimited: true },
-    "audit:legal_evidence_package": { free: false, pro: false, unlimited: true },
-    "policy:spending_limit": { free: false, pro: true, unlimited: true },
-    "policy:asset_allowlist": { free: false, pro: false, unlimited: true },
-    "policy:address_allowlist": { free: false, pro: false, unlimited: true },
-}
-
-const HIDDEN_CAPABILITY_KEYS = new Set([
-    "integration:api_access",
-    "advanced:fee_sponsorship",
-    "advanced:tip1004_permit"
-])
-
-const CAPABILITY_DISPLAY_ORDER = [
-    "org:member_management",
-    "workflow:maker_checker",
-    "item:bulk_import",
-    "asset:custom_token",
-    "advanced:custom_metadata",
-    "advanced:batch_call",
-    "advanced:scheduled_tx",
-    "advanced:concurrent_tx",
-    "advanced:access_keys",
-    "advanced:fee_token",
-    "policy:spending_limit",
-    "policy:asset_allowlist",
-    "policy:address_allowlist",
-    "audit:export_csv",
-    "audit:immutable_logs",
-    "audit:legal_evidence_package",
-    "quota:max_items_per_run",
-    "quota:max_runs_per_month",
-    "quota:max_transaction_amount",
-    "quota:max_run_amount",
-] as const
-
-const CAPABILITY_DISPLAY_RANK = new Map<string, number>(
-    CAPABILITY_DISPLAY_ORDER.map((key, index) => [key, index])
-)
 
 export default function SettingsPage() {
     const router = useRouter()
@@ -133,48 +72,6 @@ export default function SettingsPage() {
         return <span className={className}>{value && value.length > 0 ? value : "—"}</span>
     }
 
-    const capabilityEntries = billingSnapshot?.capabilities
-        ? Object.entries(billingSnapshot.capabilities)
-            .filter(([key]) => !HIDDEN_CAPABILITY_KEYS.has(key))
-            .sort(([a], [b]) => {
-                const rankA = CAPABILITY_DISPLAY_RANK.get(a) ?? Number.MAX_SAFE_INTEGER
-                const rankB = CAPABILITY_DISPLAY_RANK.get(b) ?? Number.MAX_SAFE_INTEGER
-                if (rankA !== rankB) return rankA - rankB
-                return a.localeCompare(b)
-            })
-        : []
-
-    const capabilityLabelMap: Record<string, string> = {
-        "item:bulk_import": "Bulk Import",
-        "asset:custom_token": "Custom Token",
-        "advanced:batch_call": "Batch Calls",
-        "advanced:custom_metadata": "Custom Metadata",
-        "advanced:fee_token": "Fee Token",
-        "advanced:fee_sponsorship": "Fee Sponsorship",
-        "advanced:access_keys": "Access Keys",
-        "advanced:concurrent_tx": "Concurrent Transactions",
-        "advanced:scheduled_tx": "Scheduled Transactions",
-        "advanced:tip1004_permit": "TIP-1004 Permit",
-        "org:member_management": "Member Management",
-        "workflow:maker_checker": "Maker-Checker Workflow",
-        "integration:api_access": "API Access",
-        "audit:export_csv": "CSV Export",
-        "audit:immutable_logs": "Immutable Logs",
-        "audit:legal_evidence_package": "Legal Evidence Package",
-        "quota:max_items_per_run": "Max Items Per Run",
-        "quota:max_runs_per_month": "Max Runs Per Month",
-        "quota:max_transaction_amount": "Max Transaction Amount",
-        "quota:max_run_amount": "Max Run Amount",
-        "policy:spending_limit": "Spending Limit",
-        "policy:asset_allowlist": "Asset Allowlist",
-        "policy:address_allowlist": "Address Allowlist",
-    }
-
-    const COMING_SOON_CAPABILITY_KEYS = new Set<string>([
-        "advanced:tip1004_permit",
-        "integration:api_access",
-    ])
-
     const currentPlan = (billingSnapshot?.plan ?? "free") as PlanKey
     const canUseSpendingLimit = currentPlan === "pro" || currentPlan === "unlimited"
     const canUseAssetAllowlist = currentPlan === "unlimited"
@@ -184,8 +81,6 @@ export default function SettingsPage() {
     const effectiveSpendingLimitEnabled = canUseSpendingLimit && spendingLimitEnabled
     const effectiveAssetAllowlistEnabled = canUseAssetAllowlist && assetAllowlistEnabled
     const effectiveAddressAllowlistEnabled = canUseAddressAllowlist && addressAllowlistEnabled
-
-    const formatQuotaNumber = (value: number) => new Intl.NumberFormat("en-US").format(value)
 
     useEffect(() => {
         if (!currentOrgId) {
@@ -421,30 +316,6 @@ export default function SettingsPage() {
         }
     }
 
-    const renderCapabilityValue = (value: unknown, key?: string) => {
-        if (typeof value === "boolean") {
-            return (
-                <span className="inline-flex h-4 w-4 items-center justify-center">
-                    {value ? <Check className="h-3.5 w-3.5" /> : <Minus className="h-3.5 w-3.5 tempo-muted" />}
-                </span>
-            )
-        }
-        if (typeof value === "number") {
-            if (value === -1) return <span className="tempo-mono tabular-nums">Unlimited</span>
-            if (key === "quota:max_transaction_amount" || key === "quota:max_run_amount") {
-                return <span className="tempo-mono tabular-nums">{formatQuotaNumber(value)}</span>
-            }
-            return <span className="tempo-mono tabular-nums">{String(value)}</span>
-        }
-        return "—"
-    }
-
-    const renderPlanCapabilityValue = (key: string, plan: PlanKey) => {
-        const value = PLAN_CAPABILITY_BASELINE[key]?.[plan]
-        if (value === undefined) return "—"
-        return renderCapabilityValue(value, key)
-    }
-
     const renderRunsUsageValue = () => {
         const used = billingSnapshot?.quotaUsage?.runs
         const maxRuns = billingSnapshot?.capabilities?.["quota:max_runs_per_month"]
@@ -457,10 +328,6 @@ export default function SettingsPage() {
         return `${used} / ${maxRuns}`
     }
 
-    const isCurrentPlanColumn = (plan: PlanKey) => !loadingOverview && plan === currentPlan
-    const currentPlanColumnClass = (plan: PlanKey) =>
-        isCurrentPlanColumn(plan) ? "bg-muted/30 border-x border-[var(--tempo-border)]" : ""
-
     return (
         <Layout>
             <div>
@@ -469,8 +336,15 @@ export default function SettingsPage() {
                 </div>
 
                 <div>
-                    <div className="h-10 px-4 bg-background flex items-center border-t border-[var(--tempo-border)] rounded-t-xl">
+                    <div className="h-10 px-4 bg-background flex items-center justify-between border-t border-[var(--tempo-border)] rounded-t-xl">
                         <h2 className="text-[13px] tracking-wider tempo-mono tempo-muted uppercase">General & Plan</h2>
+                        <Button
+                            variant="ghost"
+                            className="h-8 px-2 text-[12px] tempo-mono tempo-muted hover:bg-muted/30 hover:!text-[var(--tempo-blue)] cursor-pointer shrink-0"
+                            onClick={() => router.push("/plan")}
+                        >
+                            Go to Plan
+                        </Button>
                     </div>
                     <Table className="table-fixed border-separate border-spacing-0 text-sm">
                         {/* <TableHeader className="[&_tr]:border-none">
@@ -538,90 +412,6 @@ export default function SettingsPage() {
                                     {loadingOverview ? <Skeleton className="h-5 w-[180px]" /> : renderRunsUsageValue()}
                                 </TableCell>
                             </TableRow>
-                        </TableBody>
-                    </Table>
-                </div>
-
-                <div>
-                    <div className="h-10 px-4 bg-background flex items-center border-t border-[var(--tempo-border)] rounded-t-xl">
-                        <h2 className="text-[13px] tracking-wider tempo-mono tempo-muted uppercase">Capabilities</h2>
-                    </div>
-                    <Table className="table-fixed border-separate border-spacing-0 text-sm">
-                        <TableHeader className="[&_tr]:border-none">
-                            <TableRow className="hover:bg-transparent border-none">
-                                <TableHead className="px-4 h-10 w-[420px] tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)] first:rounded-tl-xl">Capability</TableHead>
-                                <TableHead className={`px-4 h-10 w-[130px] text-center tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)] ${currentPlanColumnClass("free")}`}>Free</TableHead>
-                                <TableHead className={`px-4 h-10 w-[130px] text-center tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)] ${currentPlanColumnClass("pro")}`}>Pro</TableHead>
-                                <TableHead className={`px-4 h-10 w-[130px] text-center tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)] last:rounded-tr-xl ${currentPlanColumnClass("unlimited")}`}>Unlimited</TableHead>
-                            </TableRow>
-                        </TableHeader>
-                        <TableBody className="[&_tr]:border-none">
-                            {loadingOverview
-                                ? Array.from({ length: 8 }).map((_, index) => (
-                                    <TableRow key={`capability-skeleton-${index}`} className="h-14 border-none hover:bg-transparent">
-                                        <TableCell
-                                            className={`px-4 ${index === 0 ? "border-t border-[var(--tempo-border)] first:rounded-tl-xl" : "border-t border-dashed border-[var(--tempo-border)]"}`}
-                                        >
-                                            <Skeleton className="h-4 w-[320px]" />
-                                        </TableCell>
-                                        <TableCell
-                                            className={`px-4 text-center ${index === 0 ? "border-t border-[var(--tempo-border)]" : "border-t border-dashed border-[var(--tempo-border)]"} ${currentPlanColumnClass("free")}`}
-                                        >
-                                            <Skeleton className="mx-auto h-4 w-[40px]" />
-                                        </TableCell>
-                                        <TableCell
-                                            className={`px-4 text-center ${index === 0 ? "border-t border-[var(--tempo-border)]" : "border-t border-dashed border-[var(--tempo-border)]"} ${currentPlanColumnClass("pro")}`}
-                                        >
-                                            <Skeleton className="mx-auto h-4 w-[40px]" />
-                                        </TableCell>
-                                        <TableCell
-                                            className={`px-4 text-center ${index === 0 ? "border-t border-[var(--tempo-border)] last:rounded-tr-xl" : "border-t border-dashed border-[var(--tempo-border)]"} ${currentPlanColumnClass("unlimited")}`}
-                                        >
-                                            <Skeleton className="mx-auto h-4 w-[40px]" />
-                                        </TableCell>
-                                    </TableRow>
-                                ))
-                                : capabilityEntries.length === 0
-                                    ? (
-                                        <TableRow className="h-14 border-none hover:bg-transparent">
-                                            <TableCell className="px-4 border-t border-[var(--tempo-border)] first:rounded-tl-xl last:rounded-tr-xl" colSpan={4}>
-                                                <span className="tempo-muted">No capabilities available.</span>
-                                            </TableCell>
-                                        </TableRow>
-                                    )
-                                    : capabilityEntries.map(([key], index) => (
-                                        <TableRow key={key} className="h-14 border-none hover:bg-transparent">
-                                            <TableCell
-                                                className={`px-4 ${index === 0 ? "border-t border-[var(--tempo-border)] first:rounded-tl-xl" : "border-t border-dashed border-[var(--tempo-border)]"}`}
-                                            >
-                                                <div className="inline-flex items-center gap-2">
-                                                    <span className={COMING_SOON_CAPABILITY_KEYS.has(key) ? "tempo-muted" : ""}>
-                                                        {capabilityLabelMap[key] || key}
-                                                    </span>
-                                                    {COMING_SOON_CAPABILITY_KEYS.has(key) ? (
-                                                        <span className="px-1.5 py-0.5 text-[10px] tempo-mono uppercase tracking-wide rounded border border-[var(--tempo-border)] tempo-muted">
-                                                            Coming Soon
-                                                        </span>
-                                                    ) : null}
-                                                </div>
-                                            </TableCell>
-                                            <TableCell
-                                                className={`px-4 text-center ${index === 0 ? "border-t border-[var(--tempo-border)]" : "border-t border-dashed border-[var(--tempo-border)]"} ${currentPlanColumnClass("free")}`}
-                                            >
-                                                {renderPlanCapabilityValue(key, "free")}
-                                            </TableCell>
-                                            <TableCell
-                                                className={`px-4 text-center ${index === 0 ? "border-t border-[var(--tempo-border)]" : "border-t border-dashed border-[var(--tempo-border)]"} ${currentPlanColumnClass("pro")}`}
-                                            >
-                                                {renderPlanCapabilityValue(key, "pro")}
-                                            </TableCell>
-                                            <TableCell
-                                                className={`px-4 text-center ${index === 0 ? "border-t border-[var(--tempo-border)] last:rounded-tr-xl" : "border-t border-dashed border-[var(--tempo-border)]"} ${currentPlanColumnClass("unlimited")}`}
-                                            >
-                                                {renderPlanCapabilityValue(key, "unlimited")}
-                                            </TableCell>
-                                        </TableRow>
-                                    ))}
                         </TableBody>
                     </Table>
                 </div>

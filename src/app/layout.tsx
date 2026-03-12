@@ -1,6 +1,8 @@
 import type { Metadata } from "next"
 import "./globals.css"
 import "./tempo.css"
+import { GeistMono } from "geist/font/mono"
+import { GeistSans } from "geist/font/sans"
 
 import { AuthProvider } from "@/components/auth/auth-provider"
 import { AppGuard } from "@/components/auth/app-guard"
@@ -19,7 +21,7 @@ export default function RootLayout({
 }>) {
 
   return (
-    <html lang="en">
+    <html lang="en" className={`${GeistSans.variable} ${GeistMono.variable}`}>
       <body className={`font-sans antialiased bg-background text-foreground`}>
         <AuthProvider>
           <WalletProvider>
