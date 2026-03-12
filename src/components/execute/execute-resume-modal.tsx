@@ -1044,9 +1044,8 @@ export function ExecuteResumeModal({
                         hasPatchedRunAfterSubmitRef.current = true
                     }
                     return
-                } catch (error) {
+                } catch {
                     if (attempt === 2) {
-                        console.warn('Failed to submit tx hash in background:', error, entries)
                         return
                     }
                     await new Promise((resolve) => setTimeout(resolve, (attempt + 1) * 500))
@@ -1263,34 +1262,6 @@ export function ExecuteResumeModal({
                 )
                 const processSlotByTxSequence = new Map<number, number>(
                     sequencesToProcess.map((txSequence, index) => [txSequence, index + 1]),
-                )
-
-                console.info('[ExecuteResumeModal][debug][slot-basis]', {
-                    runId: context.runId,
-                    runIndex: context.runIndex,
-                    allSequences,
-                    readySequences,
-                    sequencesToProcess,
-                })
-                console.info(
-                    '[ExecuteResumeModal][debug][slot-map]',
-                    sequencesToProcess.map((txSequence) => {
-                        const sequenceSlot = sequenceSlotByTxSequence.get(txSequence)
-                        let nonceKey: string | null = null
-                        try {
-                            nonceKey = sequenceSlot
-                                ? getRunSequenceNonceKey(context.runIndex, sequenceSlot).toString()
-                                : null
-                        } catch {
-                            nonceKey = null
-                        }
-                        return {
-                            txSequence,
-                            sequenceSlot: sequenceSlot ?? null,
-                            processSlot: processSlotByTxSequence.get(txSequence) ?? null,
-                            nonceKey,
-                        }
-                    }),
                 )
 
                 failedSequencesRef.current = new Set()
@@ -1696,7 +1667,6 @@ export function ExecuteResumeModal({
                                         .catch((error: unknown) => {
                                             throw createTransactionStageFailure('sign', error, state.txSequence)
                                         })
-
                                     return {
                                         ...state,
                                         nonce,
@@ -1735,7 +1705,6 @@ export function ExecuteResumeModal({
                                 }).catch((error: unknown) => {
                                     throw createTransactionStageFailure('sign', error, state.txSequence)
                                 })
-
                                 return {
                                     ...state,
                                     nonce,
@@ -1880,12 +1849,6 @@ export function ExecuteResumeModal({
                             throw createTransactionStageFailure('broadcast', error, state.txSequence)
                         }
 
-                        console.info('[ExecuteResumeModal][direct-broadcast][start]', {
-                            runId: state.context.runId,
-                            txSequence: state.txSequence,
-                            nonceKey: state.nonceKey.toString(),
-                        })
-
                         return from(
                             Actions.nonce.getNonce(state.publicClient, {
                                 account: state.context.address,
@@ -1948,10 +1911,6 @@ export function ExecuteResumeModal({
                                 type: 'stage',
                                 stage: 'scheduled-submit',
                                 statusText: 'Submitting to backend...',
-                            })
-                            console.info('[ExecuteResumeModal][submit-scheduled-tx][start]', {
-                                runId: state.context.runId,
-                                txSequencCount: results.length
                             })
                             return from(
                                 submitScheduledTxRequests(state.context.runId, {
@@ -2058,11 +2017,6 @@ export function ExecuteResumeModal({
                                 )
                             }
 
-                            console.info('[ExecuteResumeModal][concurrent-broadcast][start]', {
-                                runId: state.context.runId,
-                                txSequenceCount: signedEntries.length,
-                                useAccessKey: state.context.useAccessKey,
-                            })
                             state.context.dispatchTransactionEvent({
                                 type: 'stage',
                                 stage: 'broadcast',

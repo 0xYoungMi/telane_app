@@ -76,7 +76,7 @@ export class GenericHttpError extends Error {
 }
 
 // Create axios instance
-const baseURL = process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:8000'
+const baseURL = process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:9000'
 
 const axiosInstance: AxiosInstance = axios.create({
     baseURL,

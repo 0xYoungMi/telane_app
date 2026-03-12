@@ -35,7 +35,10 @@ export function ExportRunStatementModal({ open, onOpenChange, runId }: ExportRun
         try {
             // const { blob, filename: nextFilename } = await generateRunPdf(runId, "run_summary_report_pdf")
             // const { blob, filename: nextFilename } = await generateRunPdf(runId, "run_items_report_pdf")
-            const { blob, filename: nextFilename } = await generateRunPdf(runId, "execution_trace_report_pdf")
+            // const { blob, filename: nextFilename } = await generateRunPdf(runId, "execution_trace_report_pdf")
+            // const { blob, filename: nextFilename } = await generateRunPdf(runId, "onchain_proof_report_pdf")
+            // const { blob, filename: nextFilename } = await generateRunPdf(runId, "audit_event_log_report_pdf")
+            const { blob, filename: nextFilename } = await generateRunPdf(runId, "employee_payslip_pdf")
             setPdfBlob(blob)
             setFilename(nextFilename)
         } catch (err) {

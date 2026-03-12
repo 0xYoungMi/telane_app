@@ -911,9 +911,8 @@ export function ExecuteWizardModal({
                         hasPatchedRunAfterSubmitRef.current = true
                     }
                     return
-                } catch (error) {
+                } catch {
                     if (attempt === 2) {
-                        console.warn('Failed to submit tx hash in background:', error, entries)
                         return
                     }
                     await new Promise((resolve) => setTimeout(resolve, (attempt + 1) * 500))
@@ -946,13 +945,6 @@ export function ExecuteWizardModal({
             forceValidationRerender((value) => value + 1)
             return
         }
-        console.info('[ExecuteWizardModal][debug][start-click-context]', {
-            useScheduledTx,
-            useAccessKey,
-            useConcurrentTx,
-            validAfter,
-            validBefore,
-        })
         hasPatchedRunAfterSubmitRef.current = false
         setIsOptionsExpanded(false)
         executeRunSubjectRef.current.next()
@@ -970,10 +962,7 @@ export function ExecuteWizardModal({
         scheduledValidAfterInput,
         scheduledValidBeforeInput,
         useAccessKey,
-        useConcurrentTx,
         useScheduledTx,
-        validAfter,
-        validBefore,
     ])
 
     const handleRetryExecuteRun = useCallback(() => {
@@ -1376,13 +1365,6 @@ export function ExecuteWizardModal({
                 if (!context) {
                     return false
                 }
-                console.info('[ExecuteWizardModal][debug][step1-context]', {
-                    scheduled: context.scheduled,
-                    useAccessKey: context.useAccessKey,
-                    useConcurrentTx: context.useConcurrentTx,
-                    validAfter: context.validAfter,
-                    validBefore: context.validBefore,
-                })
                 const {
                     address,
                     runStatus,
@@ -1485,13 +1467,6 @@ export function ExecuteWizardModal({
                 }
 
                 const context = source as WizardContext & { address: Address }
-                console.info('[ExecuteWizardModal][debug][step2-context]', {
-                    scheduled: context.scheduled,
-                    useAccessKey: context.useAccessKey,
-                    useConcurrentTx: context.useConcurrentTx,
-                    validAfter: context.validAfter,
-                    validBefore: context.validBefore,
-                })
                 accessKeyRecord = null
                 accessKeyAccount = null
                 accessKeyReady = false
@@ -1652,20 +1627,6 @@ export function ExecuteWizardModal({
                                     })
                                 }
 
-                                if (limitUpdateCalls.length == 0) {
-                                    console.info('[ExecuteWizardModal1][debug][access-key-limit-update][planned]', {
-                                        runId: context.runId,
-                                        runTokenAddress: context.runTokenAddress,
-                                        effectiveFeeTokenAddress: context.effectiveFeeTokenAddress,
-                                        accessKeyTokenAmountRaw: toProcessAccessKeyTokenAmountRaw.toString(),
-                                        accessKeyFeeTokenAmountRaw: toProcessAccessKeyFeeTokenAmountRaw.toString(),
-                                        limitUpdateCalls: limitUpdateCalls.map((call) => ({
-                                            token: call.token,
-                                            amount: call.amount.toString(),
-                                        })),
-                                    })
-                                }
-
                                 if (limitUpdateCalls.length > 0) {
                                     currentStage = 'access-key-limit-update'
                                     context.dispatchTransactionEvent({
@@ -1679,18 +1640,6 @@ export function ExecuteWizardModal({
                                         context.runWalletAddress,
                                         context.chain.id,
                                     )
-                                    console.info('[ExecuteWizardModal2][debug][access-key-limit-update][planned]', {
-                                        runId: context.runId,
-                                        runTokenAddress: context.runTokenAddress,
-                                        effectiveFeeTokenAddress: context.effectiveFeeTokenAddress,
-                                        accessKeyTokenAmountRaw: toProcessAccessKeyTokenAmountRaw.toString(),
-                                        accessKeyFeeTokenAmountRaw: toProcessAccessKeyFeeTokenAmountRaw.toString(),
-                                        limitUpdateCalls: limitUpdateCalls.map((call) => ({
-                                            token: call.token,
-                                            amount: call.amount.toString(),
-                                        })),
-                                    })
-
                                     for (const limitUpdate of limitUpdateCalls) {
                                         const updateLimitData = encodeFunctionData({
                                             abi: Abis.accountKeychain,
@@ -1745,13 +1694,6 @@ export function ExecuteWizardModal({
                                                 : []),
                                         ],
                                     ],
-                                })
-                                console.info('[ExecuteWizardModal][debug][access-key-authorize][planned]', {
-                                    runId: context.runId,
-                                    runTokenAddress: context.runTokenAddress,
-                                    effectiveFeeTokenAddress: context.effectiveFeeTokenAddress,
-                                    accessKeyTokenAmountRaw: toProcessAccessKeyTokenAmountRaw.toString(),
-                                    accessKeyFeeTokenAmountRaw: toProcessAccessKeyFeeTokenAmountRaw.toString(),
                                 })
                                 assertExecutionConnectionStillValid(
                                     context.runWalletAddress,
@@ -2102,12 +2044,6 @@ export function ExecuteWizardModal({
                             throw createTransactionStageFailure('broadcast', error, state.txSequence)
                         }
 
-                        console.info('[ExecuteWizardModal][direct-broadcast][start]', {
-                            runId: state.context.runId,
-                            txSequence: state.txSequence,
-                            nonceKey: state.nonceKey.toString(),
-                        })
-
                         return from(
                             Actions.nonce.getNonce(state.publicClient, {
                                 account: state.context.address,
@@ -2165,15 +2101,23 @@ export function ExecuteWizardModal({
                         const state = results[0]
 
                         if (state.context.scheduled) {
+                            const entries = results.map((result) => ({
+                                txSequence: result.signedEntry!.txSequence,
+                                nonceKey: result.signedEntry!.nonceKey.toString(),
+                                nonce: result.signedEntry!.nonce.toString(),
+                                validAfter: state.context.validAfter!,
+                                validBefore: state.context.validBefore!,
+                                serializedTransaction: result.signedEntry!.serializedTransaction,
+                                isAccessKeySignature: state.context.useAccessKey || undefined,
+                                accessKeyAddress: state.accessKeyRecord?.accessKeyAddress,
+                                isFeeToken: true,
+                                feeTokenAddress: state.context.effectiveFeeTokenAddress,
+                            }))
                             state.context.dispatchTransactionEvent({ type: 'clear-sequence-order' })
                             state.context.dispatchTransactionEvent({
                                 type: 'stage',
                                 stage: 'scheduled-submit',
                                 statusText: 'Submitting to backend...',
-                            })
-                            console.info('[ExecuteWizardModal][submit-scheduled-tx][start]', {
-                                runId: state.context.runId,
-                                txSequencCount: results.length
                             })
                             state.context.dispatchTransactionEvent({
                                 type: 'stage',
@@ -2182,18 +2126,7 @@ export function ExecuteWizardModal({
                             })
                             return from(
                                 submitScheduledTxRequests(state.context.runId, {
-                                    entries: results.map((result) => ({
-                                        txSequence: result.signedEntry!.txSequence,
-                                        nonceKey: result.signedEntry!.nonceKey.toString(),
-                                        nonce: result.signedEntry!.nonce.toString(),
-                                        validAfter: state.context.validAfter!,
-                                        validBefore: state.context.validBefore!,
-                                        serializedTransaction: result.signedEntry!.serializedTransaction,
-                                        isAccessKeySignature: state.context.useAccessKey || undefined,
-                                        accessKeyAddress: state.accessKeyRecord?.accessKeyAddress,
-                                        isFeeToken: true,
-                                        feeTokenAddress: state.context.effectiveFeeTokenAddress,
-                                    })),
+                                    entries,
                                     concurrent: state.context.useConcurrentTx,
                                 }).catch((error: unknown) => {
                                     throw createTransactionStageFailure('scheduled-submit', error)
@@ -2281,11 +2214,6 @@ export function ExecuteWizardModal({
                                 )
                             }
 
-                            console.info('[ExecuteWizardModal][concurrent-broadcast][start]', {
-                                runId: state.context.runId,
-                                txSequenceCount: signedEntries.length,
-                                useAccessKey: state.context.useAccessKey,
-                            })
                             state.context.dispatchTransactionEvent({
                                 type: 'stage',
                                 stage: 'broadcast',
@@ -2387,7 +2315,6 @@ export function ExecuteWizardModal({
             setIsCloseEnabled(false)
             setItemsPreflightStatus('idle')
             setExecutionItems([])
-            console.log('finished initialize')
         }, 0)
     }, [clearFinalizingTimers, defaultFeeTokenAddress, normalizedRunTokenAddress, open, runStatus])
 

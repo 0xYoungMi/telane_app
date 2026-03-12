@@ -386,9 +386,14 @@ export async function listSupportedTokens(orgId: string): Promise<SupportedToken
 
 export async function generateRunPdf(
     runId: string,
-    type: "run_summary_report_pdf" | "run_items_report_pdf" | "execution_trace_report_pdf",
+    type: "run_summary_report_pdf"
+        | "run_items_report_pdf"
+        | "execution_trace_report_pdf"
+        | "onchain_proof_report_pdf"
+        | "audit_event_log_report_pdf"
+        | "employee_payslip_pdf",
 ): Promise<{ blob: Blob; filename: string }> {
-    const baseURL = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000"
+    const baseURL = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:9000"
     const accessToken = getAccessToken()
     const controller = new AbortController()
     const timeout = setTimeout(() => controller.abort(), 45000)
