@@ -124,6 +124,15 @@ export type ExportJobFileType =
     | 'manifest_json'
     | 'checksums_txt'
 
+export type SelectableExportFileType =
+    | 'run_summary_report_pdf'
+    | 'run_items_report_pdf'
+    | 'execution_trace_report_pdf'
+    | 'onchain_proof_report_pdf'
+    | 'audit_event_log_report_pdf'
+    | 'change_diff_report_pdf'
+    | 'employee_payslip_pdf'
+
 export interface ExportJobFile {
     id?: string
     document_id: string
@@ -435,6 +444,17 @@ export async function clearDraftItems(runId: string): Promise<{ deleted: number 
 
 export async function createRunExportJob(runId: string): Promise<ExportJob> {
     return apiClient.post<ExportJob>(`/exports/runs/${runId}/jobs`, undefined, {
+        timeout: EXPORT_REQUEST_TIMEOUT_MS,
+    })
+}
+
+export async function createRunExportJobWithSelection(
+    runId: string,
+    selectedItems: SelectableExportFileType[],
+): Promise<ExportJob> {
+    return apiClient.post<ExportJob>(`/exports/runs/${runId}/jobs`, {
+        selectedItems,
+    }, {
         timeout: EXPORT_REQUEST_TIMEOUT_MS,
     })
 }

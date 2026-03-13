@@ -5,7 +5,12 @@ import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card"
 import { Loader2 } from "lucide-react"
-import { createRunExportJob, downloadExportJobZip, type ExportJob } from "@/lib/api/runs"
+import {
+    createRunExportJobWithSelection,
+    downloadExportJobZip,
+    type ExportJob,
+    type SelectableExportFileType,
+} from "@/lib/api/runs"
 
 interface ExportRunStatementModalProps {
     open: boolean
@@ -13,28 +18,63 @@ interface ExportRunStatementModalProps {
     runId: string
 }
 
+const SELECTABLE_EXPORT_ITEMS: Array<{ type: SelectableExportFileType; label: string }> = [
+    { type: "run_summary_report_pdf", label: "Run Summary" },
+    { type: "run_items_report_pdf", label: "Run Items" },
+    { type: "execution_trace_report_pdf", label: "Execution Trace" },
+    { type: "onchain_proof_report_pdf", label: "On-chain Proof" },
+    { type: "audit_event_log_report_pdf", label: "Audit Event Log" },
+    { type: "change_diff_report_pdf", label: "Change Diff" },
+    { type: "employee_payslip_pdf", label: "Employee Payslips" },
+]
+
 export function ExportRunStatementModal({ open, onOpenChange, runId }: ExportRunStatementModalProps) {
     const [isGenerating, setIsGenerating] = useState(false)
     const [isDownloading, setIsDownloading] = useState(false)
     const [job, setJob] = useState<ExportJob | null>(null)
     const [filename, setFilename] = useState<string>("")
     const [error, setError] = useState<string | null>(null)
+    const [selectedItems, setSelectedItems] = useState<SelectableExportFileType[]>(
+        SELECTABLE_EXPORT_ITEMS.map((item) => item.type),
+    )
 
-    const handleClose = () => {
-        if (isGenerating || isDownloading) return
+    const resetModalState = () => {
         setJob(null)
         setFilename("")
         setError(null)
+        setSelectedItems(SELECTABLE_EXPORT_ITEMS.map((item) => item.type))
+    }
+
+    const handleClose = () => {
+        if (isGenerating || isDownloading) return
+        resetModalState()
         onOpenChange(false)
+    }
+
+    const handleToggleItem = (type: SelectableExportFileType) => {
+        setSelectedItems((prev) => {
+            if (prev.includes(type)) return prev.filter((item) => item !== type)
+            return [...prev, type]
+        })
+    }
+    const handleSelectAll = () => {
+        setSelectedItems(SELECTABLE_EXPORT_ITEMS.map((item) => item.type))
+    }
+    const handleClearAll = () => {
+        setSelectedItems([])
     }
 
     const handleGenerate = async () => {
         if (!runId || isGenerating) return
+        if (selectedItems.length === 0) {
+            setError("Select at least one export item before generating.")
+            return
+        }
         setIsGenerating(true)
         setError(null)
 
         try {
-            const nextJob = await createRunExportJob(runId)
+            const nextJob = await createRunExportJobWithSelection(runId, selectedItems)
             setJob(nextJob)
             setFilename(nextJob.zip_file_key ?? "")
 
@@ -73,6 +113,8 @@ export function ExportRunStatementModal({ open, onOpenChange, runId }: ExportRun
             return
         }
         setIsDownloading(false)
+        resetModalState()
+        onOpenChange(false)
     }
 
     const canDownload = Boolean(job?.id && !job?.error_code)
@@ -101,26 +143,69 @@ export function ExportRunStatementModal({ open, onOpenChange, runId }: ExportRun
                     <CardContent className="px-6 pb-0 tempo-t-border rounded-t-xl">
                         <div className="pt-6 pb-6 space-y-3">
                             <div className="text-[12px] tempo-muted">
-                                Output: payrun export ZIP (plan-based file set)
+                                Output: payrun export ZIP
                             </div>
-                            {job ? (
-                                <div className="text-[12px] tempo-mono text-foreground/80">
-                                    Job: {job.id}
+                            <div className="space-y-2">
+                                <div className="flex items-center justify-between">
+                                    <span className="text-[11px] uppercase tracking-[0.08em] tempo-muted">
+                                        Include files {selectedItems.length}/{SELECTABLE_EXPORT_ITEMS.length}
+                                    </span>
+                                    <div className="flex items-center gap-3">
+                                        <button
+                                            type="button"
+                                            onClick={handleSelectAll}
+                                            disabled={isGenerating || isDownloading}
+                                            className="text-[11px] tempo-mono tempo-muted hover:text-foreground transition-colors disabled:opacity-40 cursor-pointer"
+                                        >
+                                            Select all
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={handleClearAll}
+                                            disabled={isGenerating || isDownloading}
+                                            className="text-[11px] tempo-mono tempo-muted hover:text-foreground transition-colors disabled:opacity-40 cursor-pointer"
+                                        >
+                                            Clear
+                                        </button>
+                                    </div>
                                 </div>
-                            ) : (
-                                <div className="text-[12px] tempo-muted">
-                                    No export job yet.
+                                <div className="max-h-[248px] overflow-auto">
+                                    {SELECTABLE_EXPORT_ITEMS.map((item) => {
+                                        const checked = selectedItems.includes(item.type)
+                                        return (
+                                            <label
+                                                key={item.type}
+                                                className="flex items-center gap-2.5 py-2 tempo-divider-dashed last:border-b-0 cursor-pointer select-none"
+                                            >
+                                                <input
+                                                    type="checkbox"
+                                                    checked={checked}
+                                                    onChange={() => handleToggleItem(item.type)}
+                                                    disabled={isGenerating || isDownloading}
+                                                    className="h-3.5 w-3.5 accent-muted-foreground"
+                                                />
+                                                <span className="min-w-0">
+                                                    <span
+                                                        className={`block text-[13px] leading-[1.25] ${
+                                                            checked ? "text-foreground/90" : "tempo-muted"
+                                                        }`}
+                                                    >
+                                                        {item.label}
+                                                    </span>
+                                                </span>
+                                            </label>
+                                        )
+                                    })}
                                 </div>
-                            )}
-                            {filename ? (
-                                <div className="text-[12px] tempo-mono text-foreground/80">
-                                    Ready: {filename}
-                                </div>
-                            ) : (
-                                <div className="text-[12px] tempo-muted">
-                                    No archive downloaded yet.
-                                </div>
-                            )}
+                            </div>
+                            <div className="text-[12px]">
+                                <span className="tempo-muted">Job ID: </span>
+                                <span className="tempo-mono text-foreground/80">{job?.id ?? "-"}</span>
+                            </div>
+                            <div className="text-[12px]">
+                                <span className="tempo-muted">Archive: </span>
+                                <span className="tempo-mono text-foreground/80">{filename || "-"}</span>
+                            </div>
                             {error ? <div className="text-[12px] text-destructive">{error}</div> : null}
                         </div>
                     </CardContent>
@@ -134,35 +219,37 @@ export function ExportRunStatementModal({ open, onOpenChange, runId }: ExportRun
                             >
                                 Cancel
                             </Button>
-                            <Button
-                                variant="outline"
-                                onClick={() => void handleGenerate()}
-                                disabled={isGenerating || isDownloading}
-                                className="h-8 px-3 tempo-btn-secondary tempo-text-action cursor-pointer"
-                            >
-                                {isGenerating ? (
-                                    <>
-                                        <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                                        Generating...
-                                    </>
-                                ) : (
-                                    "Generate"
-                                )}
-                            </Button>
-                            <Button
-                                onClick={() => void handleDownload()}
-                                disabled={!canDownload || isGenerating || isDownloading}
-                                className="h-8 px-3 tempo-btn-primary tempo-text-action cursor-pointer"
-                            >
-                                {isDownloading ? (
-                                    <>
-                                        <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                                        Downloading...
-                                    </>
-                                ) : (
-                                    "Download"
-                                )}
-                            </Button>
+                            {!canDownload ? (
+                                <Button
+                                    onClick={() => void handleGenerate()}
+                                    disabled={isGenerating || isDownloading}
+                                    className="h-8 px-3 tempo-btn-primary tempo-text-action cursor-pointer"
+                                >
+                                    {isGenerating ? (
+                                        <>
+                                            <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                                            Exporting...
+                                        </>
+                                    ) : (
+                                        "Export"
+                                    )}
+                                </Button>
+                            ) : (
+                                <Button
+                                    onClick={() => void handleDownload()}
+                                    disabled={isGenerating || isDownloading}
+                                    className="h-8 px-3 tempo-btn-primary tempo-text-action cursor-pointer"
+                                >
+                                    {isDownloading ? (
+                                        <>
+                                            <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                                            Downloading...
+                                        </>
+                                    ) : (
+                                        "Download"
+                                    )}
+                                </Button>
+                            )}
                         </div>
                     </CardFooter>
                 </Card>
