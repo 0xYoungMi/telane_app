@@ -95,7 +95,7 @@ export function EditRunItemModal({
                 payeeAddress: payeeAddress.trim(),
                 amount: amount.trim(),
                 reference: reference.trim(),
-                note: note.trim() || undefined,
+                note: note.trim(),
             })
             onClose()
         } catch (err: unknown) {

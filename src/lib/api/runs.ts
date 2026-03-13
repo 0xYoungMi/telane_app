@@ -391,7 +391,8 @@ export async function generateRunPdf(
         | "execution_trace_report_pdf"
         | "onchain_proof_report_pdf"
         | "audit_event_log_report_pdf"
-        | "employee_payslip_pdf",
+        | "employee_payslip_pdf"
+        | "change_diff_report_pdf",
 ): Promise<{ blob: Blob; filename: string }> {
     const baseURL = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:9000"
     const accessToken = getAccessToken()

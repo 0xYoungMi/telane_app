@@ -790,7 +790,7 @@ export default function RunDetailPage() {
                 payeeAddress: payload.payeeAddress.trim(),
                 amount: payload.amount.trim(),
                 reference: payload.reference.trim(),
-                note: payload.note?.trim() || undefined,
+                note: payload.note?.trim() ?? "",
             })
             await refreshRunAndItemsByPage(viewModePage)
             setEditingItem(null)
