@@ -2,7 +2,7 @@ import { apiClient } from "./client"
 import { requestOnce } from "./request-bus"
 import { getAccessToken } from "@/components/auth/auth-session"
 
-const EXPORT_REQUEST_TIMEOUT_MS = 120000
+const EXPORT_REQUEST_TIMEOUT_MS = 300000
 
 export interface CreateItemPayload {
     payeeAddress: string
