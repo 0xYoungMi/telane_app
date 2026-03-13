@@ -2,6 +2,8 @@ import { apiClient } from "./client"
 import { requestOnce } from "./request-bus"
 import { getAccessToken } from "@/components/auth/auth-session"
 
+const EXPORT_REQUEST_TIMEOUT_MS = 120000
+
 export interface CreateItemPayload {
     payeeAddress: string
     amount: string
@@ -107,6 +109,60 @@ export interface ListItemsResponse {
     hasMore: boolean
     cursorCreatedAt?: string
     cursorId?: string
+}
+
+export type ExportJobFileType =
+    | 'run_summary_report_pdf'
+    | 'run_items_report_pdf'
+    | 'execution_trace_report_pdf'
+    | 'onchain_proof_report_pdf'
+    | 'audit_event_log_report_pdf'
+    | 'change_diff_report_pdf'
+    | 'employee_payslip_pdf'
+    | 'verification_guide_pdf'
+    | 'index_pdf'
+    | 'manifest_json'
+    | 'checksums_txt'
+
+export interface ExportJobFile {
+    id?: string
+    document_id: string
+    file_type: ExportJobFileType
+    file_name: string
+    mime_type: string
+    file_key: string | null
+    file_size: number
+    checksum: string
+    metadata: Record<string, unknown>
+    created_at?: string
+}
+
+export interface ExportJob {
+    id: string
+    org_id: string
+    run_id: string
+    requested_by: string
+    zip_file_key: string | null
+    zip_file_size: number | null
+    zip_checksum: string | null
+    expires_at: string | null
+    is_expired?: boolean
+    created_at: string
+    updated_at: string
+    error_code: string | null
+    error_message: string | null
+    selected_items?: unknown
+    files?: ExportJobFile[]
+    file_count?: number
+}
+
+export interface ListExportJobsResponse {
+    items: ExportJob[]
+    total: number
+    page: number
+    pageLimit: number
+    totalPages: number
+    hasNext: boolean
 }
 
 
@@ -377,6 +433,83 @@ export async function clearDraftItems(runId: string): Promise<{ deleted: number 
     return apiClient.delete<{ deleted: number }>(`/runs/${runId}/items/draft`)
 }
 
+export async function createRunExportJob(runId: string): Promise<ExportJob> {
+    return apiClient.post<ExportJob>(`/exports/runs/${runId}/jobs`, undefined, {
+        timeout: EXPORT_REQUEST_TIMEOUT_MS,
+    })
+}
+
+export async function getExportJob(jobId: string): Promise<ExportJob> {
+    return apiClient.get<ExportJob>(`/exports/jobs/${jobId}`, {
+        timeout: EXPORT_REQUEST_TIMEOUT_MS,
+    })
+}
+
+export async function listExportJobs(params: {
+    orgId: string
+    runId?: string
+    page?: number
+    limit?: number
+}): Promise<ListExportJobsResponse> {
+    return apiClient.get<ListExportJobsResponse>('/exports/jobs', {
+        params,
+        timeout: EXPORT_REQUEST_TIMEOUT_MS,
+    })
+}
+
+export async function downloadExportJobZip(
+    jobId: string,
+    preferredFilename?: string | null,
+): Promise<{ blob: Blob; filename: string }> {
+    const baseURL = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:9000"
+    const accessToken = getAccessToken()
+    const controller = new AbortController()
+    const timeout = setTimeout(() => controller.abort(), EXPORT_REQUEST_TIMEOUT_MS)
+    let response: Response
+    try {
+        response = await fetch(`${baseURL}/exports/jobs/${jobId}/download`, {
+            method: "GET",
+            headers: accessToken
+                ? { Authorization: `Bearer ${accessToken}` }
+                : undefined,
+            signal: controller.signal,
+        })
+    } catch (error) {
+        if (error instanceof DOMException && error.name === "AbortError") {
+            throw new Error("Export download timed out. Please retry.")
+        }
+        throw error
+    } finally {
+        clearTimeout(timeout)
+    }
+
+    if (!response.ok) {
+        let message = `Failed to download export archive (${response.status})`
+        try {
+            const data = await response.json()
+            if (data && typeof data === "object") {
+                if ("message" in data && typeof data.message === "string") {
+                    message = data.message
+                } else if ("error" in data && typeof data.error === "string") {
+                    message = data.error
+                }
+            }
+        } catch {
+            // Keep default message when error body is non-JSON
+        }
+        throw new Error(message)
+    }
+
+    const contentDisposition = response.headers.get("content-disposition") || ""
+    const match = contentDisposition.match(/filename=\"?([^\";]+)\"?/)
+    const fallbackFilename = preferredFilename || `payrun_export_${jobId}.zip`
+
+    return {
+        blob: await response.blob(),
+        filename: match?.[1] || fallbackFilename,
+    }
+}
+
 export async function listSupportedTokens(orgId: string): Promise<SupportedToken[]> {
     return requestOnce(
         `listSupportedTokens:${orgId}`,
@@ -397,7 +530,7 @@ export async function generateRunPdf(
     const baseURL = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:9000"
     const accessToken = getAccessToken()
     const controller = new AbortController()
-    const timeout = setTimeout(() => controller.abort(), 45000)
+    const timeout = setTimeout(() => controller.abort(), EXPORT_REQUEST_TIMEOUT_MS)
     let response: Response
     try {
         response = await fetch(`${baseURL}/exports/runs/${runId}/pdf?type=${encodeURIComponent(type)}`, {
