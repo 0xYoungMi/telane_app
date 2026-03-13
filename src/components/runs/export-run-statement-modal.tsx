@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card"
@@ -50,6 +50,12 @@ export function ExportRunStatementModal({ open, onOpenChange, runId }: ExportRun
         resetModalState()
         onOpenChange(false)
     }
+
+    useEffect(() => {
+        if (!open && !isGenerating && !isDownloading) {
+            resetModalState()
+        }
+    }, [open, isGenerating, isDownloading])
 
     const handleToggleItem = (type: SelectableExportFileType) => {
         setSelectedItems((prev) => {
@@ -118,6 +124,7 @@ export function ExportRunStatementModal({ open, onOpenChange, runId }: ExportRun
     }
 
     const canDownload = Boolean(job?.id && !job?.error_code)
+    const selectionDisabled = isGenerating || isDownloading || Boolean(job?.id)
 
     return (
         <Dialog
@@ -154,7 +161,7 @@ export function ExportRunStatementModal({ open, onOpenChange, runId }: ExportRun
                                         <button
                                             type="button"
                                             onClick={handleSelectAll}
-                                            disabled={isGenerating || isDownloading}
+                                            disabled={selectionDisabled}
                                             className="text-[11px] tempo-mono tempo-muted hover:text-foreground transition-colors disabled:opacity-40 cursor-pointer"
                                         >
                                             Select all
@@ -162,7 +169,7 @@ export function ExportRunStatementModal({ open, onOpenChange, runId }: ExportRun
                                         <button
                                             type="button"
                                             onClick={handleClearAll}
-                                            disabled={isGenerating || isDownloading}
+                                            disabled={selectionDisabled}
                                             className="text-[11px] tempo-mono tempo-muted hover:text-foreground transition-colors disabled:opacity-40 cursor-pointer"
                                         >
                                             Clear
@@ -181,7 +188,7 @@ export function ExportRunStatementModal({ open, onOpenChange, runId }: ExportRun
                                                     type="checkbox"
                                                     checked={checked}
                                                     onChange={() => handleToggleItem(item.type)}
-                                                    disabled={isGenerating || isDownloading}
+                                                    disabled={selectionDisabled}
                                                     className="h-3.5 w-3.5 accent-muted-foreground"
                                                 />
                                                 <span className="min-w-0">
@@ -198,13 +205,16 @@ export function ExportRunStatementModal({ open, onOpenChange, runId }: ExportRun
                                     })}
                                 </div>
                             </div>
-                            <div className="text-[12px]">
-                                <span className="tempo-muted">Job ID: </span>
-                                <span className="tempo-mono text-foreground/80">{job?.id ?? "-"}</span>
+                            <div className="flex items-start gap-1.5 text-[12px]">
+                                <span className="tempo-muted shrink-0">Job ID:</span>
+                                <span className="tempo-mono text-foreground/80 break-all">{job?.id ?? "-"}</span>
                             </div>
-                            <div className="text-[12px]">
-                                <span className="tempo-muted">Archive: </span>
-                                <span className="tempo-mono text-foreground/80">{filename || "-"}</span>
+                            <div className="flex items-start gap-1.5 text-[12px]">
+                                <span className="tempo-muted shrink-0">Archive:</span>
+                                <span className="tempo-mono text-foreground/80 break-all flex-1">{filename || "-"}</span>
+                            </div>
+                            <div className="text-[12px] tempo-muted">
+                                ZIP generation typically takes 1-5 minutes depending on how many export items you select.
                             </div>
                             {error ? <div className="text-[12px] text-destructive">{error}</div> : null}
                         </div>
