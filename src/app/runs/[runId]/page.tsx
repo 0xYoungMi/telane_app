@@ -51,6 +51,7 @@ import { chainLabelById } from "@/constants/chains"
 import { ExportRunStatementModal } from "@/components/runs/export-run-statement-modal"
 import { DeleteRunModal } from "@/components/runs/delete-run-modal"
 import { UpdateRunModal } from "@/components/runs/update-run-modal"
+import { TxSequenceDetailsModal } from "@/components/runs/tx-sequence-details-modal"
 import {
     DropdownMenu,
     DropdownMenuContent,
@@ -94,6 +95,7 @@ export default function RunDetailPage() {
     const [isMarkingReady, setIsMarkingReady] = useState(false)
     const [isCancelingReady, setIsCancelingReady] = useState(false)
     const [isExportModalOpen, setIsExportModalOpen] = useState(false)
+    const [isTxSequenceDetailsOpen, setIsTxSequenceDetailsOpen] = useState(false)
     const [isUpdateRunModalOpen, setIsUpdateRunModalOpen] = useState(false)
     const [isUpdatingRun, setIsUpdatingRun] = useState(false)
     const [updateRunError, setUpdateRunError] = useState<string | null>(null)
@@ -298,6 +300,15 @@ export default function RunDetailPage() {
         && run.feeTokenAddress.toLowerCase() !== run.tokenAddress.toLowerCase(),
     )
     const txSequenceCount = run?.transactionSnapshots?.length ?? 0
+    const canOpenTxSequenceDetails = run != null
+        && txSequenceCount > 0
+        && [
+            PayrollRunStatus.EXECUTING,
+            PayrollRunStatus.SUBMITTED,
+            PayrollRunStatus.PARTIAL_FAILED,
+            PayrollRunStatus.FAILED,
+            PayrollRunStatus.SETTLED,
+        ].includes(run.status)
     const confirmedChainTxCount = (run?.transactionSnapshots ?? []).filter(
         (snapshot) => snapshot.status === "confirmed",
     ).length
@@ -1373,7 +1384,18 @@ export default function RunDetailPage() {
                             </div>
                             <div className="min-h-[52px]">
                                 <div className="text-[11px] tempo-muted uppercase tracking-wider mb-1">Tx Sequences</div>
-                                <div className="text-[13px] font-medium">{txSequenceCount}</div>
+                                <div className="flex items-center gap-2">
+                                    <div className="text-[13px] font-medium">{txSequenceCount}</div>
+                                    <Button
+                                        variant="ghost"
+                                        size="sm"
+                                        onClick={() => setIsTxSequenceDetailsOpen(true)}
+                                        disabled={!canOpenTxSequenceDetails}
+                                        className="h-6 px-2 tempo-btn-secondary text-[10px] font-medium leading-none cursor-pointer"
+                                    >
+                                        Details
+                                    </Button>
+                                </div>
                             </div>
                             <div className="min-h-[52px]">
                                 <div className="text-[11px] tempo-muted uppercase tracking-wider mb-1">On-chain Confirmations</div>
@@ -1955,6 +1977,11 @@ export default function RunDetailPage() {
                     open={isExportModalOpen}
                     onOpenChange={setIsExportModalOpen}
                     runId={runId}
+                />
+                <TxSequenceDetailsModal
+                    open={isTxSequenceDetailsOpen}
+                    onOpenChange={setIsTxSequenceDetailsOpen}
+                    snapshots={run?.transactionSnapshots}
                 />
                 <UpdateRunModal
                     open={isUpdateRunModalOpen}
