@@ -54,11 +54,20 @@ export default function ResetPasswordPage() {
     const canSubmitEmail = useMemo(() => /\S+@\S+\.\S+/.test(email), [email])
     const passwordValidationError = useMemo(() => {
         if (!canSetPassword) return null
-        if (!password || !confirmPassword) return "Please fill in both password fields."
-        if (!isStrongPassword(password)) return "Password must be at least 8 characters and include lowercase, uppercase, and a number."
+        if (passwordUpdated) return null
+        if (!password || !confirmPassword) return null
         if (password !== confirmPassword) return "Passwords do not match."
+        if (!isStrongPassword(password)) return "Password must be at least 8 characters and include lowercase, uppercase, and a number."
         return null
-    }, [canSetPassword, password, confirmPassword])
+    }, [canSetPassword, passwordUpdated, password, confirmPassword])
+
+    const canSubmitPasswordUpdate =
+        canSetPassword
+        && !passwordUpdated
+        && Boolean(password)
+        && Boolean(confirmPassword)
+        && password === confirmPassword
+        && isStrongPassword(password)
 
     const handleRequestReset = async () => {
         if (!canSubmitEmail || submitting) return
@@ -181,7 +190,7 @@ export default function ResetPasswordPage() {
                                     type="button"
                                     className="w-full h-9 tempo-btn-primary tempo-text-action cursor-pointer"
                                     onClick={() => void handleUpdatePassword()}
-                                    disabled={Boolean(passwordValidationError) || submitting}
+                                    disabled={!canSubmitPasswordUpdate || submitting}
                                 >
                                     {submitting ? "Updating..." : "Update password"}
                                 </Button>
