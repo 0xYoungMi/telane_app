@@ -495,7 +495,10 @@ export function Header({ organizations = [] }: HeaderProps) {
                                             </AvatarFallback>
                                         )}
                                     </Avatar>
-                                    <span className="tempo-text-action truncate max-w-[120px] hidden lg:block" title={displayName}>
+                                    <span
+                                        className="tempo-text-action hidden lg:inline-block whitespace-nowrap"
+                                        title={displayName}
+                                    >
                                         {displayName}
                                     </span>
                                     <ChevronsUpDown className="h-3 w-3 opacity-30" />

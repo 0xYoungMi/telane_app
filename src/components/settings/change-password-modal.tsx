@@ -7,30 +7,35 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/compone
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card"
 import { createClient } from "@/lib/supabase/client"
 import { getFriendlyAuthError, isStrongPassword } from "@/lib/auth/errors"
+import { useAuth } from "@/components/auth/auth-provider"
 
-type ResetPasswordModalProps = {
+type ChangePasswordModalProps = {
     open: boolean
     onOpenChange: (open: boolean) => void
     onUpdated?: () => void
 }
 
-export function ResetPasswordModal({ open, onOpenChange, onUpdated }: ResetPasswordModalProps) {
+export function ChangePasswordModal({ open, onOpenChange, onUpdated }: ChangePasswordModalProps) {
     const supabase = createClient()
+    const { user } = useAuth()
+    const [currentPassword, setCurrentPassword] = useState("")
     const [password, setPassword] = useState("")
     const [confirmPassword, setConfirmPassword] = useState("")
     const [isSubmitting, setIsSubmitting] = useState(false)
     const [error, setError] = useState<string | null>(null)
 
     const validationError = useMemo(() => {
+        if (!currentPassword) return "Please enter your current password."
         if (!password || !confirmPassword) return "Please fill in both password fields."
         if (!isStrongPassword(password)) {
             return "Password must be at least 8 characters and include lowercase, uppercase, and a number."
         }
         if (password !== confirmPassword) return "Passwords do not match."
         return null
-    }, [password, confirmPassword])
+    }, [currentPassword, password, confirmPassword])
 
     const reset = () => {
+        setCurrentPassword("")
         setPassword("")
         setConfirmPassword("")
         setError(null)
@@ -48,6 +53,20 @@ export function ResetPasswordModal({ open, onOpenChange, onUpdated }: ResetPassw
         setIsSubmitting(true)
         setError(null)
         try {
+            if (!user?.email) {
+                setError("Unable to verify account email. Please sign in again.")
+                return
+            }
+
+            const { error: verifyError } = await supabase.auth.signInWithPassword({
+                email: user.email,
+                password: currentPassword,
+            })
+            if (verifyError) {
+                setError("Current password is incorrect.")
+                return
+            }
+
             const { error: updateError } = await supabase.auth.updateUser({ password })
             if (updateError) {
                 setError(getFriendlyAuthError(updateError.message))
@@ -77,17 +96,28 @@ export function ResetPasswordModal({ open, onOpenChange, onUpdated }: ResetPassw
             <DialogContent showCloseButton={false} className="p-0 border-none bg-transparent shadow-none max-w-none w-full">
                 <DialogTitle className="sr-only">Reset password</DialogTitle>
                 <DialogDescription className="sr-only">
-                    Update account password for email sign-in.
+                    Change account password for email sign-in.
                 </DialogDescription>
                 <Card className="w-full max-w-none tempo-popover shadow-none gap-0">
                     <CardHeader className="px-6 pb-5">
-                        <CardTitle className="tempo-text-card-title">Reset Password</CardTitle>
+                        <CardTitle className="tempo-text-card-title">Change Password</CardTitle>
                         <CardDescription className="tempo-text-body">
-                            Update your account password for email sign-in.
+                            Change your account password for email sign-in.
                         </CardDescription>
                     </CardHeader>
                     <CardContent className="px-6 pb-0 tempo-t-border rounded-t-xl">
                         <div className="pt-6 pb-6 space-y-4">
+                            <div>
+                                <div className="tempo-text-field-label">Current Password</div>
+                                <Input
+                                    value={currentPassword}
+                                    onChange={(event) => setCurrentPassword(event.target.value)}
+                                    type="password"
+                                    placeholder="••••••••"
+                                    className="h-9 mt-2 text-[13px] shadow-none"
+                                    disabled={isSubmitting}
+                                />
+                            </div>
                             <div>
                                 <div className="tempo-text-field-label">New Password</div>
                                 <Input

@@ -13,7 +13,7 @@ import { Input } from "@/components/ui/input"
 import { Switch } from "@/components/ui/switch"
 import { DeleteOrganizationModal } from "@/components/orgs/delete-organization-modal"
 import { TransferOwnershipModal } from "@/components/orgs/transfer-ownership-modal"
-import { ResetPasswordModal } from "@/components/settings/reset-password-modal"
+import { ChangePasswordModal } from "@/components/settings/change-password-modal"
 import { useAuth } from "@/components/auth/auth-provider"
 import dayjs from "dayjs"
 import { useToastStore } from "@/stores/toast-store"
@@ -61,7 +61,7 @@ export default function SettingsPage() {
     const [loadingTransferMembers, setLoadingTransferMembers] = useState(false)
     const [transferringOwnership, setTransferringOwnership] = useState(false)
     const [deleteModalOpen, setDeleteModalOpen] = useState(false)
-    const [resetPasswordModalOpen, setResetPasswordModalOpen] = useState(false)
+    const [changePasswordModalOpen, setChangePasswordModalOpen] = useState(false)
     const [deletingOrganization, setDeletingOrganization] = useState(false)
     const [deleteOrganizationError, setDeleteOrganizationError] = useState<string | null>(null)
     const settingsRequestIdRef = useRef(0)
@@ -644,7 +644,7 @@ export default function SettingsPage() {
                                 <TableCell className="px-4 border-t border-[var(--tempo-border)] first:rounded-tl-xl last:rounded-tr-xl rounded-b-xl">
                                     <div className="flex items-center justify-between gap-4">
                                         <div className="min-w-0">
-                                            <p className="text-[14px] leading-[20px]">Reset Password</p>
+                                            <p className="text-[14px] leading-[20px]">Change Password</p>
                                             <p className="text-[12px] leading-[18px] tempo-muted">
                                                 {canResetPassword
                                                     ? "Update your account password for email sign-in."
@@ -654,10 +654,10 @@ export default function SettingsPage() {
                                         <Button
                                             variant="outline"
                                             className="tempo-btn-secondary cursor-pointer shrink-0"
-                                            onClick={() => setResetPasswordModalOpen(true)}
+                                            onClick={() => setChangePasswordModalOpen(true)}
                                             disabled={!canResetPassword}
                                         >
-                                            Reset
+                                            Change
                                         </Button>
                                     </div>
                                 </TableCell>
@@ -688,9 +688,9 @@ export default function SettingsPage() {
                 errorMessage={deleteOrganizationError}
                 onConfirm={() => void handleDeleteOrganization()}
             />
-            <ResetPasswordModal
-                open={resetPasswordModalOpen}
-                onOpenChange={setResetPasswordModalOpen}
+            <ChangePasswordModal
+                open={changePasswordModalOpen}
+                onOpenChange={setChangePasswordModalOpen}
                 onUpdated={() => {
                     pushToast({
                         tone: "success",

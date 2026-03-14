@@ -17,6 +17,40 @@ export function getFriendlyAuthError(message?: string): string {
         return "This email is already registered. Try signing in."
     }
     if (
+        text.includes("reauthentication")
+        || text.includes("reauthenticate")
+        || text.includes("requires recent login")
+        || text.includes("recently logged in")
+        || text.includes("login is required to change password")
+    ) {
+        return "For security, please verify your identity and try changing your password again."
+    }
+    if (
+        text.includes("nonce")
+        || text.includes("otp")
+        || text.includes("one-time password")
+        || text.includes("token has expired")
+        || text.includes("expired")
+        || text.includes("invalid token")
+        || text.includes("token is invalid")
+    ) {
+        return "This verification link or code is invalid or expired. Please request a new one."
+    }
+    if (
+        text.includes("same_password")
+        || text.includes("new password should be different from the old password")
+    ) {
+        return "New password must be different from your current password."
+    }
+    if (
+        text.includes("weak_password")
+        || text.includes("password is too weak")
+        || text.includes("password does not meet")
+        || text.includes("password is invalid")
+    ) {
+        return "Password is too weak. Use at least 8 characters with lowercase, uppercase, and a number."
+    }
+    if (
         text.includes("password should be")
         || text.includes("password should contain")
         || text.includes("password must")
