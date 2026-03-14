@@ -278,7 +278,18 @@ export default function RunDetailPage() {
         PayrollRunStatus.FAILED,
         PayrollRunStatus.SETTLED,
     ].includes(run.status)
+    const shouldShowExport = run != null && [
+        PayrollRunStatus.SETTLED,
+        PayrollRunStatus.FAILED,
+    ].includes(run.status)
     const isScheduledEnabled = runExecutionMetadata.scheduled?.enabled === true
+    const scheduledValidAfter = runExecutionMetadata.scheduled?.validAfter
+    const isValidScheduledValidAfter = typeof scheduledValidAfter === "number" && Number.isFinite(scheduledValidAfter)
+    const nowUnix = Math.floor(Date.now() / 1000)
+    const shouldDisplayScheduling = run?.status === PayrollRunStatus.EXECUTING
+        && isScheduledEnabled
+        && isValidScheduledValidAfter
+        && nowUnix < scheduledValidAfter
     const isConcurrentEnabled = runExecutionMetadata.concurrent?.enabled === true
     const isAccessKeyEnabled = runExecutionMetadata.accessKey?.enabled === true
     const isCustomFeeTokenEnabled = Boolean(
@@ -1004,8 +1015,7 @@ export default function RunDetailPage() {
                                 <Skeleton className="h-4 w-48" />
                             </div>
                             <div className="flex items-center gap-3">
-                                <Skeleton className="h-9 w-9" />
-                                <Skeleton className="h-9 w-9" />
+                                <Skeleton className="h-9 w-24" />
                                 <Skeleton className="h-9 w-24" />
                             </div>
                         </div>
@@ -1179,15 +1189,17 @@ export default function RunDetailPage() {
                                         </Button>
                                     </div>
                                 )}
-                                <Button
-                                    variant="default"
-                                    onClick={() => setIsExportModalOpen(true)}
-                                    title="Export run statement PDF"
-                                    className="tempo-btn-primary cursor-pointer"
-                                >
-                                    <Download className="h-4 w-4 mr-2" />
-                                    Export
-                                </Button>
+                                {shouldShowExport && (
+                                    <Button
+                                        variant="default"
+                                        onClick={() => setIsExportModalOpen(true)}
+                                        title="Export run statement PDF"
+                                        className="tempo-btn-primary cursor-pointer"
+                                    >
+                                        <Download className="h-4 w-4 mr-2" />
+                                        Export
+                                    </Button>
+                                )}
                             </div>
 
                             {/* Primary Actions */}
@@ -1207,7 +1219,7 @@ export default function RunDetailPage() {
                                         {isMarkingReady ? (
                                             "Marking ready..."
                                         ) : (
-                                            "Mark Ready"
+                                            "Ready"
                                         )}
                                     </Button>
                                 )}
@@ -1222,7 +1234,7 @@ export default function RunDetailPage() {
                                                 title="Revert run from ready to draft"
                                                 className="tempo-btn-secondary cursor-pointer"
                                             >
-                                                {isCancelingReady ? "Canceling..." : "Cancel Ready"}
+                                                {isCancelingReady ? "Canceling..." : "Cancel"}
                                             </Button>
                                         )}
                                         <Button
@@ -1268,7 +1280,7 @@ export default function RunDetailPage() {
                                         title="Stop the current execution process"
                                         className="tempo-btn-secondary cursor-pointer"
                                     >
-                                        {isCancelingExecution ? "Stopping..." : "Stop Execution"}
+                                        {isCancelingExecution ? "Stopping..." : "Stop"}
                                     </Button>
                                 )}
                                 {canResume && (
@@ -1438,7 +1450,9 @@ export default function RunDetailPage() {
                                     </div>
                                 ) : (
                                     <>
-                                        <div className="text-2xl font-bold uppercase tracking-tight italic tempo-mono">{run.status}</div>
+                                        <div className="text-2xl font-bold uppercase tracking-tight italic tempo-mono">
+                                            {shouldDisplayScheduling ? "SCHEDULING" : run.status}
+                                        </div>
                                         <div className="flex items-center gap-2 mt-2">
                                             <div className={`w-2 h-2 rounded-full ${isRefreshing ? 'bg-yellow-400' : 'bg-green-500 animate-pulse'}`} />
                                             <span className="text-[11px] tempo-muted font-medium uppercase tracking-wider">
@@ -1469,6 +1483,11 @@ export default function RunDetailPage() {
                                                         <div className="text-[10px] tempo-muted">
                                                             Expire At: {formatOptionalTimestamp(runExecutionMetadata.scheduled?.validBefore)}
                                                         </div>
+                                                        {shouldDisplayScheduling ? (
+                                                            <div className="text-[10px] tempo-muted mt-3">
+                                                                In exports, this phase is shown as Executing.
+                                                            </div>
+                                                        ) : null}
                                                     </div>
                                                 ) : null}
                                             </div>
@@ -1520,19 +1539,7 @@ export default function RunDetailPage() {
                             return null
                         })()}
                     </div>
-                    {isExecutionRefreshing ? (
-                        <div className="relative mx-4 mt-8 min-h-[88px]">
-                            <div className="flex justify-between">
-                                {[...Array(5)].map((_, i) => (
-                                    <div key={i} className="flex flex-col items-center w-[120px]">
-                                        <Skeleton className="h-3 w-3 rounded-full" />
-                                        <Skeleton className="mt-3 h-4 w-16" />
-                                        <Skeleton className="mt-1 h-4 w-24" />
-                                    </div>
-                                ))}
-                            </div>
-                        </div>
-                    ) : (() => {
+                    {(() => {
                         const steps = [
                             PayrollRunStatus.DRAFT,
                             PayrollRunStatus.READY,
@@ -1543,7 +1550,7 @@ export default function RunDetailPage() {
                         const labels: Partial<Record<PayrollRunStatus, string>> = {
                             [PayrollRunStatus.DRAFT]: 'Draft',
                             [PayrollRunStatus.READY]: 'Ready',
-                            [PayrollRunStatus.EXECUTING]: 'Executing',
+                            [PayrollRunStatus.EXECUTING]: shouldDisplayScheduling ? 'Scheduling' : 'Executing',
                             [PayrollRunStatus.SUBMITTED]: 'Submitted',
                             [PayrollRunStatus.SETTLED]: 'Settled',
                         }
@@ -1733,8 +1740,7 @@ export default function RunDetailPage() {
                                             </DropdownMenuTrigger>
                                             <DropdownMenuContent align="end" className="w-40 tempo-popover shadow-none rounded-lg p-1">
                                                 <DropdownMenuItem
-                                                    onSelect={(event) => {
-                                                        event.preventDefault()
+                                                    onSelect={() => {
                                                         handleOpenAddItemModal()
                                                     }}
                                                     disabled={isExecutionInProgress || isItemMutating || isAddItemModalOpen || isEditItemModalOpen || isRemoveItemModalOpen}
@@ -1742,8 +1748,7 @@ export default function RunDetailPage() {
                                                     Add Item
                                                 </DropdownMenuItem>
                                                 <DropdownMenuItem
-                                                    onSelect={(event) => {
-                                                        event.preventDefault()
+                                                    onSelect={() => {
                                                         setIsImportModalOpen(true)
                                                     }}
                                                     disabled={isFreePlan || isExecutionInProgress || isItemMutating || isAddItemModalOpen || isEditItemModalOpen || isRemoveItemModalOpen}

@@ -4,7 +4,6 @@ import { useEffect, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card"
-import { Loader2 } from "lucide-react"
 import {
     createRunExportJobWithSelection,
     downloadExportJobZip,
@@ -237,7 +236,6 @@ export function ExportRunStatementModal({ open, onOpenChange, runId }: ExportRun
                                 >
                                     {isGenerating ? (
                                         <>
-                                            <Loader2 className="h-4 w-4 mr-2 animate-spin" />
                                             Exporting...
                                         </>
                                     ) : (
@@ -252,7 +250,6 @@ export function ExportRunStatementModal({ open, onOpenChange, runId }: ExportRun
                                 >
                                     {isDownloading ? (
                                         <>
-                                            <Loader2 className="h-4 w-4 mr-2 animate-spin" />
                                             Downloading...
                                         </>
                                     ) : (
