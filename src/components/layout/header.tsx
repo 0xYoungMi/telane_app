@@ -23,6 +23,7 @@ import { CreateOrgModal } from "@/components/orgs/create-org-modal"
 import { JoinOrgModal } from "@/components/orgs/join-org-modal"
 import { usePublicPolicy } from "@/hooks/usePublicPolicy"
 import { CopyButton } from "@/components/common/copy-button"
+import { FundPasskeyModal } from "@/components/layout/fund-passkey-modal"
 
 interface HeaderProps {
     organizations?: Organization[]
@@ -89,6 +90,7 @@ export function Header({ organizations = [] }: HeaderProps) {
     // 创建组织相关状态
     const [showCreateForm, setShowCreateForm] = useState(false)
     const [showJoinOrgForm, setShowJoinOrgForm] = useState(false)
+    const [showFundPasskeyModal, setShowFundPasskeyModal] = useState(false)
 
     const handleLogout = async () => {
         const supabase = createClient()
@@ -386,6 +388,18 @@ export function Header({ organizations = [] }: HeaderProps) {
                                             variant="ghost"
                                             className="w-full justify-start h-9 px-2 text-foreground hover:text-foreground hover:bg-muted/30 cursor-pointer"
                                             onClick={() => {
+                                                setPasskeyOpen(false)
+                                                setShowFundPasskeyModal(true)
+                                            }}
+                                        >
+                                            <PlusCircle className="mr-2 h-4 w-4" />
+                                            Deposit
+                                        </Button>
+                                        <div className="tempo-divider-dashed -mx-4" />
+                                        <Button
+                                            variant="ghost"
+                                            className="w-full justify-start h-9 px-2 text-foreground hover:text-foreground hover:bg-muted/30 cursor-pointer"
+                                            onClick={() => {
                                                 handlePasskeySignOut()
                                                 setPasskeyOpen(false)
                                             }}
@@ -548,6 +562,12 @@ export function Header({ organizations = [] }: HeaderProps) {
             <JoinOrgModal
                 open={showJoinOrgForm}
                 onOpenChange={setShowJoinOrgForm}
+            />
+            <FundPasskeyModal
+                open={showFundPasskeyModal}
+                onOpenChange={setShowFundPasskeyModal}
+                address={address}
+                supportedTokens={supportedTokens}
             />
         </>
     )

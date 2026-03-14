@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation"
 import { cn } from "@/lib/utils"
 
 const navigation = [
+    { name: "Home", href: "/" },
     { name: "Runs", href: "/runs" },
     { name: "Payees", href: "/payees" },
     { name: "Members", href: "/members" },
