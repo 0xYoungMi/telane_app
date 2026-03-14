@@ -1,6 +1,5 @@
 import { apiClient } from "./client"
 import { requestOnce } from "./request-bus"
-import { getAccessToken } from "@/components/auth/auth-session"
 
 const EXPORT_REQUEST_TIMEOUT_MS = 300000
 
@@ -459,73 +458,21 @@ export async function createRunExportJobWithSelection(
     })
 }
 
-export async function getExportJob(jobId: string): Promise<ExportJob> {
-    return apiClient.get<ExportJob>(`/exports/jobs/${jobId}`, {
-        timeout: EXPORT_REQUEST_TIMEOUT_MS,
-    })
-}
-
-export async function listExportJobs(params: {
-    orgId: string
-    runId?: string
-    page?: number
-    limit?: number
-}): Promise<ListExportJobsResponse> {
-    return apiClient.get<ListExportJobsResponse>('/exports/jobs', {
-        params,
-        timeout: EXPORT_REQUEST_TIMEOUT_MS,
-    })
-}
-
 export async function downloadExportJobZip(
     jobId: string,
     preferredFilename?: string | null,
 ): Promise<{ blob: Blob; filename: string }> {
-    const baseURL = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:9000"
-    const accessToken = getAccessToken()
-    const controller = new AbortController()
-    const timeout = setTimeout(() => controller.abort(), EXPORT_REQUEST_TIMEOUT_MS)
-    let response: Response
-    try {
-        response = await fetch(`${baseURL}/exports/jobs/${jobId}/download`, {
-            method: "GET",
-            headers: accessToken
-                ? { Authorization: `Bearer ${accessToken}` }
-                : undefined,
-            signal: controller.signal,
-        })
-    } catch (error) {
-        if (error instanceof DOMException && error.name === "AbortError") {
-            throw new Error("Export download timed out. Please retry.")
-        }
-        throw error
-    } finally {
-        clearTimeout(timeout)
-    }
+    const response = await apiClient.getRaw<Blob>(`/exports/jobs/${jobId}/download`, {
+        timeout: EXPORT_REQUEST_TIMEOUT_MS,
+        responseType: "blob",
+    })
 
-    if (!response.ok) {
-        let message = `Failed to download export archive (${response.status})`
-        try {
-            const data = await response.json()
-            if (data && typeof data === "object") {
-                if ("message" in data && typeof data.message === "string") {
-                    message = data.message
-                } else if ("error" in data && typeof data.error === "string") {
-                    message = data.error
-                }
-            }
-        } catch {
-            // Keep default message when error body is non-JSON
-        }
-        throw new Error(message)
-    }
-
-    const contentDisposition = response.headers.get("content-disposition") || ""
+    const contentDisposition = response.headers["content-disposition"] || ""
     const match = contentDisposition.match(/filename=\"?([^\";]+)\"?/)
     const fallbackFilename = preferredFilename || `payrun_export_${jobId}.zip`
 
     return {
-        blob: await response.blob(),
+        blob: response.data,
         filename: match?.[1] || fallbackFilename,
     }
 }
@@ -535,59 +482,4 @@ export async function listSupportedTokens(orgId: string): Promise<SupportedToken
         `listSupportedTokens:${orgId}`,
         () => apiClient.get<SupportedToken[]>('/runs/supported-tokens', { params: { orgId } }),
     )
-}
-
-export async function generateRunPdf(
-    runId: string,
-    type: "run_summary_report_pdf"
-        | "run_items_report_pdf"
-        | "execution_trace_report_pdf"
-        | "onchain_proof_report_pdf"
-        | "audit_event_log_report_pdf"
-        | "employee_payslip_pdf"
-        | "change_diff_report_pdf",
-): Promise<{ blob: Blob; filename: string }> {
-    const baseURL = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:9000"
-    const accessToken = getAccessToken()
-    const controller = new AbortController()
-    const timeout = setTimeout(() => controller.abort(), EXPORT_REQUEST_TIMEOUT_MS)
-    let response: Response
-    try {
-        response = await fetch(`${baseURL}/exports/runs/${runId}/pdf?type=${encodeURIComponent(type)}`, {
-            method: "GET",
-            headers: accessToken
-                ? { Authorization: `Bearer ${accessToken}` }
-                : undefined,
-            signal: controller.signal,
-        })
-    } catch (error) {
-        if (error instanceof DOMException && error.name === "AbortError") {
-            throw new Error("PDF generation timed out. Please retry.")
-        }
-        throw error
-    } finally {
-        clearTimeout(timeout)
-    }
-
-    if (!response.ok) {
-        let message = `Failed to generate PDF (${response.status})`
-        try {
-            const data = await response.json()
-            if (data && typeof data === "object" && "message" in data && typeof data.message === "string") {
-                message = data.message
-            }
-        } catch {
-            // Keep default message when error body is non-JSON
-        }
-        throw new Error(message)
-    }
-
-    const contentDisposition = response.headers.get("content-disposition") || ""
-    const match = contentDisposition.match(/filename=\"?([^\";]+)\"?/)
-    const filename = match?.[1] || `${type}-${runId}.pdf`
-
-    return {
-        blob: await response.blob(),
-        filename,
-    }
 }

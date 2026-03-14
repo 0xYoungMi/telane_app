@@ -104,6 +104,10 @@ axiosInstance.interceptors.request.use(
 // Response interceptor for error handling
 axiosInstance.interceptors.response.use(
     (response: AxiosResponse) => {
+        const config = response.config as RawResponseRequestOptions
+        if (config.rawResponse === true) {
+            return response
+        }
         // Return response.data directly for successful responses
         return response.data
     },
@@ -147,6 +151,10 @@ export interface RequestOptions extends Omit<AxiosRequestConfig, 'headers'> {
     signal?: AbortSignal
     timeout?: number
     headers?: Record<string, string>
+}
+
+interface RawResponseRequestOptions extends RequestOptions {
+    rawResponse?: boolean
 }
 
 // Helper to merge headers with Authorization protection
@@ -203,6 +211,13 @@ export const apiClient = {
             ...options,
             headers: mergeHeaders(options?.headers),
         }),
+
+    getRaw: <T = unknown>(url: string, options?: RequestOptions): Promise<AxiosResponse<T>> =>
+        axiosInstance.get(url, {
+            ...options,
+            rawResponse: true,
+            headers: mergeHeaders(options?.headers),
+        } as unknown as AxiosRequestConfig) as Promise<AxiosResponse<T>>,
 }
 
 // TODO: Future enhancements (not implemented now):
