@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useRef, useState } from "react"
-import { useRouter, usePathname } from "next/navigation"
+import { useRouter, usePathname, useSearchParams } from "next/navigation"
 import { useAuth } from "./auth-provider"
 import { useOrgStore } from "@/stores/use-org-store"
 import { useRequestStore } from "@/stores/use-request-store"
@@ -13,11 +13,41 @@ export function AppGuard({ children }: { children: React.ReactNode }) {
     const { requests, refreshRequests } = useRequestStore()
     const router = useRouter()
     const pathname = usePathname()
+    const searchParams = useSearchParams()
     const lastBackgroundSyncAtRef = useRef<number>(0)
     const autoRedirectedToJoinRef = useRef<boolean>(false)
     const [isBootstrapping, setIsBootstrapping] = useState(false)
     const bootstrappedUserIdRef = useRef<string | null>(null)
     const [bootstrappedUserId, setBootstrappedUserId] = useState<string | null>(null)
+    const [hasAuthCallbackHash, setHasAuthCallbackHash] = useState<boolean>(() => {
+        if (typeof window === "undefined") return false
+        const hash = window.location.hash.toLowerCase()
+        return (
+            hash.includes("access_token=")
+            || hash.includes("refresh_token=")
+            || hash.includes("token_hash=")
+            || hash.includes("type=signup")
+            || hash.includes("error=")
+            || hash.includes("error_description=")
+        )
+    })
+    const isLoginPath = pathname === "/login"
+    const isAuthConfirmedPath = pathname === "/auth/confirmed"
+    const hasAuthCallbackQuery =
+        isAuthConfirmedPath
+        && (
+            searchParams.has("code")
+            || searchParams.has("token_hash")
+            || searchParams.has("type")
+            || searchParams.has("error")
+            || searchParams.has("error_code")
+        )
+    const canAccessPublicPath =
+        isLoginPath
+        || (
+            isAuthConfirmedPath
+            && (hasAuthCallbackQuery || hasAuthCallbackHash)
+        )
 
     const organizationCount = organizations?.length ?? 0
     const requestCount = requests?.length ?? 0
@@ -27,20 +57,39 @@ export function AppGuard({ children }: { children: React.ReactNode }) {
         && organizationCount === 0
         && requestCount > 0
         && pathname !== "/join-requests"
+        && !isAuthConfirmedPath
     const shouldShowOnboarding =
         !!user
         && !isBootstrapping
         && organizationCount === 0
         && requestCount === 0
-        && pathname !== "/login"
+        && !isLoginPath
+        && !isAuthConfirmedPath
     const shouldBlockForInitialBootstrap =
         !!user
-        && pathname !== "/login"
+        && !isLoginPath
+        && !isAuthConfirmedPath
         && bootstrappedUserId !== user.id
 
     useEffect(() => {
+        if (!isAuthConfirmedPath) {
+            setHasAuthCallbackHash(false)
+            return
+        }
+        const hash = typeof window !== "undefined" ? window.location.hash.toLowerCase() : ""
+        const hasMarker =
+            hash.includes("access_token=")
+            || hash.includes("refresh_token=")
+            || hash.includes("token_hash=")
+            || hash.includes("type=signup")
+            || hash.includes("error=")
+            || hash.includes("error_description=")
+        setHasAuthCallbackHash(hasMarker)
+    }, [isAuthConfirmedPath, pathname])
+
+    useEffect(() => {
         if (loading) return
-        if (!user || pathname === "/login") {
+        if (!user || isLoginPath || isAuthConfirmedPath) {
             setIsBootstrapping(false)
             bootstrappedUserIdRef.current = null
             setBootstrappedUserId(null)
@@ -69,13 +118,15 @@ export function AppGuard({ children }: { children: React.ReactNode }) {
         loading,
         user,
         pathname,
+        isLoginPath,
+        isAuthConfirmedPath,
         refreshOrganizations,
         refreshRequests,
     ])
 
     useEffect(() => {
         if (loading || !user) return
-        if (pathname === "/login") return
+        if (isLoginPath || isAuthConfirmedPath) return
 
         let inFlight = false
         const COOLDOWN_MS = 20_000
@@ -107,7 +158,7 @@ export function AppGuard({ children }: { children: React.ReactNode }) {
         return () => {
             document.removeEventListener("visibilitychange", handleVisibilityChange)
         }
-    }, [loading, user, pathname, refreshOrganizations, refreshRequests])
+    }, [loading, user, pathname, refreshOrganizations, refreshRequests, isLoginPath, isAuthConfirmedPath])
 
     useEffect(() => {
         if (pathname !== "/join-requests") {
@@ -117,13 +168,17 @@ export function AppGuard({ children }: { children: React.ReactNode }) {
 
     useEffect(() => {
         if (!loading) {
+            if (isAuthConfirmedPath && !hasAuthCallbackQuery && !hasAuthCallbackHash) {
+                router.replace(user ? "/" : "/login")
+            }
+
             // If not authenticated and not on login page, redirect to login
-            if (!user && pathname !== "/login") {
+            if (!user && !canAccessPublicPath) {
                 router.replace("/login")
             }
 
             // If authenticated and on login page, redirect to home
-            if (user && pathname === "/login") {
+            if (user && isLoginPath) {
                 router.replace("/")
             }
 
@@ -142,7 +197,7 @@ export function AppGuard({ children }: { children: React.ReactNode }) {
                 router.replace("/")
             }
         }
-    }, [user, loading, pathname, router, shouldRedirectToJoinRequests, isBootstrapping, organizationCount])
+    }, [user, loading, pathname, router, shouldRedirectToJoinRequests, isBootstrapping, organizationCount, canAccessPublicPath, isLoginPath, isAuthConfirmedPath, hasAuthCallbackQuery, hasAuthCallbackHash])
 
     // Show loading state while checking authentication or bootstrapping app data
     if (loading || isBootstrapping || shouldBlockForInitialBootstrap) {
@@ -165,12 +220,12 @@ export function AppGuard({ children }: { children: React.ReactNode }) {
     }
 
     // If not authenticated and not on login page, don't render children (will redirect)
-    if (!user && pathname !== "/login") {
+    if (!user && !canAccessPublicPath) {
         return null
     }
 
     // If authenticated and on login page, don't render children (will redirect)
-    if (user && pathname === "/login") {
+    if (user && isLoginPath) {
         return null
     }
 
