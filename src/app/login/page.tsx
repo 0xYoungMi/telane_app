@@ -10,6 +10,8 @@ import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "
 import { useForm } from "react-hook-form"
 import { z } from "zod"
 import { zodResolver } from "@hookform/resolvers/zod"
+import Link from "next/link"
+import { getFriendlyAuthError } from "@/lib/auth/errors"
 
 const loginSchema = z.object({
     email: z.string().email("Please enter a valid email address"),
@@ -18,24 +20,6 @@ const loginSchema = z.object({
 
 type LoginFormValues = z.infer<typeof loginSchema>
 type AuthMode = "login" | "signup"
-
-function getFriendlyAuthError(message?: string): string {
-    const text = (message || "").toLowerCase()
-    if (text.includes("over_email_send_rate_limit")) return "Too many emails were sent. Please wait a few minutes and try again."
-    if (text.includes("email rate limit exceeded")) return "Too many emails were sent. Please wait a few minutes and try again."
-    if (text.includes("invalid login credentials")) return "Invalid email or password."
-    if (text.includes("email not confirmed")) return "Please verify your email before signing in."
-    if (text.includes("already registered")) return "This email is already registered. Try signing in."
-    if (
-        text.includes("password should be")
-        || text.includes("password should contain")
-        || text.includes("password must")
-        || text.includes("password")
-    ) {
-        return "Password must be at least 8 characters and include lowercase, uppercase, and a number."
-    }
-    return message || "Authentication failed. Please try again."
-}
 
 export default function LoginPage() {
     const router = useRouter()
@@ -195,6 +179,16 @@ export default function LoginPage() {
                                     </FormItem>
                                 )}
                             />
+                            {mode === "login" ? (
+                                <div className="flex justify-end -mt-1">
+                                    <Link
+                                        href="/auth/reset-password"
+                                        className="text-[12px] tempo-mono tempo-muted hover:tempo-blue transition-colors"
+                                    >
+                                        Forgot password?
+                                    </Link>
+                                </div>
+                            ) : null}
                             {error && (
                                 <div className="text-[12px] font-medium text-destructive">{error}</div>
                             )}

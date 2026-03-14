@@ -17,6 +17,7 @@ export function AppGuard({ children }: { children: React.ReactNode }) {
     const lastBackgroundSyncAtRef = useRef<number>(0)
     const autoRedirectedToJoinRef = useRef<boolean>(false)
     const [isBootstrapping, setIsBootstrapping] = useState(false)
+    const [mountedAtMs] = useState<number>(() => Date.now())
     const bootstrappedUserIdRef = useRef<string | null>(null)
     const [bootstrappedUserId, setBootstrappedUserId] = useState<string | null>(null)
     const [hasAuthCallbackHash, setHasAuthCallbackHash] = useState<boolean>(() => {
@@ -33,6 +34,12 @@ export function AppGuard({ children }: { children: React.ReactNode }) {
     })
     const isLoginPath = pathname === "/login"
     const isAuthConfirmedPath = pathname === "/auth/confirmed"
+    const isResetPasswordPath = pathname === "/auth/reset-password"
+    const confirmedAtRaw = user?.email_confirmed_at
+    const confirmedAtMs = confirmedAtRaw ? new Date(confirmedAtRaw).getTime() : NaN
+    const isRecentlyEmailConfirmed =
+        Number.isFinite(confirmedAtMs)
+        && mountedAtMs - confirmedAtMs <= 30 * 60 * 1000
     const hasAuthCallbackQuery =
         isAuthConfirmedPath
         && (
@@ -44,9 +51,10 @@ export function AppGuard({ children }: { children: React.ReactNode }) {
         )
     const canAccessPublicPath =
         isLoginPath
+        || isResetPasswordPath
         || (
             isAuthConfirmedPath
-            && (hasAuthCallbackQuery || hasAuthCallbackHash)
+            && (hasAuthCallbackQuery || hasAuthCallbackHash || isRecentlyEmailConfirmed)
         )
 
     const organizationCount = organizations?.length ?? 0
@@ -58,6 +66,7 @@ export function AppGuard({ children }: { children: React.ReactNode }) {
         && requestCount > 0
         && pathname !== "/join-requests"
         && !isAuthConfirmedPath
+        && !isResetPasswordPath
     const shouldShowOnboarding =
         !!user
         && !isBootstrapping
@@ -65,10 +74,12 @@ export function AppGuard({ children }: { children: React.ReactNode }) {
         && requestCount === 0
         && !isLoginPath
         && !isAuthConfirmedPath
+        && !isResetPasswordPath
     const shouldBlockForInitialBootstrap =
         !!user
         && !isLoginPath
         && !isAuthConfirmedPath
+        && !isResetPasswordPath
         && bootstrappedUserId !== user.id
 
     useEffect(() => {
@@ -89,7 +100,7 @@ export function AppGuard({ children }: { children: React.ReactNode }) {
 
     useEffect(() => {
         if (loading) return
-        if (!user || isLoginPath || isAuthConfirmedPath) {
+        if (!user || isLoginPath || isAuthConfirmedPath || isResetPasswordPath) {
             setIsBootstrapping(false)
             bootstrappedUserIdRef.current = null
             setBootstrappedUserId(null)
@@ -120,13 +131,14 @@ export function AppGuard({ children }: { children: React.ReactNode }) {
         pathname,
         isLoginPath,
         isAuthConfirmedPath,
+        isResetPasswordPath,
         refreshOrganizations,
         refreshRequests,
     ])
 
     useEffect(() => {
         if (loading || !user) return
-        if (isLoginPath || isAuthConfirmedPath) return
+        if (isLoginPath || isAuthConfirmedPath || isResetPasswordPath) return
 
         let inFlight = false
         const COOLDOWN_MS = 20_000
@@ -158,7 +170,7 @@ export function AppGuard({ children }: { children: React.ReactNode }) {
         return () => {
             document.removeEventListener("visibilitychange", handleVisibilityChange)
         }
-    }, [loading, user, pathname, refreshOrganizations, refreshRequests, isLoginPath, isAuthConfirmedPath])
+    }, [loading, user, pathname, refreshOrganizations, refreshRequests, isLoginPath, isAuthConfirmedPath, isResetPasswordPath])
 
     useEffect(() => {
         if (pathname !== "/join-requests") {
@@ -168,7 +180,7 @@ export function AppGuard({ children }: { children: React.ReactNode }) {
 
     useEffect(() => {
         if (!loading) {
-            if (isAuthConfirmedPath && !hasAuthCallbackQuery && !hasAuthCallbackHash) {
+            if (isAuthConfirmedPath && !hasAuthCallbackQuery && !hasAuthCallbackHash && !isRecentlyEmailConfirmed) {
                 router.replace(user ? "/" : "/login")
             }
 
@@ -197,7 +209,7 @@ export function AppGuard({ children }: { children: React.ReactNode }) {
                 router.replace("/")
             }
         }
-    }, [user, loading, pathname, router, shouldRedirectToJoinRequests, isBootstrapping, organizationCount, canAccessPublicPath, isLoginPath, isAuthConfirmedPath, hasAuthCallbackQuery, hasAuthCallbackHash])
+    }, [user, loading, pathname, router, shouldRedirectToJoinRequests, isBootstrapping, organizationCount, canAccessPublicPath, isLoginPath, isAuthConfirmedPath, hasAuthCallbackQuery, hasAuthCallbackHash, isRecentlyEmailConfirmed])
 
     // Show loading state while checking authentication or bootstrapping app data
     if (loading || isBootstrapping || shouldBlockForInitialBootstrap) {

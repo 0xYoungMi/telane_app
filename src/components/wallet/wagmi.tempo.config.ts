@@ -5,7 +5,7 @@ import { tempoModerato } from "wagmi/chains"
 
 
 export const passkeyStoragePrefix = 'passkey:'
-export const keyManagerBaseUrl = 'http://localhost:8000/passkeys'
+export const keyManagerBaseUrl = `${process.env.NEXT_PUBLIC_API_BASE_URL}/passkeys`
 
 export type LocalPasskey = {
     credentialId: string

@@ -13,6 +13,8 @@ import { Input } from "@/components/ui/input"
 import { Switch } from "@/components/ui/switch"
 import { DeleteOrganizationModal } from "@/components/orgs/delete-organization-modal"
 import { TransferOwnershipModal } from "@/components/orgs/transfer-ownership-modal"
+import { ResetPasswordModal } from "@/components/settings/reset-password-modal"
+import { useAuth } from "@/components/auth/auth-provider"
 import dayjs from "dayjs"
 import { useToastStore } from "@/stores/toast-store"
 import {
@@ -35,6 +37,7 @@ type PlanKey = "free" | "pro" | "unlimited"
 
 export default function SettingsPage() {
     const router = useRouter()
+    const { user } = useAuth()
     const { currentOrgId, organizations, refreshOrganizations } = useOrgStore()
     const { billingSnapshot, billingLoaded } = useBillingStore()
     const pushToast = useToastStore((state) => state.pushToast)
@@ -58,6 +61,7 @@ export default function SettingsPage() {
     const [loadingTransferMembers, setLoadingTransferMembers] = useState(false)
     const [transferringOwnership, setTransferringOwnership] = useState(false)
     const [deleteModalOpen, setDeleteModalOpen] = useState(false)
+    const [resetPasswordModalOpen, setResetPasswordModalOpen] = useState(false)
     const [deletingOrganization, setDeletingOrganization] = useState(false)
     const [deleteOrganizationError, setDeleteOrganizationError] = useState<string | null>(null)
     const settingsRequestIdRef = useRef(0)
@@ -77,6 +81,10 @@ export default function SettingsPage() {
     const canUseAssetAllowlist = currentPlan === "unlimited"
     const canUseAddressAllowlist = currentPlan === "unlimited"
     const canUseOwnershipTransfer = currentPlan !== "free"
+    const authProviders = Array.isArray(user?.app_metadata?.providers)
+        ? (user?.app_metadata?.providers as string[])
+        : []
+    const canResetPassword = authProviders.includes("email") || user?.app_metadata?.provider === "email"
 
     const effectiveSpendingLimitEnabled = canUseSpendingLimit && spendingLimitEnabled
     const effectiveAssetAllowlistEnabled = canUseAssetAllowlist && assetAllowlistEnabled
@@ -625,6 +633,38 @@ export default function SettingsPage() {
                         </TableBody>
                     </Table>
                 </div>
+
+                <div>
+                    <div className="h-10 px-4 bg-background flex items-center border-t border-[var(--tempo-border)] rounded-t-xl">
+                        <h2 className="text-[13px] tracking-wider tempo-mono tempo-muted uppercase">Account Controls</h2>
+                    </div>
+                    <Table className="table-fixed border-separate border-spacing-0 text-sm">
+                        <TableBody className="[&_tr]:border-none">
+                            <TableRow className="h-16 border-none hover:bg-transparent">
+                                <TableCell className="px-4 border-t border-[var(--tempo-border)] first:rounded-tl-xl last:rounded-tr-xl rounded-b-xl">
+                                    <div className="flex items-center justify-between gap-4">
+                                        <div className="min-w-0">
+                                            <p className="text-[14px] leading-[20px]">Reset Password</p>
+                                            <p className="text-[12px] leading-[18px] tempo-muted">
+                                                {canResetPassword
+                                                    ? "Update your account password for email sign-in."
+                                                    : "This account is managed by Google sign-in."}
+                                            </p>
+                                        </div>
+                                        <Button
+                                            variant="outline"
+                                            className="tempo-btn-secondary cursor-pointer shrink-0"
+                                            onClick={() => setResetPasswordModalOpen(true)}
+                                            disabled={!canResetPassword}
+                                        >
+                                            Reset
+                                        </Button>
+                                    </div>
+                                </TableCell>
+                            </TableRow>
+                        </TableBody>
+                    </Table>
+                </div>
             </div>
             <TransferOwnershipModal
                 open={transferModalOpen}
@@ -647,6 +687,16 @@ export default function SettingsPage() {
                 isSubmitting={deletingOrganization}
                 errorMessage={deleteOrganizationError}
                 onConfirm={() => void handleDeleteOrganization()}
+            />
+            <ResetPasswordModal
+                open={resetPasswordModalOpen}
+                onOpenChange={setResetPasswordModalOpen}
+                onUpdated={() => {
+                    pushToast({
+                        tone: "success",
+                        title: "Password updated",
+                    })
+                }}
             />
         </Layout>
     )

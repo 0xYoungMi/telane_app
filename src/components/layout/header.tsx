@@ -45,6 +45,10 @@ export function Header({ organizations = [] }: HeaderProps) {
     const displayName = user?.user_metadata?.name ?? user?.email ?? "User"
     const avatarUrl = user?.user_metadata?.picture ?? user?.user_metadata?.avatar_url ?? null
     const avatarFallback = displayName.slice(0, 2).toUpperCase()
+    const accountDropdownWidth = useMemo(() => {
+        const basis = user?.email ?? displayName
+        return `${basis.length + 12}ch`
+    }, [displayName, user?.email])
 
     const webAuthnConnector = useMemo(
         () => connectors.find((connector) => connector.id === 'webAuthn'),
@@ -53,12 +57,14 @@ export function Header({ organizations = [] }: HeaderProps) {
     const handlePasskeySignIn = async () => {
         if (!webAuthnConnector || connect.isPending) return
         try {
+            setPasskeyAction("sign-in")
             await connect.mutateAsync({
                 connector: webAuthnConnector,
                 capabilities: { selectAccount: true, type: 'sign-in' },
             })
         } catch (error) {
             console.error(error)
+            setPasskeyAction(null)
         }
     }
 
@@ -66,12 +72,14 @@ export function Header({ organizations = [] }: HeaderProps) {
     const handlePasskeySignUp = async () => {
         if (!webAuthnConnector || connect.isPending) return
         try {
+            setPasskeyAction("sign-up")
             await connect.mutateAsync({
                 connector: webAuthnConnector,
                 capabilities: { type: 'sign-up' },
             })
         } catch (error) {
             console.error(error)
+            setPasskeyAction(null)
         }
     }
 
@@ -91,6 +99,7 @@ export function Header({ organizations = [] }: HeaderProps) {
     const [showCreateForm, setShowCreateForm] = useState(false)
     const [showJoinOrgForm, setShowJoinOrgForm] = useState(false)
     const [showFundPasskeyModal, setShowFundPasskeyModal] = useState(false)
+    const [passkeyAction, setPasskeyAction] = useState<"sign-in" | "sign-up" | null>(null)
 
     const handleLogout = async () => {
         const supabase = createClient()
@@ -100,6 +109,12 @@ export function Header({ organizations = [] }: HeaderProps) {
     useEffect(() => {
         if (connect.error) console.error(connect.error)
     }, [connect.error])
+
+    useEffect(() => {
+        if (isConnected || !connect.isPending) {
+            setPasskeyAction(null)
+        }
+    }, [isConnected, connect.isPending])
 
     const handleOrgChange = useCallback((orgId: string) => {
         setCurrentOrgId(orgId)
@@ -303,7 +318,9 @@ export function Header({ organizations = [] }: HeaderProps) {
                                     className="h-8 px-3 flex items-center gap-2 rounded-sm hover:bg-transparent"
                                 >
                                     <Fingerprint className="h-4 w-4 text-muted-foreground" />
-                                    <span className="tempo-text-action">Passkey</span>
+                                    <span className="tempo-text-action">
+                                        {connect.isPending && passkeyAction === "sign-in" ? "Signing in..." : "Passkey"}
+                                    </span>
                                     <ChevronsUpDown className="h-3 w-3 opacity-30" />
                                 </Button>
                             )}
@@ -484,7 +501,11 @@ export function Header({ organizations = [] }: HeaderProps) {
                                     <ChevronsUpDown className="h-3 w-3 opacity-30" />
                                 </Button>
                             </PopoverTrigger>
-                            <PopoverContent className="w-56 p-0 tempo-popover shadow-none rounded-xl" align="end">
+                            <PopoverContent
+                                className="p-0 tempo-popover shadow-none rounded-xl"
+                                align="end"
+                                style={{ width: accountDropdownWidth }}
+                            >
                                 {/* Header Section */}
                                 <div className="p-4 bg-background">
                                     <div className="flex items-center gap-3">
