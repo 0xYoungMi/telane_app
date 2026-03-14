@@ -1,36 +1,103 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Payrun WebApp
 
-## Getting Started
+Frontend for Payrun, built with Next.js 16 + React 19 + TypeScript.
 
-First, run the development server:
+## Prerequisites
+
+- Node.js 20+
+- pnpm 9+ (recommended)
+
+## Quick Start
+
+1. Install dependencies
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+pnpm install
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+2. Create local env file
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+```bash
+cp .env.example .env.local
+```
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+3. Fill required env values in `.env.local`:
 
-## Learn More
+- `NEXT_PUBLIC_API_BASE_URL`
+- `NEXT_PUBLIC_AUTH_SITE_URL`
+- `NEXT_PUBLIC_SUPABASE_URL`
+- `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_API_KEY`
 
-To learn more about Next.js, take a look at the following resources:
+4. Start dev server
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+```bash
+pnpm dev
+```
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+Open `http://localhost:3000`.
 
-## Deploy on Vercel
+## Environment Variables
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+Reference template: `.env.example`
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+### Runtime
+
+- `NEXT_PUBLIC_API_BASE_URL`: backend API base URL
+- `NEXT_PUBLIC_AUTH_SITE_URL`: frontend public URL used by auth redirects
+- `NEXT_PUBLIC_SUPABASE_URL`: Supabase project URL
+- `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_API_KEY`: Supabase publishable key
+- `NEXT_PUBLIC_TEMPO_EXPLORER_BASE_URL`: explorer base for tx links
+- `NEXT_PUBLIC_TEMPO_CHAIN_IDS`: comma-separated supported chain IDs
+
+### E2E (optional)
+
+- `PLAYWRIGHT_BASE_URL`
+- `E2E_SUPABASE_URL`
+- `E2E_SUPABASE_PUBLISHABLE_API_KEY`
+- `E2E_SUPABASE_STORAGE_KEY`
+- `E2E_ACCESS_TOKEN`
+- `E2E_REFRESH_TOKEN`
+- `E2E_RUN_ID`
+
+## Scripts
+
+- `pnpm dev`: start local development server
+- `pnpm build`: production build
+- `pnpm start`: run production server (after `pnpm build`)
+- `pnpm lint`: run ESLint
+- `pnpm test:e2e`: run Playwright tests
+- `pnpm test:e2e:ui`: run Playwright in UI mode
+- `pnpm test:e2e:headed`: run Playwright in headed browser mode
+
+## Auth Redirect Setup (Supabase)
+
+For email confirmation / password reset to return to this app:
+
+- Set `NEXT_PUBLIC_AUTH_SITE_URL` in env.
+- In Supabase Auth settings, allow redirect URLs including:
+  - `http://localhost:3000/auth/confirmed`
+  - `http://localhost:3000/auth/reset-password`
+  - Production equivalents on your deployed domain.
+
+## CI / Release Baseline
+
+Suggested minimal CI steps:
+
+1. `pnpm install --frozen-lockfile`
+2. `pnpm lint`
+3. `pnpm build`
+
+Provide env vars in CI using repository/hosting secrets (do not commit real `.env` files).
+
+## Deployment (Vercel)
+
+- Framework preset: Next.js
+- Build command: `pnpm build`
+- Install command: `pnpm install --frozen-lockfile`
+- Start command: `pnpm start` (used for self-hosting; Vercel uses Next output directly)
+- Configure all `NEXT_PUBLIC_*` env vars in Vercel project settings.
+
+## Notes
+
+- `.env*` files are gitignored by default.
+- `.env.example` is committed as the reproducible env contract for contributors and CI.
