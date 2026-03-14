@@ -319,7 +319,11 @@ export function Header({ organizations = [] }: HeaderProps) {
                                 >
                                     <Fingerprint className="h-4 w-4 text-muted-foreground" />
                                     <span className="tempo-text-action">
-                                        {connect.isPending && passkeyAction === "sign-in" ? "Signing in..." : "Passkey"}
+                                        {connect.isPending && passkeyAction === "sign-in"
+                                            ? "Signing in..."
+                                            : connect.isPending && passkeyAction === "sign-up"
+                                                ? "Creating..."
+                                                : "Passkey"}
                                     </span>
                                     <ChevronsUpDown className="h-3 w-3 opacity-30" />
                                 </Button>
