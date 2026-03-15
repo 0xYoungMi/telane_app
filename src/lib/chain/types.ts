@@ -1,7 +1,7 @@
 import { Address, Hex } from "viem"
 
 // Tempo TIP-20 tokens support `transferWithMemo(address,uint256,bytes32)`.
-// In Payrun, memo is server-derived (keccak256(runId:itemId)), and is read-only in the UI.
+// In Telane, memo is server-derived (keccak256(runId:itemId)), and is read-only in the UI.
 // memo must be bytes32 hex
 export interface TempoTransferWithMemoCallInput {
     tokenAddress: Address
@@ -11,5 +11,4 @@ export interface TempoTransferWithMemoCallInput {
     amount: string
     memo: Hex
 }
-
 

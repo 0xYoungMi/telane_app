@@ -107,7 +107,7 @@ export function ExportRunStatementModal({ open, onOpenChange, runId }: ExportRun
             const url = URL.createObjectURL(blob)
             const link = document.createElement("a")
             link.href = url
-            link.download = nextFilename || `payrun_export_${runId}_${job.id}.zip`
+            link.download = nextFilename || `telane_export_${runId}_${job.id}.zip`
             document.body.appendChild(link)
             link.click()
             document.body.removeChild(link)
@@ -149,7 +149,7 @@ export function ExportRunStatementModal({ open, onOpenChange, runId }: ExportRun
                     <CardContent className="px-6 pb-0 tempo-t-border rounded-t-xl">
                         <div className="pt-6 pb-6 space-y-3">
                             <div className="text-[12px] tempo-muted">
-                                Output: payrun export ZIP
+                                Output: telane export ZIP
                             </div>
                             <div className="space-y-2">
                                 <div className="flex items-center justify-between">

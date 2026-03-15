@@ -10,8 +10,8 @@ import { WalletProvider } from "@/components/wallet/wallet-provider"
 import { ToastViewport } from "@/components/common/toast-viewport"
 
 export const metadata: Metadata = {
-  title: "Payrun",
-  description: "Payrun Web App",
+  title: "Telane",
+  description: "Telane Web App",
 }
 
 export default function RootLayout({

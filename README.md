@@ -1,6 +1,6 @@
-# Payrun WebApp
+# Telane WebApp
 
-Frontend for Payrun, built with Next.js 16 + React 19 + TypeScript.
+Frontend for Telane, built with Next.js 16 + React 19 + TypeScript.
 
 ## Prerequisites
 

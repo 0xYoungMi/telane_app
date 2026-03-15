@@ -174,10 +174,10 @@ export function Header({ organizations = [] }: HeaderProps) {
                         aria-label="Go to home"
                     >
                         <div className="h-6 w-6 rounded-none bg-foreground flex items-center justify-center">
-                            <span className="text-[14px] font-bold italic text-background leading-none">P</span>
+                            <span className="text-[13px] font-extrabold text-background leading-none">T</span>
                         </div>
-                        <h1 className="text-[24px] font-bold tracking-tight text-foreground hidden sm:block">
-                            Payrun
+                        <h1 className="text-[24px] font-bold italic tracking-tight text-foreground hidden sm:block">
+                            Telane
                         </h1>
                     </button>
 

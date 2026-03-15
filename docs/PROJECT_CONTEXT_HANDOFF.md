@@ -1,4 +1,4 @@
-# Payrun Web 项目逻辑交接（新会话首读）
+# Telane Web 项目逻辑交接（新会话首读）
 
 ## 1) 项目目标与核心页面
 - 前端项目：`payrun-webapp`（Next.js App Router + TypeScript）。
@@ -79,4 +79,3 @@
   - `src/components/execute/execute-wizard-modal.tsx`
   - `src/components/execute/execute-resume-modal.tsx`
   - `src/lib/api/runs.ts`
-

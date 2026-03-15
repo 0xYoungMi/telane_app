@@ -6,7 +6,7 @@ export type StoredAccessKeyPair = {
   keyPair: unknown
 }
 
-const DB_NAME = 'payrun-access-keys'
+const DB_NAME = process.env.NEXT_PUBLIC_ACCESS_KEY_DB_NAME || 'payrun-access-keys'
 const DB_VERSION = 1
 const STORE_NAME = 'access_key_pairs'
 

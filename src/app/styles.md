@@ -1,6 +1,6 @@
 
 
-# Payrun UI Style Contract（Tempo-Inspired, SaaS-Native）
+# Telane UI Style Contract（Tempo-Inspired, SaaS-Native）
 
 > **目标声明（不可动摇）**  
 > **外观像 Tempo**（字体 / 色彩 / 克制 / 账本感）  
@@ -160,7 +160,7 @@
 
 ---
 
-**本文件为 Payrun UI 的长期约束文档。  
+**本文件为 Telane UI 的长期约束文档。  
 任何新页面 / 大改动，必须先对照本 Contract 自检。**
 
 ---
@@ -173,7 +173,7 @@
 
 | 语义角色 (Semantic Role) | 推荐 Class 组合 | 允许 tempo-mono? | 备注 |
 | :--- | :--- | :--- | :--- |
-| **App Title** | `text-base font-bold tracking-tight text-foreground` | No | 如 Header 中的 "Payrun" |
+| **App Title** | `text-base font-bold tracking-tight text-foreground` | No | 如 Header 中的 "Telane" |
 | **Modal / Card Title** | `tempo-text-card-title` | No | 如 CreateOrgModal 标题 |
 | **Section Title** | `text-[13px] font-semibold text-foreground` | **Yes** | 侧边栏、表格上方的标题 |
 | **Field Label (Small)** | `tempo-text-field-label` | **Yes** | 表单标签、Metrics 标签 |

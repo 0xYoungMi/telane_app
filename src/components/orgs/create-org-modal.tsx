@@ -108,7 +108,7 @@ export function CreateOrgModal({ open, onOpenChange }: CreateOrgModalProps) {
                                     id="name"
                                     value={name}
                                     onChange={handleNameChange}
-                                    placeholder="e.g. Payrun Corp"
+                                    placeholder="e.g. Telane Corp"
                                     disabled={isCreating || isMaxOrgsReached}
                                     autoFocus
                                     className="h-10 rounded-md border tempo-border bg-background text-sm focus-visible:ring-1 focus-visible:ring-ring"

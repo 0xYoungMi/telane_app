@@ -474,7 +474,7 @@ export async function downloadExportJobZip(
 
     const contentDisposition = response.headers["content-disposition"] || ""
     const match = contentDisposition.match(/filename=\"?([^\";]+)\"?/)
-    const fallbackFilename = preferredFilename || `payrun_export_${jobId}.zip`
+    const fallbackFilename = preferredFilename || `telane_export_${jobId}.zip`
 
     return {
         blob: response.data,

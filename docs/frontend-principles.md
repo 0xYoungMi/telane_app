@@ -1,6 +1,6 @@
-# Payrun 前端工程原则（Frontend Principles）
+# Telane 前端工程原则（Frontend Principles）
 
-> 适用范围：Payrun Web App  
+> 适用范围：Telane Web App  
 > 目标：高密度信息、低歧义、可审计、可长期维护  
 > 读者假设：专业工程师 / 财务 / 运营用户
 
