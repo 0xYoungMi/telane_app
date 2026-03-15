@@ -58,6 +58,7 @@ import {
     DropdownMenuItem,
     DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip"
 export default function RunDetailPage() {
     const router = useRouter()
     const params = useParams()
@@ -103,6 +104,7 @@ export default function RunDetailPage() {
     const [isDeletingRun, setIsDeletingRun] = useState(false)
     const [deleteRunError, setDeleteRunError] = useState<string | null>(null)
     const refreshCooldownRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+    const itemsRequestIdRef = useRef(0)
 
     const [isAddItemModalOpen, setIsAddItemModalOpen] = useState(false)
     const [isSubmittingAdd, setIsSubmittingAdd] = useState(false)
@@ -144,10 +146,19 @@ export default function RunDetailPage() {
         }).format(new Date(seconds * 1000))
     }
 
+    const getItemStatusTooltip = (status: Item["status"]) => {
+        if (status === "settled") return "This item is settled and no longer editable."
+        return "This item is in draft and can still be edited."
+    }
+
     // Pagination State
     const ITEMS_PER_PAGE = 25
     const [viewModePage, setViewModePage] = useState(1)
     const [viewModeHasMore, setViewModeHasMore] = useState(false)
+    const [itemsTotalCount, setItemsTotalCount] = useState<number | undefined>(undefined)
+    const [itemsBlockedCount, setItemsBlockedCount] = useState(0)
+    const [showBlockedOnly, setShowBlockedOnly] = useState(false)
+    const itemWhitelistFilter = showBlockedOnly ? "blocked" as const : undefined
 
     // const isPageLocked = isExecuting || isCancelingExecution || executionActionPending
     const isItemsLocked = run?.status !== PayrollRunStatus.DRAFT
@@ -410,6 +421,15 @@ export default function RunDetailPage() {
         setRemovingItemId(null)
     }, [])
 
+    const nextItemsRequestId = useCallback(() => {
+        itemsRequestIdRef.current += 1
+        return itemsRequestIdRef.current
+    }, [])
+
+    const isLatestItemsRequest = useCallback((requestId: number) => {
+        return itemsRequestIdRef.current === requestId
+    }, [])
+
     useEffect(() => {
         if (activeOrgIdRef.current !== undefined && activeOrgIdRef.current !== currentOrgId) {
             router.replace("/runs")
@@ -433,6 +453,13 @@ export default function RunDetailPage() {
         setViewModePage(1)
     }, [runId, currentOrgId])
 
+    useEffect(() => {
+        setViewModePage(1)
+        setIsSelectMode(false)
+        setSelectedItemIds(new Set())
+        resetItemInlineState()
+    }, [showBlockedOnly, resetItemInlineState])
+
     // Load run and items data
     useEffect(() => {
         if (!runId || !currentOrgId) {
@@ -440,54 +467,68 @@ export default function RunDetailPage() {
             return
         }
 
+        const requestId = nextItemsRequestId()
         setLoading(true)
 
         const loadData = async () => {
             try {
                 const [runData, itemsData] = await Promise.all([
                     getRun(runId),
-                    listItems(runId, { limit: ITEMS_PER_PAGE, offset: 0 }),
+                    listItems(runId, { limit: ITEMS_PER_PAGE, offset: 0, whitelistStatus: itemWhitelistFilter }),
                 ])
+                if (!isLatestItemsRequest(requestId)) return
 
                 setRun(runData)
                 setItems(itemsData.items)
                 setViewModeHasMore(itemsData.hasMore)
+                setItemsTotalCount(itemsData.totalCount)
+                setItemsBlockedCount(itemsData.blockedCount)
             } catch (error) {
+                if (!isLatestItemsRequest(requestId)) return
                 console.error('Failed to load run detail:', error)
                 setRun(null)
                 setItems([])
+                setItemsTotalCount(undefined)
+                setItemsBlockedCount(0)
             } finally {
+                if (!isLatestItemsRequest(requestId)) return
                 setLoading(false)
             }
         }
 
         loadData()
-    }, [runId, currentOrgId, router])
+    }, [ITEMS_PER_PAGE, currentOrgId, isLatestItemsRequest, itemWhitelistFilter, nextItemsRequestId, runId])
 
     useEffect(() => {
         if (!runId) return
-        if (!run?.itemCount) return
+        if (itemsTotalCount === undefined) return
 
-        const totalPages = Math.max(1, Math.ceil(run.itemCount / ITEMS_PER_PAGE))
+        const totalPages = Math.max(1, Math.ceil(itemsTotalCount / ITEMS_PER_PAGE))
         if (viewModePage <= totalPages) return
 
         const nextPage = totalPages
         const offset = (nextPage - 1) * ITEMS_PER_PAGE
 
+        const requestId = nextItemsRequestId()
         setIsItemsLoading(true)
-        listItems(runId, { limit: ITEMS_PER_PAGE, offset })
+        listItems(runId, { limit: ITEMS_PER_PAGE, offset, whitelistStatus: itemWhitelistFilter })
             .then((itemsData) => {
+                if (!isLatestItemsRequest(requestId)) return
                 setItems(itemsData.items)
                 setViewModeHasMore(itemsData.hasMore)
+                setItemsTotalCount(itemsData.totalCount)
+                setItemsBlockedCount(itemsData.blockedCount)
                 setViewModePage(nextPage)
             })
             .catch((error) => {
+                if (!isLatestItemsRequest(requestId)) return
                 console.error('Failed to change page:', error)
             })
             .finally(() => {
+                if (!isLatestItemsRequest(requestId)) return
                 setIsItemsLoading(false)
             })
-    }, [ITEMS_PER_PAGE, run?.itemCount, runId, viewModePage])
+    }, [ITEMS_PER_PAGE, isLatestItemsRequest, itemWhitelistFilter, itemsTotalCount, nextItemsRequestId, runId, viewModePage])
 
     const handleOpenExecuteWizard = async () => {
         if (!canExecute) return
@@ -579,23 +620,30 @@ export default function RunDetailPage() {
 
     const handleViewModePageChange = useCallback(async (newPage: number) => {
         if (!runId) return
+        const requestId = nextItemsRequestId()
         setIsItemsLoading(true)
         try {
             const offset = (newPage - 1) * ITEMS_PER_PAGE
-            const itemsData = await listItems(runId, { limit: ITEMS_PER_PAGE, offset })
+            const itemsData = await listItems(runId, { limit: ITEMS_PER_PAGE, offset, whitelistStatus: itemWhitelistFilter })
+            if (!isLatestItemsRequest(requestId)) return
             setItems(itemsData.items)
             setViewModeHasMore(itemsData.hasMore)
+            setItemsTotalCount(itemsData.totalCount)
+            setItemsBlockedCount(itemsData.blockedCount)
             setViewModePage(newPage)
         } catch (error) {
+            if (!isLatestItemsRequest(requestId)) return
             console.error('Failed to change page:', error)
         } finally {
+            if (!isLatestItemsRequest(requestId)) return
             setIsItemsLoading(false)
         }
-    }, [ITEMS_PER_PAGE, runId])
+    }, [ITEMS_PER_PAGE, isLatestItemsRequest, itemWhitelistFilter, nextItemsRequestId, runId])
 
     const refreshRunAndItemsByPage = useCallback(async (page: number) => {
         if (!runId) throw new Error("Run context is missing")
 
+        const requestId = nextItemsRequestId()
         const safePage = Math.max(1, page)
         const offset = (safePage - 1) * ITEMS_PER_PAGE
 
@@ -603,16 +651,20 @@ export default function RunDetailPage() {
         try {
             const [runData, itemsData] = await Promise.all([
                 getRun(runId),
-                listItems(runId, { limit: ITEMS_PER_PAGE, offset }),
+                listItems(runId, { limit: ITEMS_PER_PAGE, offset, whitelistStatus: itemWhitelistFilter }),
             ])
+            if (!isLatestItemsRequest(requestId)) return
 
             if (safePage > 1 && itemsData.items.length === 0) {
                 const fallbackPage = safePage - 1
                 const fallbackOffset = (fallbackPage - 1) * ITEMS_PER_PAGE
-                const fallbackItemsData = await listItems(runId, { limit: ITEMS_PER_PAGE, offset: fallbackOffset })
+                const fallbackItemsData = await listItems(runId, { limit: ITEMS_PER_PAGE, offset: fallbackOffset, whitelistStatus: itemWhitelistFilter })
+                if (!isLatestItemsRequest(requestId)) return
                 setRun(runData)
                 setItems(fallbackItemsData.items)
                 setViewModeHasMore(fallbackItemsData.hasMore)
+                setItemsTotalCount(fallbackItemsData.totalCount)
+                setItemsBlockedCount(fallbackItemsData.blockedCount)
                 setViewModePage(fallbackPage)
                 return
             }
@@ -620,32 +672,41 @@ export default function RunDetailPage() {
             setRun(runData)
             setItems(itemsData.items)
             setViewModeHasMore(itemsData.hasMore)
+            setItemsTotalCount(itemsData.totalCount)
+            setItemsBlockedCount(itemsData.blockedCount)
             setViewModePage(safePage)
         } catch (error) {
+            if (!isLatestItemsRequest(requestId)) return
             console.error('Failed to refresh run/items:', error)
             throw error
         } finally {
+            if (!isLatestItemsRequest(requestId)) return
             setIsItemsLoading(false)
         }
-    }, [ITEMS_PER_PAGE, runId])
+    }, [ITEMS_PER_PAGE, isLatestItemsRequest, itemWhitelistFilter, nextItemsRequestId, runId])
 
     const refreshRunData = useCallback(async () => {
         if (!runId) return
 
+        const requestId = nextItemsRequestId()
         try {
             // Refresh run info and items (keeping current page)
             const offset = (viewModePage - 1) * ITEMS_PER_PAGE
             const [runData, itemsData] = await Promise.all([
                 getRun(runId),
-                listItems(runId, { limit: ITEMS_PER_PAGE, offset }),
+                listItems(runId, { limit: ITEMS_PER_PAGE, offset, whitelistStatus: itemWhitelistFilter }),
             ])
+            if (!isLatestItemsRequest(requestId)) return
             setRun(runData)
             setItems(itemsData.items)
             setViewModeHasMore(itemsData.hasMore)
+            setItemsTotalCount(itemsData.totalCount)
+            setItemsBlockedCount(itemsData.blockedCount)
         } catch (error) {
+            if (!isLatestItemsRequest(requestId)) return
             console.error('Failed to refresh run data:', error)
         }
-    }, [ITEMS_PER_PAGE, runId, viewModePage])
+    }, [ITEMS_PER_PAGE, isLatestItemsRequest, itemWhitelistFilter, nextItemsRequestId, runId, viewModePage])
 
     const refreshRunExecutionData = useCallback(async () => {
         if (!runId) return
@@ -851,7 +912,7 @@ export default function RunDetailPage() {
         setRemovingItemId(itemId)
         try {
             await deleteItem(runId, itemId)
-            const nextRemainingCount = Math.max(0, (run?.itemCount ?? items.length) - 1)
+            const nextRemainingCount = Math.max(0, (itemsTotalCount ?? run?.itemCount ?? items.length) - 1)
             const nextTotalPages = Math.max(1, Math.ceil(nextRemainingCount / ITEMS_PER_PAGE))
             const targetPage = Math.min(viewModePage, nextTotalPages)
             await refreshRunAndItemsByPage(targetPage)
@@ -985,8 +1046,8 @@ export default function RunDetailPage() {
 
     // Pagination Component
     const renderPagination = () => {
-        const totalPages = run?.itemCount
-            ? Math.max(1, Math.ceil(run.itemCount / ITEMS_PER_PAGE))
+        const totalPages = itemsTotalCount !== undefined
+            ? Math.max(1, Math.ceil(itemsTotalCount / ITEMS_PER_PAGE))
             : undefined
 
         if (totalPages !== undefined) {
@@ -1003,10 +1064,10 @@ export default function RunDetailPage() {
                 hasPrev={viewModePage > 1}
                 onPageChange={handleViewModePageChange}
                 isLoading={isItemsLoading}
-                rightContent={run?.itemCount !== undefined ? (
+                rightContent={itemsTotalCount !== undefined ? (
                     <>
-                        <span className="text-foreground/90">{run.itemCount.toLocaleString()}</span>
-                        <span className="tempo-muted ml-1">recipients</span>
+                        <span className="text-foreground/90">{itemsTotalCount.toLocaleString()}</span>
+                        <span className="tempo-muted ml-1">{showBlockedOnly ? "blocked" : "recipients"}</span>
                     </>
                 ) : undefined}
             />
@@ -1724,6 +1785,30 @@ export default function RunDetailPage() {
                             </p>
                         </div>
                         <div className="w-full flex items-center justify-end gap-2">
+                            {itemsBlockedCount > 0 ? (
+                                <TooltipProvider delayDuration={100} skipDelayDuration={0}>
+                                    <Tooltip>
+                                        <TooltipTrigger asChild>
+                                            <label className="mr-1 inline-flex h-8 items-center gap-2 rounded-sm px-1.5 text-[12px] tempo-mono tempo-muted cursor-pointer select-none">
+                                                <input
+                                                    type="checkbox"
+                                                    className="m-0 h-3.5 w-3.5 rounded-sm border border-[var(--tempo-border)] bg-background text-foreground accent-foreground cursor-pointer"
+                                                    checked={showBlockedOnly}
+                                                    onChange={(event) => setShowBlockedOnly(event.target.checked)}
+                                                    disabled={loading || isItemsLoading}
+                                                />
+                                                <span className={showBlockedOnly ? "text-foreground/90" : undefined}>
+                                                    Blocked only
+                                                </span>
+                                                <span className="tempo-muted">({itemsBlockedCount})</span>
+                                            </label>
+                                        </TooltipTrigger>
+                                        <TooltipContent side="bottom" align="end" className="tempo-popover">
+                                            Show only recipients blocked by address allowlist.
+                                        </TooltipContent>
+                                    </Tooltip>
+                                </TooltipProvider>
+                            ) : null}
                             {canDraftRun && !isItemsLocked && items.length > 0 && (
                                 <ClearItemsModal
                                     isOpen={isClearItemsDialogOpen}
@@ -1836,7 +1921,8 @@ export default function RunDetailPage() {
                     </div>
 
                     <div className="-mx-4">
-                        <Table className="border-separate border-spacing-0">
+                        <TooltipProvider delayDuration={100} skipDelayDuration={0}>
+                            <Table className="border-separate border-spacing-0">
                             <TableHeader className="[&_tr]:border-none">
                                     <TableRow className="hover:bg-transparent border-none">
                                     <TableHead className="w-[1%] h-10 tracking-wider text-[13px] tempo-muted tempo-mono whitespace-nowrap bg-background pl-4 border-t border-[var(--tempo-border)] first:rounded-tl-xl">Recipient Address</TableHead>
@@ -1851,7 +1937,9 @@ export default function RunDetailPage() {
                                 {items.length === 0 && (
                                     <TableRow className="h-12 hover:bg-transparent ">
                                         <TableCell colSpan={5} className="text-[13px] pl-4 text-muted-foreground border-t border-[var(--tempo-border)] first:rounded-tl-xl last:rounded-tr-xl">
-                                            No recipients yet. Import a CSV or add recipients manually.
+                                            {showBlockedOnly
+                                                ? "No blocked recipients in this run."
+                                                : "No recipients yet. Import a CSV or add recipients manually."}
                                         </TableCell>
                                     </TableRow>
                                 )}
@@ -1872,16 +1960,42 @@ export default function RunDetailPage() {
                                                     ariaLabel="Copy recipient address"
                                                 />
                                                 <span className="ml-2 inline-flex items-center gap-1">
-                                                    <span className="inline-flex items-center rounded-full border border-[var(--tempo-border)] px-1 py-[1px] text-[9px] leading-none tracking-wide tempo-mono text-muted-foreground/80 uppercase">
-                                                        Seq {item.txSequence}
-                                                    </span>
-                                                    <span className={`inline-flex items-center rounded-full border px-1 py-[1px] text-[9px] leading-none tracking-wide tempo-mono uppercase ${
-                                                        item.status === 'settled'
-                                                            ? 'border-[var(--tempo-green)]/30 text-[var(--tempo-green)]/80'
-                                                            : 'border-[var(--tempo-border)] text-muted-foreground/80'
-                                                    }`}>
-                                                        {item.status}
-                                                    </span>
+                                                    <Tooltip>
+                                                        <TooltipTrigger asChild>
+                                                            <span className="inline-flex items-center rounded-full border border-[var(--tempo-border)] px-1 py-[1px] text-[9px] leading-none tracking-wide tempo-mono text-muted-foreground/80 uppercase">
+                                                                Seq {item.txSequence}
+                                                            </span>
+                                                        </TooltipTrigger>
+                                                        <TooltipContent side="bottom" align="start" className="tempo-popover">
+                                                            Transaction sequence for this item.
+                                                        </TooltipContent>
+                                                    </Tooltip>
+                                                    <Tooltip>
+                                                        <TooltipTrigger asChild>
+                                                            <span className={`inline-flex items-center rounded-full border px-1 py-[1px] text-[9px] leading-none tracking-wide tempo-mono uppercase ${
+                                                                item.status === 'settled'
+                                                                    ? 'border-[var(--tempo-green)]/30 text-[var(--tempo-green)]/80'
+                                                                    : 'border-[var(--tempo-border)] text-muted-foreground/80'
+                                                            }`}>
+                                                                {item.status}
+                                                            </span>
+                                                        </TooltipTrigger>
+                                                        <TooltipContent side="bottom" align="start" className="tempo-popover">
+                                                            {getItemStatusTooltip(item.status)}
+                                                        </TooltipContent>
+                                                    </Tooltip>
+                                                    {item.whitelistStatus === "blocked" ? (
+                                                        <Tooltip>
+                                                            <TooltipTrigger asChild>
+                                                                <span className="inline-flex items-center rounded-full border px-1 py-[1px] text-[9px] leading-none tracking-wide tempo-mono uppercase border-[color:color-mix(in_oklab,var(--tempo-error)_24%,white)] text-[color:color-mix(in_oklab,var(--tempo-error)_78%,black)]">
+                                                                    Blocked
+                                                                </span>
+                                                            </TooltipTrigger>
+                                                            <TooltipContent side="bottom" align="start" className="tempo-popover">
+                                                                Recipient is blocked by address allowlist policy.
+                                                            </TooltipContent>
+                                                        </Tooltip>
+                                                    ) : null}
                                                 </span>
                                             </div>
                                         </TableCell>
@@ -1946,6 +2060,7 @@ export default function RunDetailPage() {
                                 ))}
                             </TableBody>
                         </Table>
+                        </TooltipProvider>
                     </div>
 
                     {renderPagination()}
