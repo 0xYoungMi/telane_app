@@ -105,6 +105,8 @@ export default function RunDetailPage() {
     const [deleteRunError, setDeleteRunError] = useState<string | null>(null)
     const refreshCooldownRef = useRef<ReturnType<typeof setTimeout> | null>(null)
     const itemsRequestIdRef = useRef(0)
+    const previousItemsFilterRef = useRef<"blocked" | undefined>(undefined)
+    const selectAllCheckboxRef = useRef<HTMLInputElement | null>(null)
 
     const [isAddItemModalOpen, setIsAddItemModalOpen] = useState(false)
     const [isSubmittingAdd, setIsSubmittingAdd] = useState(false)
@@ -260,6 +262,11 @@ export default function RunDetailPage() {
         && !isRemoveItemModalOpen
         && !isItemMutating
     const canExecute = run?.status === PayrollRunStatus.READY && canExecuteRun
+    const selectedItemsOnPageCount = items.reduce((count, item) => (
+        selectedItemIds.has(item.id) ? count + 1 : count
+    ), 0)
+    const isAllItemsOnPageSelected = items.length > 0 && selectedItemsOnPageCount === items.length
+    const isSomeItemsOnPageSelected = selectedItemsOnPageCount > 0 && !isAllItemsOnPageSelected
     const isRunWalletMismatch = Boolean(
         run?.walletAddress
         && address
@@ -451,6 +458,7 @@ export default function RunDetailPage() {
     // 数据加载
     useEffect(() => {
         setViewModePage(1)
+        previousItemsFilterRef.current = undefined
     }, [runId, currentOrgId])
 
     useEffect(() => {
@@ -474,7 +482,7 @@ export default function RunDetailPage() {
             try {
                 const [runData, itemsData] = await Promise.all([
                     getRun(runId),
-                    listItems(runId, { limit: ITEMS_PER_PAGE, offset: 0, whitelistStatus: itemWhitelistFilter }),
+                    listItems(runId, { limit: ITEMS_PER_PAGE, offset: 0, whitelistStatus: previousItemsFilterRef.current }),
                 ])
                 if (!isLatestItemsRequest(requestId)) return
 
@@ -497,7 +505,41 @@ export default function RunDetailPage() {
         }
 
         loadData()
-    }, [ITEMS_PER_PAGE, currentOrgId, isLatestItemsRequest, itemWhitelistFilter, nextItemsRequestId, runId])
+    }, [ITEMS_PER_PAGE, currentOrgId, isLatestItemsRequest, nextItemsRequestId, runId])
+
+    useEffect(() => {
+        if (!runId || !currentOrgId || loading) return
+        if (previousItemsFilterRef.current === itemWhitelistFilter) return
+        previousItemsFilterRef.current = itemWhitelistFilter
+
+        const requestId = nextItemsRequestId()
+        setIsItemsLoading(true)
+
+        const loadFilteredItems = async () => {
+            try {
+                const itemsData = await listItems(runId, {
+                    limit: ITEMS_PER_PAGE,
+                    offset: 0,
+                    whitelistStatus: itemWhitelistFilter,
+                })
+                if (!isLatestItemsRequest(requestId)) return
+
+                setItems(itemsData.items)
+                setViewModeHasMore(itemsData.hasMore)
+                setItemsTotalCount(itemsData.totalCount)
+                setItemsBlockedCount(itemsData.blockedCount)
+                setViewModePage(1)
+            } catch (error) {
+                if (!isLatestItemsRequest(requestId)) return
+                console.error('Failed to filter items:', error)
+            } finally {
+                if (!isLatestItemsRequest(requestId)) return
+                setIsItemsLoading(false)
+            }
+        }
+
+        loadFilteredItems()
+    }, [ITEMS_PER_PAGE, currentOrgId, isLatestItemsRequest, itemWhitelistFilter, loading, nextItemsRequestId, runId])
 
     useEffect(() => {
         if (!runId) return
@@ -1020,6 +1062,11 @@ export default function RunDetailPage() {
         })
     }, [isSelectMode, items])
 
+    useEffect(() => {
+        if (!selectAllCheckboxRef.current) return
+        selectAllCheckboxRef.current.indeterminate = isSelectMode && isSomeItemsOnPageSelected
+    }, [isSelectMode, isSomeItemsOnPageSelected])
+
     const handleRestartTimeout = async () => {
         if (!runId || !canRestart || isRestartingTimeout) return
 
@@ -1152,7 +1199,7 @@ export default function RunDetailPage() {
                                     </TableRow>
                                 </TableHeader>
                                 <TableBody>
-                                    {[...Array(5)].map((_, i) => (
+                                    {[...Array(25)].map((_, i) => (
                                         <TableRow key={i} className="h-12 hover:bg-transparent">
                                             <TableCell className="w-[1%] pl-4 border-b border-[var(--tempo-border)]">
                                                 <Skeleton className="h-3 w-[320px]" />
@@ -1798,7 +1845,7 @@ export default function RunDetailPage() {
                                                     disabled={loading || isItemsLoading}
                                                 />
                                                 <span className={showBlockedOnly ? "text-foreground/90" : undefined}>
-                                                    Blocked only
+                                                    Blocked
                                                 </span>
                                                 <span className="tempo-muted">({itemsBlockedCount})</span>
                                             </label>
@@ -1929,12 +1976,69 @@ export default function RunDetailPage() {
                                     <TableHead className="w-[112px] h-10 tracking-wider text-right text-[13px] tempo-muted tempo-mono whitespace-nowrap bg-background border-t border-[var(--tempo-border)]">Amount</TableHead>
                                     <TableHead className="w-[180px] h-10 tracking-wider text-[13px] tempo-muted tempo-mono whitespace-nowrap bg-background border-t border-[var(--tempo-border)]">Reference</TableHead>
                                     <TableHead className="h-10 tracking-wider text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)]">Note</TableHead>
-                                    <TableHead className="w-[130px] h-10 pr-4 tracking-wider text-right text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)] last:rounded-tr-xl">Actions</TableHead>
+                                    <TableHead className="w-[130px] h-10 pr-4 tracking-wider text-right text-[13px] tempo-muted tempo-mono bg-background border-t border-[var(--tempo-border)] last:rounded-tr-xl">
+                                        {isSelectMode && items.length > 0 ? (
+                                            <div className="flex items-center justify-end gap-2">
+                                                <span className="pr-1">Actions</span>
+                                                <Tooltip>
+                                                    <TooltipTrigger asChild>
+                                                        <input
+                                                            ref={selectAllCheckboxRef}
+                                                            type="checkbox"
+                                                            className="m-0 h-3.5 w-3.5 rounded-sm border border-[var(--tempo-border)] bg-background text-foreground accent-foreground cursor-pointer"
+                                                            checked={isAllItemsOnPageSelected}
+                                                            onChange={(event) => {
+                                                                const checked = event.target.checked
+                                                                setSelectedItemIds((previous) => {
+                                                                    const next = new Set(previous)
+                                                                    if (checked) {
+                                                                        items.forEach((item) => next.add(item.id))
+                                                                    } else {
+                                                                        items.forEach((item) => next.delete(item.id))
+                                                                    }
+                                                                    return next
+                                                                })
+                                                            }}
+                                                            aria-label="Select all items on this page"
+                                                        />
+                                                    </TooltipTrigger>
+                                                    <TooltipContent side="bottom" align="end" className="tempo-popover">
+                                                        Select all items on this page.
+                                                    </TooltipContent>
+                                                </Tooltip>
+                                            </div>
+                                        ) : (
+                                            <span className="block text-right">Actions</span>
+                                        )}
+                                    </TableHead>
                                 </TableRow>
                             </TableHeader>
                             <TableBody>
-                                {/* Empty State Row */}
-                                {items.length === 0 && (
+                                {isItemsLoading ? (
+                                    [...Array(25)].map((_, index) => (
+                                        <TableRow key={`items-loading-${index}`} className="h-12 hover:bg-transparent">
+                                            <TableCell className={`w-[1%] pl-4 ${index === 0 ? "border-t border-b first:rounded-tl-xl" : "border-b"} border-[var(--tempo-border)] tempo-divider-dashed`}>
+                                                <Skeleton className="h-3 w-[320px]" />
+                                            </TableCell>
+                                            <TableCell className={`w-[112px] ${index === 0 ? "border-t border-b" : "border-b"} border-[var(--tempo-border)] tempo-divider-dashed`}>
+                                                <div className="flex justify-end">
+                                                    <Skeleton className="h-3 w-20" />
+                                                </div>
+                                            </TableCell>
+                                            <TableCell className={`w-[180px] ${index === 0 ? "border-t border-b" : "border-b"} border-[var(--tempo-border)] tempo-divider-dashed`}>
+                                                <Skeleton className="h-3 w-24" />
+                                            </TableCell>
+                                            <TableCell className={`${index === 0 ? "border-t border-b" : "border-b"} border-[var(--tempo-border)] tempo-divider-dashed`}>
+                                                <Skeleton className="h-3 w-32" />
+                                            </TableCell>
+                                            <TableCell className={`w-[130px] pr-4 ${index === 0 ? "border-t border-b last:rounded-tr-xl" : "border-b"} border-[var(--tempo-border)]`}>
+                                                <div className="flex justify-end">
+                                                    <Skeleton className="h-3 w-20" />
+                                                </div>
+                                            </TableCell>
+                                        </TableRow>
+                                    ))
+                                ) : items.length === 0 ? (
                                     <TableRow className="h-12 hover:bg-transparent ">
                                         <TableCell colSpan={5} className="text-[13px] pl-4 text-muted-foreground border-t border-[var(--tempo-border)] first:rounded-tl-xl last:rounded-tr-xl">
                                             {showBlockedOnly
@@ -1942,10 +2046,8 @@ export default function RunDetailPage() {
                                                 : "No recipients yet. Import a CSV or add recipients manually."}
                                         </TableCell>
                                     </TableRow>
-                                )}
-
-                                {/* Existing items */}
-                                {items.map((item, index) => (
+                                ) : (
+                                    items.map((item, index) => (
                                     <TableRow key={item.id} className="h-12 hover:bg-muted/50 [&>td]:h-12 [&>td]:py-0 [&>td]:align-middle">
                                         <TableCell className={`w-[1%] whitespace-nowrap pl-4 ${index === 0 ? "border-t border-b first:rounded-tl-xl" : "border-b"} border-[var(--tempo-border)] tempo-divider-dashed`}>
                                             <div className="inline-flex items-center gap-2 text-[13px] font-mono text-foreground/80">
@@ -2057,7 +2159,7 @@ export default function RunDetailPage() {
                                             )}
                                         </TableCell>
                                     </TableRow>
-                                ))}
+                                )))}
                             </TableBody>
                         </Table>
                         </TooltipProvider>
