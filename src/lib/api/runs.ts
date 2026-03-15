@@ -97,6 +97,7 @@ export interface Item {
     memo?: string
     note?: string
     status: 'draft' | 'settled'
+    whitelistStatus?: 'allowed' | 'blocked'
     createdAt: string
     updatedAt: string
 }
@@ -106,8 +107,10 @@ export interface ListItemsResponse {
     limit: number
     offset?: number
     hasMore: boolean
-    cursorCreatedAt?: string
-    cursorId?: string
+    totalCount: number
+    blockedCount: number
+    nextCursorCreatedAt?: string
+    nextCursorId?: number
 }
 
 export type ExportJobFileType =
@@ -355,6 +358,7 @@ export interface ListItemsParams {
     offset?: number
     cursorCreatedAt?: string
     cursorId?: string
+    whitelistStatus?: 'allowed' | 'blocked'
 }
 
 export async function listItems(runId: string, params: ListItemsParams = {}): Promise<ListItemsResponse> {
@@ -363,6 +367,7 @@ export async function listItems(runId: string, params: ListItemsParams = {}): Pr
     if (params.offset !== undefined) queryParams.set('offset', params.offset.toString())
     if (params.cursorCreatedAt) queryParams.set('cursorCreatedAt', params.cursorCreatedAt)
     if (params.cursorId) queryParams.set('cursorId', params.cursorId)
+    if (params.whitelistStatus) queryParams.set('whitelistStatus', params.whitelistStatus)
 
     const queryString = queryParams.toString()
     const cacheKey = `listItems:${runId}:${queryString}`
