@@ -8,6 +8,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Skeleton } from "@/components/ui/skeleton"
 import { deletePayees, listPayees, updatePayees, type Payee } from "@/lib/api/payees"
 import { useOrgStore } from "@/stores/use-org-store"
+import { useBillingStore } from "@/stores/use-billing-store"
 import { useToastStore } from "@/stores/toast-store"
 import { CopyButton } from "@/components/common/copy-button"
 import type { Role } from "@/lib/api/org"
@@ -26,6 +27,7 @@ function formatDate(dateString: string | null | undefined): string {
 
 export default function PayeesPage() {
     const { currentOrgId, organizations } = useOrgStore()
+    const { billingSnapshot } = useBillingStore()
     const pushToast = useToastStore((state) => state.pushToast)
     const [payees, setPayees] = useState<Payee[]>([])
     const [loading, setLoading] = useState(false)
@@ -45,13 +47,25 @@ export default function PayeesPage() {
     }, [organizations, currentOrgId])
 
     const canManagePayees = currentOrgRole === "owner" || currentOrgRole === "executor"
+    const canUseAddressAllowlist = Boolean(billingSnapshot?.capabilities?.["policy:address_allowlist"])
+    const canMutatePayees = canManagePayees && canUseAddressAllowlist
+    const payeesCapabilityHint = currentOrgId && !canUseAddressAllowlist
+        ? "Upgrade to Unlimited to manage address allowlist payees."
+        : null
 
     useEffect(() => {
         setCurrentPage(1)
     }, [currentOrgId])
 
+    useEffect(() => {
+        if (!canUseAddressAllowlist && currentPage !== 1) {
+            setCurrentPage(1)
+        }
+    }, [canUseAddressAllowlist, currentPage])
+
     const refreshPayees = async (orgId: string, page: number = currentPage) => {
-        const offset = (page - 1) * PAYEES_PER_PAGE
+        const safePage = canUseAddressAllowlist ? page : 1
+        const offset = (safePage - 1) * PAYEES_PER_PAGE
         const response = await listPayees({
             orgId,
             limit: PAYEES_PER_PAGE,
@@ -74,7 +88,8 @@ export default function PayeesPage() {
 
             setLoading(true)
             try {
-                const offset = (currentPage - 1) * PAYEES_PER_PAGE
+                const safePage = canUseAddressAllowlist ? currentPage : 1
+                const offset = (safePage - 1) * PAYEES_PER_PAGE
                 const response = await listPayees({
                     orgId: currentOrgId,
                     limit: PAYEES_PER_PAGE,
@@ -83,7 +98,7 @@ export default function PayeesPage() {
                 if (cancelled) return
 
                 const totalPages = Math.max(1, Math.ceil((response.total || 0) / PAYEES_PER_PAGE))
-                if (response.total > 0 && currentPage > totalPages) {
+                if (canUseAddressAllowlist && response.total > 0 && currentPage > totalPages) {
                     setCurrentPage(totalPages)
                     return
                 }
@@ -110,9 +125,10 @@ export default function PayeesPage() {
         return () => {
             cancelled = true
         }
-    }, [currentOrgId, currentPage, pushToast])
+    }, [canUseAddressAllowlist, currentOrgId, currentPage, pushToast])
 
     const startEdit = (payee: Payee) => {
+        if (!canMutatePayees) return
         setEditingAddress(payee.address)
         setEditingLabel(payee.label ?? "")
         setConfirmRemoveAddress(null)
@@ -124,7 +140,7 @@ export default function PayeesPage() {
     }
 
     const handleSave = async (address: string) => {
-        if (!currentOrgId) return
+        if (!currentOrgId || !canMutatePayees) return
         const normalizedLabel = editingLabel.trim()
 
         if (normalizedLabel.length > 120) {
@@ -169,7 +185,7 @@ export default function PayeesPage() {
     }
 
     const handleRemove = async (address: string) => {
-        if (!currentOrgId) return
+        if (!currentOrgId || !canMutatePayees) return
         setRemovingAddress(address)
         try {
             await deletePayees({
@@ -202,18 +218,25 @@ export default function PayeesPage() {
         <Layout>
             <div>
                 <div className="h-14 flex items-center justify-between px-4 bg-background">
-                    <h1 className="tempo-text-card-title">Payees</h1>
+                    <div className="flex items-center gap-3 min-w-0">
+                        <h1 className="tempo-text-card-title shrink-0">Payees</h1>
+                        {payeesCapabilityHint ? (
+                            <span className="text-[12px] leading-[18px] tempo-muted truncate">
+                                {payeesCapabilityHint}
+                            </span>
+                        ) : null}
+                    </div>
                     <div className="flex items-center justify-end gap-2 shrink-0">
                         <Button
                             variant="outline"
-                            disabled={!canManagePayees || !currentOrgId}
+                            disabled={!canMutatePayees || !currentOrgId}
                             onClick={() => setIsImportModalOpen(true)}
                             className="tempo-btn-secondary cursor-pointer"
                         >
                             Import
                         </Button>
                         <Button
-                            disabled={!canManagePayees || !currentOrgId}
+                            disabled={!canMutatePayees || !currentOrgId}
                             onClick={() => setIsAddModalOpen(true)}
                             className="tempo-btn-primary cursor-pointer"
                         >
@@ -278,7 +301,7 @@ export default function PayeesPage() {
                                         <div className="space-y-4">
                                             <p>No payees found</p>
                                             <Button
-                                                disabled={!canManagePayees}
+                                                disabled={!canMutatePayees}
                                                 variant="outline"
                                                 className="tempo-btn-secondary cursor-pointer"
                                                 onClick={() => setIsAddModalOpen(true)}
@@ -324,7 +347,7 @@ export default function PayeesPage() {
                                                 className={`w-[200px] px-4 text-right ${index === 0 ? "border-t border-[var(--tempo-border)] last:rounded-tr-xl" : ""}`}
                                                 style={{ width: 200, minWidth: 200, maxWidth: 200 }}
                                             >
-                                                {canManagePayees ? (
+                                                {canMutatePayees ? (
                                                     <div className="flex w-full items-center justify-end gap-4 whitespace-nowrap">
                                                         {editingAddress === payee.address ? (
                                                             <>
@@ -419,9 +442,12 @@ export default function PayeesPage() {
                             <PaginationSimple
                                 currentPage={currentPage}
                                 totalPages={totalPages}
-                                hasNext={currentPage < totalPages}
-                                hasPrev={currentPage > 1}
-                                onPageChange={setCurrentPage}
+                                hasNext={canUseAddressAllowlist && currentPage < totalPages}
+                                hasPrev={canUseAddressAllowlist && currentPage > 1}
+                                onPageChange={(page) => {
+                                    if (!canUseAddressAllowlist) return
+                                    setCurrentPage(page)
+                                }}
                                 isLoading={loading}
                                 rightContent={
                                     <>
